@@ -13,6 +13,7 @@ function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | 
   const store = new Map<string, unknown>(opts.game ? [['game', opts.game]] : [])
   const opened: string[] = []
   const ran: string[] = []
+  const sprites: string[] = [] // la animación de cada cuadro que pintó la terminal
   const player = { song: opts.song ?? '' }
   on('store.get', async (_: any, e: any) => ({ value: store.get(e.key) }))
   on('store.keys', async () => ({ value: [...store.keys()] }))
@@ -36,7 +37,10 @@ function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | 
     return { value: { exitCode: 0, stdout: e.argv[0] === 'playerctl' ? player.song : '14\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('ui.render', { component: 'AbovePrompt' }, async () => ({ type: 'Box', props: {}, children: [] }))
-  on('ui.blit', async () => ({ value: {} }))
+  on('ui.blit', async (_: any, e: any) => {
+    sprites.push(e.source?.file?.match(/frames\/([^/]+)\//)?.[1] ?? '')
+    return { value: {} }
+  })
   on('ui.log', async () => ({ value: undefined }))
   on('ui.toast', async () => ({ value: undefined }))
   on('ui.open', async (_: any, e: any) => {
@@ -46,7 +50,7 @@ function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | 
   on('prompt.submit', async () => ({ text: 'hi' }))
   on('tool.call', async () => ({ result: 'ok', text: 'ok' }))
   on('turn.complete', async () => ({ text: '' }))
-  return { clock, store, opened, ran, player, game: () => asGame(store.get('game')) }
+  return { clock, store, opened, ran, player, sprites, game: () => asGame(store.get('game')) }
 }
 const boot = ($: any, surface = 'desktop') => $.session.start({ surface, isInteractive: true, cwd: '/work' })
 const run = async ($: any, command: string) => (await $.command.run({ command, args: '' })).text as string
@@ -221,4 +225,26 @@ test('sin playerctl, Clawd sigue igual', async ($, on) => {
   world(on, { song: null })
   await boot($)
   expect(await run($, 'musica')).toMatch(/No encuentro/)
+})
+
+test('con música baila sin dormirse, y para cuando se corta', { timeoutMs: 20_000 }, async ($, on) => {
+  const w = world(on, { song: SONG })
+  await boot($, 'terminal')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' } as never) as any
+  const dances = ['Hula', 'DancingHappy', 'BreakDancing']
+  const share = () => w.sprites.filter(s => dances.includes(s)).length / w.sprites.length
+  await w.clock.advance(5000)
+  w.sprites.length = 0
+  // cuatro minutos: sin música, a los tres ya estaría durmiendo
+  await w.clock.advance(4 * 60_000)
+  expect(w.sprites.length).toBeGreaterThan(500)
+  expect(share()).toBeGreaterThan(0.7)
+  expect(new Set(w.sprites.filter(s => dances.includes(s))).size).toBe(3)
+  expect(w.sprites).not.toContain('Meditating')
+  w.player.song = SONG.replace('Playing', 'Paused')
+  await w.clock.advance(5000)
+  w.sprites.length = 0
+  await w.clock.advance(60_000)
+  expect(share() < 0.7).toBe(true)
+  await ui.unmount()
 })

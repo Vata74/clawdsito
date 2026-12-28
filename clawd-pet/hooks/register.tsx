@@ -746,6 +746,7 @@ function moodNow(now: number): Mood {
   if (replayOpen) return 'watch'
   if (context >= CROWDED) return 'crowded'
   if (pet.food < 30) return 'hungry'
+  if (song?.playing) return 'idle' // nobody sleeps with music on
   if (now - lastActive > (night ? NIGHT_SLEEP_AFTER_MS : SLEEP_AFTER_MS)) return 'sleep'
   return 'idle'
 }
@@ -823,6 +824,24 @@ function walk(reach: number, clip = 'walk', speed = 0.3): Step | null {
   return Math.abs(to - x) < 3 ? null : { clip, to, speed: walkSpeed(speed) }
 }
 
+// with music on and Claude quiet, Clawd dances: whatever its level, one dance after another
+const DANCES = ['hula', 'danceCine', 'breakCine', 'danceOnce', 'breakOnce']
+function dance(now: number): Step[] {
+  // never the same twice running: a clip that follows itself would stay on its last frame
+  const clip = pick(DANCES.filter(c => c !== step.clip))
+  const moves = clipOf(clip).loop ? hold(clip, 10_000 + Math.random() * 8000, now) : once(clip)
+  // now and then a few steps to another spot first
+  const w = Math.random() < 0.25 ? wander(Math.max(8, sizeOf() * 3)) : null
+  return w ? [w, clipOf(clip).loop ? { clip } : moves] : [moves]
+}
+
+/** The music began or stopped: an idle Clawd changes what it does right away. */
+function musicChanged() {
+  if (shownMood !== 'idle') return
+  plan = []
+  step = { clip: 'stand', until: 0 }
+}
+
 const hold = (clip: string, ms: number, now: number): Step => ({ clip, until: now + ms })
 const once = (clip: string): Step => ({ clip })
 
@@ -842,6 +861,7 @@ function nextSteps(mood: Mood, now: number): Step[] {
   }
   switch (mood) {
     case 'idle': {
+      if (song?.playing) return dance(now)
       if (step.clip !== 'stand') return [hold('stand', 1200 + Math.random() * 2300, now)]
       const r = Math.random()
       if (r < routineChance()) {
@@ -1485,7 +1505,7 @@ const captionNow = () => {
   const said = noteNow()
   if (said) return said
   if (shownMood === 'alarm' || shownMood === 'ask') return CAPTION[shownMood]
-  const base = (working && doing) || (shownMood === 'sleep' && night ? 'es tarde… zzz' : CAPTION[shownMood])
+  const base = (working && doing) || (shownMood === 'sleep' && night ? 'es tarde… zzz' : shownMood === 'idle' && song?.playing ? 'bailando' : CAPTION[shownMood])
   const long = elapsed(now)
   return long ? `${base} · ${long}` : base
 }
@@ -1628,7 +1648,9 @@ async function readMusic($: Dollar) {
     wait = 60_000 // no playerctl here
   }
   if (JSON.stringify(found) !== JSON.stringify(song)) {
+    const flipped = !!song?.playing !== !!found?.playing
     song = found
+    if (flipped) musicChanged()
     $.ui.invalidate('ui.render')
     kick($)
   }

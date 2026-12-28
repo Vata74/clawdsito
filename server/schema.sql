@@ -192,3 +192,6 @@ create index guilds_invited on public.guilds using gin (invited);
 alter table public.guilds enable row level security;
 revoke all on public.guilds from anon, authenticated;
 grant select, insert, update, delete on public.guilds to service_role;
+
+-- los dragones de las áreas 11 a 15 (el del área 10 es de a dos)
+alter table public.parties drop constraint parties_dungeon_check, add constraint parties_dungeon_check check (dungeon between 0 and 8 or dungeon between 10 and 14 or dungeon = 20);

@@ -29,10 +29,18 @@ export const DUNGEONS: readonly Dungeon[] = [
   dungeon('Dragón Uwu', 2_500_000, 15_000, 283, [210_000, 310_000], 'esquiva', 55, 282, 459),
 ]
 
+/** Los de las áreas 11 a 15. El 10 no está: se pelea de a dos, con otras reglas (duo.ts). */
+const LATE: Record<number, Dungeon> = {
+  10: dungeon('Dragón Cósmico', 15_000_000, 20_000, 610, [400_000, 600_000], 'cura', 70, 590, 590),
+  11: dungeon('Dragón de Piedra', 25_000_000, 30_000, 622, [700_000, 1_000_000], 'cura', 75, 800, 600),
+  12: dungeon('Dragón Fantasma', 40_000_000, 36_000, 828, [1_000_000, 1_500_000], 'esquiva', 80, 810, 810),
+  13: dungeon('Dragón de Lava', 60_000_000, 50_000, 837, [1_500_000, 2_200_000], 'esquiva', 85, 1060, 820),
+  14: dungeon('Dragón del Tiempo', 100_000_000, 52_000, 1_094, [2_500_000, 4_000_000], 'cura', 90, 1070, 1070),
+}
 /** El de Navidad se junta aparte: de 2 a 3, de cualquier área, y tienen que quedar todos en pie. Su fuerza sale de quienes pelean. */
 export const CANDY = 20
 const CANDY_DRAGON = dungeon('Dragón de Caramelo', 0, 0, 0, [0, 0], 'cura', 1, 0, 0)
-export const dungeonOf = (i: number): Dungeon | undefined => (i === CANDY ? CANDY_DRAGON : DUNGEONS[i])
+export const dungeonOf = (i: number): Dungeon | undefined => (i === CANDY ? CANDY_DRAGON : (DUNGEONS[i] ?? LATE[i]))
 export const mostIn = (i: number) => (i === CANDY ? 3 : PARTY.most)
 /** Tres vueltas de golpes por cabeza; pega según la defensa del grupo y la vida del nivel más alto. */
 const candyOf = (members: readonly Fighter[]) => ({
@@ -90,7 +98,7 @@ export type Member = Fighter & { id: number; nick: string; gone: boolean }
 /** `dungeon`: cuál de los nueve. `turn`: a quién le toca. `step`: cuántos golpes van. `until`: cuándo se acaba el tiempo. */
 export type Party = Dragon & { dungeon: number; members: Member[]; turn: number; step: number; until: number; text: string; end: '' | 'gana' | 'pierde' }
 export function newParty(dungeon: number, members: Member[], now: number): Party {
-  const { hp, at } = dungeon === CANDY ? candyOf(members) : DUNGEONS[dungeon]!
+  const { hp, at } = dungeon === CANDY ? candyOf(members) : dungeonOf(dungeon)!
   const max = Math.round(hp * (dungeon === CANDY ? 1 : PARTY.hp[members.length]!))
   return { dungeon, members, hp: max, max, at, second: false, turn: members[0]!.id, step: 0, until: now + members.length * PARTY.minutes * 60_000, text: '', end: '' }
 }

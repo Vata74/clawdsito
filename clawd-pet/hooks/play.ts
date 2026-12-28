@@ -4,12 +4,13 @@
  */
 import {
   buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
-  befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
+  timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
 } from './game.ts'
 import type { Game, Job } from './game.ts'
 import { isCalled } from './events.ts'
 import { betCap, handOf, isBet, newTable, playBet, playTable } from './bets.ts'
 import { perkOf, practice } from './careers.ts'
+import { findThings } from './finds.ts'
 import { cashCups, ownsTitle } from './cups.ts'
 import { dyeCost, HAT_LIST, isColor, isHat, ownsHat, SKIN } from './looks.ts'
 import { BOOSTS, BOXES, GEAR, ITEMS, PARTS, priceOf } from './world.ts'
@@ -37,6 +38,13 @@ function refund(before: Game, after: Game | null, spent: Items, random: () => nu
 const settled = (paid: Game, bet: number, back: number, text: string): Done => {
   const after = tally({ ...paid, coins: paid.coins + back }, 'apuesta')
   return { bet, back, text, game: back > bet ? tally(after, 'apuestaGanada') : after }
+}
+/** Las cartas y las piezas que aparecen peleando, al cobrar una misión o al vencer un dragón. */
+function gather(done: Done | null, act: string, random: () => number): Done | null {
+  if (!done || done.died) return done
+  const from = act === 'cazar' || act === 'aventura' ? act : act === 'cobrarMision' ? 'mision' : act === 'golpe' && done.end === 'gana' ? 'dragon' : null
+  const more = from && findThings(done.game, from, done.foe?.id ?? '', random)
+  return more ? { ...done, ...more } : done
 }
 /** La experiencia de oficio que deja cada jugada. */
 function schooled(before: Game, done: Done | null, act: string, args: Record<string, unknown>): Done | null {
@@ -77,7 +85,7 @@ const ACTS: Record<string, Act> = {
     if (!game.quiz) return null
     const { answer } = game.quiz
     const won = option === answer
-    const xp = won ? trainXp(game.area, random) : 0
+    const xp = won ? Math.round(trainXp(game.area, random) * travelXp(game)) : 0
     const after = { ...game, quiz: null }
     const next = won ? learn(tally(after, 'acierto'), xp) : after
     const met = won ? meetStray(next, random) : null
@@ -129,6 +137,7 @@ const ACTS: Record<string, Act> = {
   criar: (game, { mate }, now, random) => breed(game, amount(mate), now, random),
   carrera: (game, { rivals }, now, random) => race(game, Array.isArray(rivals) ? rivals : [], now, random),
   convocar: (game, { kind }, now) => (isCalled(kind) ? some(callEvent(game, kind, now)) : null),
+  viajeTiempo: game => some(timeTravel(game)),
   mimar: (game, { how }, _, random) => (how === 'acariciar' || how === 'alimentar' ? some(soothePet(game, how, random)) : null),
   adoptar: (game, _, __, random) => befriend(game, random),
   pasear: (game, _, now) => some(walkPets(game, now)),
@@ -184,7 +193,7 @@ const ACTS: Record<string, Act> = {
 }
 /** La jugada, o null si no se puede. */
 export const play = (game: Game, act: string, args: Record<string, unknown>, now: number, random: () => number = Math.random): Done | null =>
-  Object.hasOwn(ACTS, act) ? schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), act, args), act, now, random), act, args) : null
+  Object.hasOwn(ACTS, act) ? gather(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), act, args), act, now, random), act, args), act, random) : null
 /** Lo que la jugada le suma a la misión; `mission` avisa que con esta quedó lista. */
 function toward(done: Done | null, act: string, args: Record<string, unknown>): Done | null {
   if (!done?.game.quest || done.died || (act === 'contestar' && !done.won)) return done

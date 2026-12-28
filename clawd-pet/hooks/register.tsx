@@ -2,6 +2,7 @@ import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
 import { CANDY, dungeonOf, mostIn } from './dragons.ts'
 import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent } from './events.ts'
+import { type Artifact, ARTIFACT_NAMES, ARTIFACTS, cardBoost, cardName, CARDS_ALL, cardsOf, type Found as Finds, PIECES, SETS } from './finds.ts'
 import { befriendChance, fuseChance, PET, type PetKind, PETS, type Pet as Critter, SKILLS } from './pets.ts'
 import { GOALS, goalOf, goalsMet, GUILD, guildLevel, weekEnds, weekOf } from './guild.ts'
 import { BREED, HORSE, HORSES, horseText, levelCap } from './horse.ts'
@@ -11,10 +12,10 @@ import { type Bet, BETS, betSizes, cardText, handOf } from './bets.ts'
 import {
   nextStreak, questDone, questPay, treePrize,
   asGame, attackOf, canCraft, clockText, dailyOf, dealsOf, defenseOf, candyReady, duoReady, enchantCost, FOOD, fromFirst, has, isGift, JOB_NAMES, JOBS, JUICE, keyOf, listItems, maxLife, needOf, newGame,
-  buyEpic, EPIC_SHOP, saleOf, trainPrice, num, partyReady, pieceOf, POTION, profileOf, SEED, tierOf, tripRange, waitOf, weeklyOf, worthOf,
+  TRAVEL_AREA, travelDrops, travelXp, buyEpic, EPIC_SHOP, saleOf, trainPrice, num, partyReady, pieceOf, POTION, profileOf, SEED, tierOf, tripRange, waitOf, weeklyOf, worthOf,
 } from './game.ts'
 import type { Game, GiftKind, Job, Wait } from './game.ts'
-import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, DUNGEONS, ENCHANTS, GEAR, KINDS, MOVES, nameOfItem, PARTS, priceOf } from './world.ts'
+import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, ENCHANTS, GEAR, KINDS, MOVES, nameOfItem, PARTS, priceOf } from './world.ts'
 import type { Item, Move, Slot } from './world.ts'
 import { GAME_HEADS, GAME_SPRITES, ICONS, PICTURED, RIVAL_HEADS } from './game-sprites.ts'
 import { HEADS } from './hats.ts'
@@ -1712,7 +1713,7 @@ const COMMANDS = [
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
-  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
+  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['coleccion', 'Las cartas de los monstruos y los artefactos'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
 ] as const
 
 // 'partida' and 'game' are where the first version of the game kept its save: read once, then left
@@ -1822,6 +1823,17 @@ async function trade($: Dollar, act: string, args: Record<string, unknown> = {})
     if (epic > 0) tell($, `${label} nivel ${level}: +${epic} monedas épicas.`)
     if (epic > 0) void jot($, 'nivel', `${label} nivel ${level}`, [[`+${epic} épicas`, 'cosa']], CAREERS[id].icon)
   }
+  if (out?.finds) {
+    const { card, piece, built, epic } = out.finds as Finds
+    if (card) void jot($, 'coleccion', `Carta: ${cardName(card)}`, epic ? [[`+${epic} épicas`, 'cosa']] : [])
+    if (card && epic) tell($, `¡Completaste las cartas de un área! +${epic} monedas épicas.`)
+    else if (card && game.cards[card] === 1) tell($, `Carta nueva: ${cardName(card)}.`)
+    if (piece) {
+      const { label, gives } = ARTIFACTS[piece as Artifact]
+      void jot($, 'coleccion', built ? `Armó un artefacto: ${label}` : `Pieza: ${label}`, [], 'engranaje')
+      tell($, built ? `¡${label} armado! ${gives}.` : `Encontró una pieza: ${label}, ${game.parts[piece]} de ${PIECES}.`)
+    }
+  }
   if (out?.stray) tell($, `¡Apareció ${PETS[out.stray as PetKind].one}! Está en Jugar, en Mascotas.`)
   if (out?.mission) tell($, '¡Misión cumplida! El premio está en Jugar, en el menú.')
   $.ui.invalidate('ui.render')
@@ -1895,7 +1907,7 @@ function startWork($: Dollar, { clip, next, doing, then }: Work) {
 
 const LAST = `${DUO.name}: se pelea de a dos, con la espada y la armadura extremas y una llave cada uno. Se empieza desde Amigos, en el menú.`
 const FULL = 'No pude guardar la partida. Probá de nuevo.'
-const busy = () => `${nameOf()} está peleando con ${DUNGEONS[game.fight!.dungeon]!.name}. Primero hay que terminar esa pelea.`
+const busy = () => `${nameOf()} está peleando con ${dungeonOf(game.fight!.dungeon)!.name}. Primero hay que terminar esa pelea.`
 
 async function goTrip($: Dollar, kind: 'cazar' | 'aventura'): Promise<string> {
   await syncClock($)
@@ -1924,7 +1936,7 @@ const busyFighting = (now: number) => onJob() && now < shot!.until
 async function goDungeon($: Dollar) {
   await syncClock($)
   if (crew?.party) return tell($, 'Ya estás en un grupo para el dragón.')
-  if (await trade($, 'entrar')) say($, `¡es ${DUNGEONS[game.fight!.dungeon]!.name}!`, '#efb154', 4000)
+  if (await trade($, 'entrar')) say($, `¡es ${dungeonOf(game.fight!.dungeon)!.name}!`, '#efb154', 4000)
 }
 
 async function goStrike($: Dollar, move: Move) {
@@ -1933,7 +1945,7 @@ async function goStrike($: Dollar, move: Move) {
   const turn = await trade($, 'golpe', { move })
   if (!turn) return
   const { end, text, coins } = turn
-  const dungeon = DUNGEONS[turn.dungeon]!
+  const dungeon = dungeonOf(turn.dungeon)!
   const id = `dragon${turn.dungeon + 1}`
   if (end !== 'sigue') void jot($, 'dragon', end === 'gana' ? `Venció a ${dungeon.name}` : `Cayó contra ${dungeon.name}`, end === 'gana' ? [coinsBit(coins), [`Área ${game.area}`, 'cosa']] : [['Quedó con 1 de vida', 'vida']])
   const clip = end === 'gana' ? `Win_${id}` : move === 'cura' || move === 'esquiva' ? `Guard_${id}` : `Fight_${id}`
@@ -2071,7 +2083,7 @@ async function celebrate($: Dollar, done: Promise<unknown>, text: () => string) 
   kick($)
 }
 
-type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio'
+type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio' | 'coleccion'
 let bagTab: Tab = 'jugar'
 let selling = false // the backpack sells instead of counting
 /** Puts something on Clawd to see how it looks; nothing is bought, and it comes off by itself. */
@@ -2302,6 +2314,16 @@ async function goBreed($: Dollar, other: number) {
   void jot($, 'caballo', `${text}, con el de ${friendOf(other)}`, [], '')
   tell($, out.won ? `¡${text}!` : `${text}. La próxima está más cerca.`)
   react($, out.won ? or('confettiCine', 'startHop') : 'Dizzy')
+  kick($)
+}
+let traveling = false
+async function goTravel($: Dollar) {
+  const out = await trade($, 'viajeTiempo')
+  traveling = false
+  if (!out) return
+  void jot($, 'nivel', `Viaje en el tiempo número ${game.travels}`, [['+10 épicas', 'cosa']], 'reloj')
+  tell($, `¡${nameOf()} viajó en el tiempo! Empieza de nuevo con ${Math.round(100 * (travelXp(game) - 1))}% más de experiencia.`)
+  react($, or('confettiCine', 'startHop'))
   kick($)
 }
 async function goPets($: Dollar, act: 'mimar' | 'adoptar' | 'pasear' | 'recibir' | 'fusionar', args: Record<string, unknown> = {}) {
@@ -2912,9 +2934,9 @@ export const register: Register = on => {
   on('command.run', { command: 'calabozo' }, async $ => {
     await syncClock($)
     await openBag($)
-    const dungeon = DUNGEONS[game.area - 1]
+    const dungeon = dungeonOf(game.area - 1)
     const wait = waitOf(game, 'calabozo', clockNow())
-    if (game.fight) return { text: `La pelea con ${DUNGEONS[game.fight.dungeon]!.name} sigue en el panel.` }
+    if (game.fight) return { text: `La pelea con ${dungeonOf(game.fight.dungeon)!.name} sigue en el panel.` }
     if (!dungeon) return { text: LAST }
     return { text: wait > 0 ? `El próximo calabozo, en ${clockText(wait)}.` : `${dungeon.name}: ${num(dungeon.hp)} de vida, pega ${dungeon.at}. ${game.key ? 'Tenés la llave: se entra desde el panel.' : `La llave sale ${num(dungeon.key)} monedas en la tienda.`}` }
   })
@@ -2954,7 +2976,7 @@ export const register: Register = on => {
     await openBag($, 'look')
     return { text: 'Abierto en el panel.' }
   })
-  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio'] }, async ($, e) => {
+  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio', 'coleccion'] }, async ($, e) => {
     if (e.command === 'historial') await loadDiary($)
     await openBag($, e.command === 'menu' ? 'jugar' : (e.command as Tab))
     return { text: `Abierto en el panel. Tenés ${num(game.coins)} monedas.` }
@@ -3530,7 +3552,7 @@ export const register: Register = on => {
 
     const fight = () => {
       const { hp, max: full, at, text, dungeon: i } = game.fight!
-      const dungeon = DUNGEONS[i]!
+      const dungeon = dungeonOf(i)!
       return (
         <Box flexDirection="column" rowGap={1}>
           {card(
@@ -3601,7 +3623,7 @@ export const register: Register = on => {
     ))
     const dungeonCard = () => {
       if (crew?.party && crew.party.dungeon !== CANDY) return partyCard(crew.party)
-      const dungeon = DUNGEONS[game.area - 1]
+      const dungeon = dungeonOf(game.area - 1)
       if (!dungeon) return stack(title('Último dragón', 'De a dos'), card(dim(LAST), line(button('ir-amigos', 'Ver amigos', openFriends))))
       const wait = waitOf(game, 'calabozo', now)
       const missing = dungeon.key - game.coins
@@ -3612,7 +3634,7 @@ export const register: Register = on => {
       ] as const
       return (
         <Box flexDirection="column" rowGap="sm">
-          {title('Próximo dragón', `Abre el área ${game.area + 1}`)}
+          {title('Próximo dragón', game.area < AREAS.length ? `Abre el área ${game.area + 1}` : 'El último')}
           {card(
             row('dragon', dungeon.name, null, `${num(dungeon.hp)} de vida, pega ${dungeon.at}`),
             stack(
@@ -3688,14 +3710,16 @@ export const register: Register = on => {
             game.area >= 4 && row('semilla', `Plantar (${num(game.items.semilla ?? 0)})`, game.items.semilla ? action('cultivar', 'cultivar', 'Plantar', () => goFarm($)) : null, game.items.semilla ? undefined : 'Necesita semillas de la tienda'),
           )}
           {dungeonCard()}
+          {travelCard()}
           {title('Además')}
           {grid(3, [
             press('ver-oficios', 'Oficios', () => { bagTab = 'oficios'; redraw() }, tile('martillo', 'Oficios', `Mejor: ${Math.max(...CAREER_NAMES.map(id => careerOf(game, id).level))}`)),
             press('ver-logros', 'Logros', () => { bagTab = 'logros'; redraw() }, tile('medalla', 'Logros', cupsReady(game) ? `${cupsReady(game)} ${cupsReady(game) === 1 ? 'listo' : 'listos'}` : `${cupsWon(game)} de ${CUPS_ALL}`, cupsReady(game) > 0)),
             press('ver-apuestas', 'Apuestas', () => { bagTab = 'apuestas'; redraw() }, tile('dado', 'Apuestas', game.table ? 'Mano abierta' : 'Jugar')),
             press('ver-caballo', 'Caballo', () => { bagTab = 'caballo'; redraw() }, tile('caballo', 'Caballo', game.horse ? `Nivel ${game.horse.level}` : `${HORSE.price} monedas`)),
-            press('ver-mascotas', 'Mascotas', () => { bagTab = 'mascotas'; redraw() }, tile('gato', 'Mascotas', game.stray ? 'Apareció una' : petsHome() ? 'Volvieron' : `${game.pets.length} de ${PET.most}`, !!game.stray || petsHome())),
+            press('ver-mascotas', 'Mascotas', () => { bagTab = 'mascotas'; redraw() }, tile('gato', 'Mascotas', game.stray ? 'Hay una' : petsHome() ? 'Volvieron' : `${game.pets.length} de ${PET.most}`, !!game.stray || petsHome())),
             press('ver-gremio', 'Gremio', () => { bagTab = 'gremio'; redraw() }, tile('castillo', 'Gremio', crew?.guild?.name ?? (crew?.guildAsks.length ? 'Te invitaron' : 'Con amigos'), !!crew?.guildAsks.length || guildPays() > 0)),
+            press('ver-coleccion', 'Colección', () => { bagTab = 'coleccion'; redraw() }, tile('carta', 'Colección', `${cardsOf(game)} de ${CARDS_ALL}`)),
           ])}
           {title('Premios')}
           {card(
@@ -3902,7 +3926,7 @@ export const register: Register = on => {
           row('pocion', `Poción (${num(game.potions)})`, line(buy('pocion', POTION, () => trade($, 'pociones', { n: 1 })), game.coins >= POTION * 10 && button('pocion-10', '×10', () => trade($, 'pociones', { n: 10 }))), 'Llena la vida'),
           row('comida', 'Comida', buy('comida', FOOD.price, () => buyFood($), pet.food < 95 ? '' : 'Está lleno'), 'Le saca el hambre'),
           game.area >= 4 && row('semilla', `Semilla (${num(game.items.semilla ?? 0)})`, buy('semilla', SEED, () => trade($, 'semilla')), 'Se planta en Jugar'),
-          row('llave', 'Llave del dragón', buy('comprar-llave', keyOf(game), () => trade($, 'llave'), game.key ? 'Ya la tenés' : ''), `Para pelear con ${DUNGEONS[game.area - 1]?.name ?? DUO.name}`),
+          row('llave', 'Llave del dragón', buy('comprar-llave', keyOf(game), () => trade($, 'llave'), game.key ? 'Ya la tenés' : ''), `Para pelear con ${dungeonOf(game.area - 1)?.name ?? DUO.name}`),
         )}
         {title('Tienda épica', `Tenés ${num(game.epic)} épicas`)}
         {dim('Las monedas épicas salen de los logros, los oficios y los premios.')}
@@ -3969,6 +3993,41 @@ export const register: Register = on => {
             ...mates.map(p => row(friendFace(p.id, 30), p.nick, waitOf(game, 'criar', now) > 0 ? null : button(`criar-${p.id}`, 'Criar', () => goBreed($, p.id)), `Rango ${p.horse}`)),
             mates.length === 0 && dim(crew ? 'Todavía ningún amigo tiene un caballo así.' : 'Entrá con tu cuenta en Amigos para criar.'),
           )}
+        </Box>
+      )
+    }
+    /** Starting over with what lasts: shown from area 11, and asked twice. */
+    const travelCard = () => game.area < TRAVEL_AREA ? null : (
+      <Box flexDirection="column" rowGap="sm">
+        {title('Viaje en el tiempo', game.travels ? `Van ${game.travels}` : '')}
+        {card(
+          row('reloj', 'Volver a empezar', traveling ? null : button('viaje', 'Viajar', () => { traveling = true; redraw() }), `Vuelve al nivel 1 y al área 1 con ${Math.round(100 * (travelXp({ travels: game.travels + 1 }) - 1))}% más de experiencia y ${Math.round(100 * (travelDrops({ travels: game.travels + 1 }) - 1))}% más de hallazgos`),
+          traveling && danger('advertencia', 'pierde nivel, equipo y mochila'),
+          traveling && dim('Quedan las monedas, el caballo, las mascotas, los oficios, los logros y la colección. Además, 10 monedas épicas.'),
+          traveling && line(button('viaje-si', 'Sí, viajar', () => goTravel($), true), button('viaje-no', 'No', () => { traveling = false; redraw() })),
+        )}
+      </Box>
+    )
+    const album = () => {
+      const boost = Math.round(100 * cardBoost(game))
+      const open = SETS.slice(0, game.travels ? SETS.length : game.area)
+      return (
+        <Box flexDirection="column" rowGap={1}>
+          {title('Artefactos', `${ARTIFACT_NAMES.filter(id => (game.parts[id] ?? 0) >= PIECES).length} de ${ARTIFACT_NAMES.length}`)}
+          {dim('Las piezas salen en la aventura, las misiones y los dragones.')}
+          {card(...ARTIFACT_NAMES.map(id => {
+            const have = Math.min(PIECES, game.parts[id] ?? 0)
+            return row(id, ARTIFACTS[id].label, have === PIECES ? good('Armado') : <Text weight="semibold">{`${have}/${PIECES}`}</Text>, ARTIFACTS[id].gives)
+          }))}
+          {title('Cartas', `${cardsOf(game)} de ${CARDS_ALL}`)}
+          {dim(boost ? `Suman ${boost}% de monedas al pelear.` : 'Las dejan los monstruos. Cada área completa suma 2% de monedas al pelear.')}
+          {open.map((set, i) => {
+            const have = set.filter(id => game.cards[id]).length
+            return card(
+              row('carta', `Área ${i + 1}`, have === set.length ? good('Completa') : <Text weight="semibold">{`${have}/${set.length}`}</Text>),
+              stack(...set.map(id => need(!!game.cards[id], cardName(id), game.cards[id] ? `×${game.cards[id]}` : 'falta'))),
+            )
+          })}
         </Box>
       )
     }
@@ -4395,7 +4454,7 @@ export const register: Register = on => {
       /** Same area, a dragon ahead, and room in this player's own group. */
       const canInvite = (p: Crew['players'][number]) => {
         const group = crew!.party
-        return (group?.dungeon === CANDY || (p.area === game.area && !!DUNGEONS[game.area - 1])) && (!group || (group.status === 'espera' && group.host === crew!.me && group.members.length < mostIn(group.dungeon) && !group.members.some(m => m.id === p.id) && !group.invited.includes(p.id)))
+        return (group?.dungeon === CANDY || (p.area === game.area && !!dungeonOf(game.area - 1))) && (!group || (group.status === 'espera' && group.host === crew!.me && group.members.length < mostIn(group.dungeon) && !group.members.some(m => m.id === p.id) && !group.invited.includes(p.id)))
       }
       const myWait = crew.players.find(p => p.id === crew!.me)?.duelWait ?? 0
       const giftCard = (p: Crew['players'][number]) => {
@@ -4467,7 +4526,7 @@ export const register: Register = on => {
               <Box flexDirection="column" alignItems="center">
                 {face(p.hat, p.color, 88)}
                 <Text size="heading" weight="bold">{p.nick}</Text>
-                <Text size="footnote" dimColor>{`${p.title ? `${p.title}. ` : ''}Nivel ${p.level}, área ${p.area}`}</Text>
+                <Text size="footnote" dimColor>{`${p.title ? `${p.title}. ` : ''}Nivel ${p.level}, área ${p.area}${p.travels ? `, ${p.travels} ${p.travels === 1 ? 'viaje' : 'viajes'}` : ''}`}</Text>
                 {p.petTier > 0 && Object.hasOwn(PETS, p.pet) && <Box flexDirection="row" columnGap={1} alignItems="center">{icon(p.pet, 20)}<Text size="footnote" dimColor>{`${PETS[p.pet as PetKind].label} de rango ${p.petTier}`}</Text></Box>}
               </Box>,
               e.surface === 'terminal' ? dim(`Vida ${p.max}, ataque ${p.attack}, defensa ${p.defense}`) : card(<Box flexDirection="row">{[stat('corazon', p.max, 'Vida'), stat('espada', p.attack, 'Ataque'), stat('armadura', p.defense, 'Defensa')].map(it => <Box width={0} flexGrow={1} flexDirection="column">{it}</Box>)}</Box>),
@@ -4503,8 +4562,8 @@ export const register: Register = on => {
             {mates.length + crew.asks.length === 0 && dim('Todavía no tenés amigos acá. Pasales tu apodo o agregalos con el suyo.')}
           </Box>
           {field('agregar', 'Agregar: ', 'Su apodo', 'Agregar', nick => readCrew($, 'agregar', { nick }))}
-          {!open && game.area >= 10 && title(DUO.name, 'De a dos')}
-          {!open && game.area >= 10 && (ready ? good('Estás listo. Tocá a un amigo para invitarlo.') : dim(`Cada uno necesita la espada y la armadura extremas y una llave de ${num(DUO.key)} monedas.`))}
+          {!open && game.area === 10 && title(DUO.name, 'De a dos')}
+          {!open && game.area === 10 && (ready ? good('Estás listo. Tocá a un amigo para invitarlo.') : dim(`Cada uno necesita la espada y la armadura extremas y una llave de ${num(DUO.key)} monedas.`))}
         </Box>
       )
     }
@@ -4542,7 +4601,7 @@ export const register: Register = on => {
             {updateError !== '' && <Text size="footnote">{updateError}</Text>}
           </Box>
         )}
-        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage }[bagTab]()}
+        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage, coleccion: album }[bagTab]()}
       </Box>
     )
     bagDrawn = { sign, tree }

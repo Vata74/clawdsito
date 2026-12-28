@@ -4,7 +4,7 @@
 // Google solo contesta un número de identificación, sin nombre ni email, y acá se guarda su huella.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { DUEL_PICK, DUEL_WAIT, drawWeapons, duelHit, duelPrize, giftCap, type Weapon } from '../clawd-pet/hooks/duel.ts'
-import { CANDY, DUNGEONS, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
+import { CANDY, dungeonOf, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
 import { drawEvent, EVENT, isCalled, placeIn, type EventKind } from '../clawd-pet/hooks/events.ts'
 import { asGame, bestPet, cashGuild, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
@@ -512,7 +512,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     const candy = body.dungeon === CANDY
     const dungeon = candy ? CANDY : me.game.area - 1
     if (candy && !seasonOf(Date.now())) refuse('La Navidad ya terminó.')
-    if (!candy && !DUNGEONS[dungeon]) refuse('El último dragón se pelea de a dos: se invita desde su botón.')
+    if (!candy && !dungeonOf(dungeon)) refuse('El Dragón Extremo se pelea de a dos: se invita desde su botón.')
     const other = body.other ? await friendOf(me, body.other) : null
     if (other && !candy && other.game.area !== me.game.area) refuse(`${other.nick} está en el área ${other.game.area} y vos en la ${me.game.area}. Tienen que estar en la misma.`)
     for (let i = 0; i < 4; i++) {

@@ -3,9 +3,9 @@ import { expect, mock, test } from 'claude-code/testing'
 import { addTale, asTales } from '../hooks/diary.ts'
 import {
   asGame, attackOf, buyBoost, buyBox, buyKey, buyPotions, collect, cook, craft, daily, dealsOf, defenseOf, duoReady, enchant, enter, farm, fromFirst, heal, JOB_NAMES, JOBS, join, JUICE,
-  cashGuild, raid, candyReady, cashEvent, QUESTS, questDone, tierOf, learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuels, cashDuo, cashParty, profileOf, takeGifts, giveAway, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
+  timeTravel, travelDrops, travelXp, cashGuild, raid, candyReady, cashEvent, QUESTS, questDone, tierOf, learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuels, cashDuo, cashParty, profileOf, takeGifts, giveAway, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
 } from '../hooks/game.ts'
-import { AREAS, areaOf, BOXES, countOf, DUNGEONS, GEAR, ITEMS, KINDS, PARTS } from '../hooks/world.ts'
+import { AREAS, areaOf, BOXES, countOf, dungeonOf, DUNGEONS, GEAR, ITEMS, KINDS, PARTS } from '../hooks/world.ts'
 import { parseSong, songLine } from '../hooks/music.ts'
 
 import { play } from '../hooks/play.ts'
@@ -13,6 +13,7 @@ import { bossChance, drawEvent, EVENT, eventPrize, EVENTS, placeIn } from '../ho
 import { CAREER_NAMES, careerOf, careerNeed, practice } from '../hooks/careers.ts'
 import { CUPS, CUPS_ALL, cupsReady, cupsWon } from '../hooks/cups.ts'
 import { betCap, BETS, cardText, handOf, playBet, playTable } from '../hooks/bets.ts'
+import { ARTIFACT_NAMES, CARDS_ALL, cardBoost, cardsOf, findThings, SETS, setsOf } from '../hooks/finds.ts'
 import { asPets, befriendChance, fuseChance, PET } from '../hooks/pets.ts'
 import { goalOf, GOALS, goalsMet, weekEnds, weekOf } from '../hooks/guild.ts'
 import { asHorse, BREED, HORSE, HORSES, horseBoost, levelCap, trainCost } from '../hooks/horse.ts'
@@ -108,13 +109,15 @@ test('las tablas cierran: todo objeto se consigue, tiene ícono y dibujo, y todo
   const listed = KINDS.flatMap(k => k.items)
   expect([...listed].sort()).toEqual([...ITEMS].sort())
   for (const item of ITEMS) expect([item, !!ICONS[item], !!GAME_SPRITES[`Loot_${item}`]]).toEqual([item, true, true])
-  expect(AREAS.length).toBe(10)
+  expect(AREAS.length).toBe(15)
   for (const area of AREAS) {
     for (const { id } of area.hunt) expect([id, !!GAME_SPRITES[`Hunt_${id}`]]).toEqual([id, true])
     for (const { id } of area.adventure) expect([id, !!GAME_SPRITES[`Win_${id}`]]).toEqual([id, true])
   }
   DUNGEONS.forEach((_, i) => { for (const kind of ['Fight', 'Guard', 'Win']) expect(!!GAME_SPRITES[`${kind}_dragon${i + 1}`]).toBe(true) })
   for (const kind of ['Guard', 'Win']) expect(!!GAME_SPRITES[`${kind}_dragon10`]).toBe(true)
+  for (const n of [11, 12, 13, 14, 15]) for (const kind of ['Fight', 'Guard', 'Win']) expect([n, !!dungeonOf(n - 1), !!GAME_SPRITES[`${kind}_dragon${n}`]]).toEqual([n, true, true])
+  expect(dungeonOf(9)).toBe(undefined)
   // nada que se fabrique para un calabozo pide algo de un área posterior
   READY.forEach(([espada, armadura], i) => { for (const [slot, id] of [['espada', espada], ['armadura', armadura]] as const) for (const item of Object.keys(GEAR[slot].find(p => p.id === id)!.items)) expect([id, item, areaOf(item as never) <= i + 1]).toEqual([id, item, true]) })
 })
@@ -299,7 +302,7 @@ test('pasa la partida de la primera versión y repara una dañada', async () => 
   const g = fromFirst({ v: 1, coins: 60, xp: 130, items: { piedra: 10, hierro: 1, madera: 4, sardina: 2, trucha: 1, gema: 1 }, potions: 2 })
   expect(g).toMatchObject({ v: 2, level: 3, xp: 0, coins: 250 + 60 + 10 + 8, potions: 2, items: { tronco: 4, pez: 3, rubi: 1 }, area: 1, life: 110 })
   expect(fromFirst(undefined)).toEqual(newGame())
-  expect(asGame({ coins: -3, level: 'x', area: 99, here: 50, items: { tronco: 2.7, pez: null }, gear: { espada: 'nada' }, otra: 1 })).toMatchObject({ coins: 0, level: 1, area: 10, here: 10, items: { tronco: 2 }, gear: { espada: '' }, otra: 1 })
+  expect(asGame({ coins: -3, level: 'x', area: 99, here: 50, items: { tronco: 2.7, pez: null }, gear: { espada: 'nada' }, otra: 1 })).toMatchObject({ coins: 0, level: 1, area: 15, here: 15, items: { tronco: 2 }, gear: { espada: '' }, otra: 1 })
   expect(num(1234567)).toBe('1.234.567')
 })
 
@@ -532,7 +535,7 @@ test('la pelea de a dos se cobra una sola vez, con espera', async () => {
   expect(duoReady(g, NOW)).toBe(true)
   for (const more of [{ key: false }, { area: 9 }, { gear: { espada: 'extrema', armadura: 'electronica' } }, { next: { calabozo: NOW + 1000 } }]) expect(duoReady({ ...g, ...more } as never, NOW)).toBe(false)
   const won = cashDuo(g, 7, true, NOW, () => 0)!
-  expect(won.game).toMatchObject({ coins: 250_005, key: false, life: 200, duo: 7, area: 10, done: { calabozo10: 1 } })
+  expect(won.game).toMatchObject({ coins: 250_005, key: false, life: 200, duo: 7, area: 11, done: { calabozo10: 1 } })
   expect(cashDuo(won.game, 7, true, NOW)).toBe(null)
   expect(duoReady({ ...won.game, key: true }, NOW)).toBe(false)
   expect(cashDuo(g, 7, false, NOW)!.game).toMatchObject({ coins: 5, key: false, life: 1, done: {} })
@@ -1055,7 +1058,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 61
+  let build = 62
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1932,5 +1935,79 @@ test('mascotas y gremio en el menú', async ($, on) => {
   await bag.press({ key: 'gremio-irse' })
   await bag.press({ key: 'gremio-irse-si' })
   expect(await bag.find({ key: 'fundar' })).toBeDefined()
+  await bag.unmount()
+})
+
+test('los dragones 11 a 15 se ganan con lo que recomiendan y abren el área que sigue', () => {
+  const GEARS = [['extrema', 'extrema'], ['ultra', 'extrema'], ['ultra', 'ultra'], ['divina', 'ultra'], ['divina', 'divina']] as const
+  GEARS.forEach(([espada, armadura], n) => {
+    const i = 10 + n
+    const d = dungeonOf(i)!
+    const g = at(i + 1, { level: d.level, key: true, juice: 5, gear: { espada, armadura }, enchant: { espada: 10, armadura: 10 } })
+    expect([attackOf(g), defenseOf(g)]).toEqual([d.attack, d.defense])
+    let wins = 0
+    for (let k = 0; k < 400; k++) {
+      let now = enter({ ...g, life: maxLife(g) }, NOW)!
+      for (;;) {
+        const hit = now.fight!.at - defenseOf(now)
+        const turn = strike(now, now.fight!.hp <= attackOf(now) * 1.2 ? 'mordida' : d.moves.includes('cura') && now.life <= hit * 1.2 && maxLife(now) * 0.2 > hit ? 'cura' : 'poder')!
+        now = turn.game
+        if (turn.end === 'gana') { wins++; expect(now.area).toBe(Math.min(15, i + 2)) }
+        if (turn.end !== 'sigue') break
+      }
+    }
+    expect(wins).toBeGreaterThan(100)
+  })
+  for (const slot of ['espada', 'armadura'] as const) for (const p of GEAR[slot]) for (const item of Object.keys(p.items)) expect(ITEMS.includes(item as any)).toBe(true)
+})
+
+test('viaje en el tiempo: desde el área 11, borra lo del camino y conserva lo que dura', () => {
+  expect(timeTravel(at(10))).toBe(null)
+  const horse = { tier: 3, level: 9, kind: 'tanque' as const, tries: 0 }
+  const game = at(12, { level: 80, xp: 99, coins: 777, items: { tronco: 9 }, potions: 4, key: true, juice: 5, gear: { espada: 'extrema', armadura: 'extrema' }, horse, jobs: { mercader: 500 }, cards: { lobo: 2 }, pets: asPets([{ id: 1, kind: 'gato', tier: 3, skill: '', back: 0 }]), epic: 3, duo: 9 })
+  const back = play(game, 'viajeTiempo', {}, NOW)!.game
+  expect(back).toMatchObject({ level: 1, xp: 0, area: 1, here: 1, items: {}, potions: 0, key: false, juice: 0, coins: 777, horse, jobs: { mercader: 500 }, cards: { lobo: 2 }, travels: 1, epic: 13, duo: 9, gear: { espada: '', armadura: '' } })
+  expect([back.life, back.pets.length]).toEqual([maxLife(back), 1])
+  expect([travelXp({ travels: 1 }), travelDrops({ travels: 1 }), travelXp({ travels: 0 })]).toEqual([1.5, 1.25, 1])
+  expect(play(back, 'cazar', {}, NOW, () => 0.5)!.xp).toBe(Math.round(play({ ...back, travels: 0 }, 'cazar', {}, NOW, () => 0.5)!.xp * 1.5))
+  expect(play(back, 'viajeTiempo', {}, NOW)).toBe(null)
+  expect(asGame(JSON.parse(JSON.stringify(back)))).toEqual(back)
+})
+
+test('colección: cada monstruo deja su carta, un área completa paga, y tres piezas arman un artefacto', () => {
+  expect(new Set(SETS.flat()).size).toBe(cardsOf({ cards: Object.fromEntries(SETS.flat().map(id => [id, 1])), parts: {}, area: 1 }))
+  const almost = at(1, { cards: Object.fromEntries(SETS[0]!.slice(1).map(id => [id, 1])) })
+  const full = findThings(almost, 'cazar', SETS[0]![0]!, () => 0)!
+  expect([full.finds.card, full.finds.epic, setsOf(full.game), cardBoost(full.game)]).toEqual([SETS[0]![0], 2, 1, 0.02])
+  expect(findThings(almost, 'cazar', 'lobo', () => 0.99)).toBe(null)
+  expect(CUPS.cartas!.steps.at(-1)! <= CARDS_ALL).toBe(true)
+  let game = at(2)
+  for (let i = 0; i < 3; i++) { const got = findThings(game, 'mision', '', () => 0)!; expect(got.finds.built === true).toBe(i === 2); game = got.game }
+  expect(game.parts).toEqual({ [ARTIFACT_NAMES[0]!]: 3 })
+  expect(waitOf(play(game, 'trabajar', { job: 'talar' }, NOW, () => 0.5)!.game, 'trabajo', NOW)).toBe(WAITS.trabajo * 0.8)
+  const all = at(2, { parts: Object.fromEntries(ARTIFACT_NAMES.map(id => [id, 3])), level: 20, life: 100 })
+  expect(findThings(all, 'mision', '', () => 0)).toBe(null)
+  expect(waitOf(play({ ...all, life: 9999 }, 'aventura', {}, NOW, () => 0.5)!.game, 'aventura', NOW)).toBe(WAITS.aventura * 0.8)
+  // el colmillo no pasa la vida del máximo ni le saca el refuerzo a quien lo tiene
+  const hunted = (life: number) => play({ ...all, life }, 'cazar', {}, NOW, () => 0.5)!
+  expect(hunted(9999).game.life).toBe(9999 - hunted(9999).lost)
+  expect(hunted(100).game.life).toBe(Math.min(maxLife(all), 100 - hunted(100).lost + Math.round(maxLife(all) * 0.05)))
+})
+
+test('colección y viaje en el menú', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(12, { level: 60, coins: 90_000, cards: { lobo: 2 }, parts: { lupa: 3 } }))
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await bag.press({ key: 'ver-coleccion' })
+  expect(await bag.find({ type: 'Text', text: 'Armado' })).toBeDefined()
+  await say($, 'jugar')
+  await bag.press({ key: 'viaje' })
+  await bag.press({ key: 'viaje-no' })
+  expect(s.game.travels).toBe(0)
+  await bag.press({ key: 'viaje' })
+  await bag.press({ key: 'viaje-si' })
+  expect([s.game.travels, s.game.area]).toEqual([1, 1])
   await bag.unmount()
 })

@@ -9,7 +9,7 @@ const THINGS = {
   pez: ['Pez', 20, 1], dorado: ['Pez dorado', 200, 1], pezepico: ['Pez épico', 75_000, 2],
   manzana: ['Manzana', 2_000, 3], banana: ['Banana', 10_000, 3], rubi: ['Rubí', 50_000, 5],
   papa: ['Papa', 1_000, 4], zanahoria: ['Zanahoria', 1_000, 4], pan: ['Pan', 1_000, 4], semilla: ['Semilla', 2_000, 4],
-  piel: ['Piel de lobo', 500, 1], ojo: ['Ojo de zombi', 2_000, 3], cuerno: ['Cuerno de unicornio', 7_500, 5], pelo: ['Pelo de sirena', 30_000, 7], chip: ['Chip', 100_000, 9],
+  piel: ['Piel de lobo', 500, 1], ojo: ['Ojo de zombi', 2_000, 3], cuerno: ['Cuerno de unicornio', 7_500, 5], pelo: ['Pelo de sirena', 30_000, 7], chip: ['Chip', 100_000, 9], escama: ['Escama de dragón', 250_000, 11],
   caja0: ['Caja común', 400, 1], caja1: ['Caja rara', 3_000, 1], caja2: ['Caja muy rara', 20_000, 1], caja3: ['Caja épica', 75_000, 1], caja4: ['Caja extrema', 210_000, 1],
 } as const satisfies Record<string, readonly [string, number, number]>
 export type Item = keyof typeof THINGS
@@ -32,7 +32,7 @@ export const KINDS: readonly { name: string; items: readonly Item[] }[] = [
   { name: 'Peces', items: ['pez', 'dorado', 'pezepico'] },
   { name: 'Frutas y rubíes', items: ['manzana', 'banana', 'rubi'] },
   { name: 'Huerta', items: ['semilla', 'papa', 'zanahoria', 'pan'] },
-  { name: 'De los monstruos', items: ['piel', 'ojo', 'cuerno', 'pelo', 'chip'] },
+  { name: 'De los monstruos', items: ['piel', 'ojo', 'cuerno', 'pelo', 'chip', 'escama'] },
 ]
 
 /** Lo que se fabrica de a partes: cuántos del anterior pide, y cuántos devuelve al desarmarlo (80%). */
@@ -42,7 +42,7 @@ export const PARTS: Partial<Record<Item, { of: Item; n: number; back: number }>>
   dorado: { of: 'pez', n: 15, back: 12 }, pezepico: { of: 'dorado', n: 100, back: 80 }, banana: { of: 'manzana', n: 15, back: 12 },
 }
 /** Cuántos troncos vale un pez, una manzana y un rubí, según la última área abierta. */
-export const RATES: readonly (readonly [number, number, number])[] = [[1, 0, 0], [1, 0, 0], [1, 3, 0], [2, 4, 450], [2, 4, 450], [3, 15, 675], [3, 15, 675], [3, 8, 675], [2, 12, 850], [3, 12, 500]]
+export const RATES: readonly (readonly [number, number, number])[] = [[1, 0, 0], [1, 0, 0], [1, 3, 0], [2, 4, 450], [2, 4, 450], [3, 15, 675], [3, 15, 675], [3, 8, 675], [2, 12, 850], [3, 12, 500], ...Array.from({ length: 5 }, () => [3, 12, 500] as const)]
 
 export type Foe = { id: string; name: string }
 const foe = (id: string, name: string): Foe => ({ id, name })
@@ -59,9 +59,14 @@ export const AREAS: readonly Area[] = [
   { hunt: [foe('sirena', 'una sirena'), foe('nereida', 'una nereida'), foe('cocodrilo', 'un cocodrilo gigante')], adventure: [foe('kraken', 'un kraken'), foe('hidra2', 'un leviatán')], power: [508, 560], drop: 'pelo' },
   { hunt: [foe('robot', 'un robot asesino'), foe('demonio', 'un demonio'), foe('arpia', 'una arpía')], adventure: [foe('golem3', 'un tanque de guerra'), foe('hidra3', 'una sierpe')], power: [565, 640], drop: 'chip' },
   { hunt: [foe('robot', 'un robot asesino'), foe('manticora', 'una mantícora'), foe('dullahan', 'un jinete sin cabeza')], adventure: [foe('ogro5', 'un titán'), foe('kraken2', 'un tifón')], power: [755, 835], drop: 'chip' },
+  { hunt: [foe('pantera', 'una pantera de sombra'), foe('espectro', 'un espectro'), foe('cobra', 'una cobra de cristal')], adventure: [foe('quimera2', 'un grifo'), foe('golem4', 'un gólem de cristal')], power: [1180, 1260], drop: 'escama' },
+  { hunt: [foe('yeti', 'un yeti'), foe('banshee', 'una banshee'), foe('escarabajo', 'un escarabajo de hielo')], adventure: [foe('mamut3', 'un mamut de hielo'), foe('arana3', 'una araña de hielo')], power: [1300, 1390], drop: 'escama' },
+  { hunt: [foe('momia', 'una momia'), foe('genio', 'un genio'), foe('alacran', 'un alacrán dorado')], adventure: [foe('golem5', 'una esfinge'), foe('hidra4', 'una serpiente de arena')], power: [1480, 1580], drop: 'escama' },
+  { hunt: [foe('salamandra', 'una salamandra'), foe('magma', 'una baba de magma'), foe('cuervo', 'un cuervo de ceniza')], adventure: [foe('ogro6', 'un titán de lava'), foe('bestia3', 'un cerbero')], power: [1700, 1800], drop: 'escama' },
+  { hunt: [foe('androide', 'un androide'), foe('paradoja', 'una medusa del vacío'), foe('doble', 'un caballero del tiempo')], adventure: [foe('kraken3', 'un devorador de estrellas'), foe('ogro7', 'un coloso')], power: [1950, 2060], drop: 'escama' },
 ]
 
-export { DUNGEONS, MOVES } from './dragons.ts'
+export { dungeonOf, DUNGEONS, MOVES } from './dragons.ts'
 export type { Dungeon, Move } from './dragons.ts'
 
 export type Slot = 'espada' | 'armadura'
@@ -80,6 +85,8 @@ export const GEAR: Record<Slot, readonly Piece[]> = {
     piece('moneda', 'Espada de monedas', 96, 17, { rubi: 4, hiper: 2 }, 1_234_567),
     piece('electronica', 'Espada electrónica', 100, 20, { chip: 8, mega: 1, papa: 140 }),
     piece('extrema', 'Espada extrema', 200, 50, { tronco: 1_000, ultra: 1 }),
+    piece('ultra', 'Espada ultra', 300, 70, { ultra: 2, escama: 6, chip: 20 }),
+    piece('divina', 'Espada divina', 420, 82, { ultra: 5, escama: 20, pezepico: 5 }, 50_000_000),
   ],
   armadura: [
     piece('basica', 'Armadura básica', 2, 1, {}, 200),
@@ -93,6 +100,8 @@ export const GEAR: Record<Slot, readonly Piece[]> = {
     piece('sirena', 'Armadura de sirena', 83, 17, { pelo: 20, mega: 12, dorado: 200, pez: 150 }),
     piece('electronica', 'Armadura electrónica', 100, 20, { chip: 12, hiper: 1, pan: 180 }),
     piece('extrema', 'Armadura extrema', 200, 50, { piel: 50, ojo: 50, cuerno: 50, pelo: 35, chip: 15 }),
+    piece('ultra', 'Armadura ultra', 300, 75, { escama: 10, rubi: 60, hiper: 10 }),
+    piece('divina', 'Armadura divina', 420, 86, { escama: 30, chip: 60, pelo: 100 }, 50_000_000),
   ],
 }
 /** [nombre, cuánto suma en %, chance]; las chances no son públicas y acá están estimadas. */
@@ -109,5 +118,5 @@ export const BOX_LOOT: Record<BoxId, { price: number; level: number; units: Rang
   caja3: { price: 150_000, level: 8, units: [12, 17], loot: [['manzana', 'epico', 'dorado', 'banana'], ['piel', 'ojo', 'cuerno', 'rubi', 'super'], ['pelo', 'mega', 'hiper', 'caja2']] },
   caja4: { price: 420_666, level: 10, units: [19, 26], loot: [['epico', 'dorado', 'banana', 'rubi'], ['piel', 'ojo', 'cuerno', 'pelo', 'chip', 'super', 'mega'], ['pezepico', 'hiper', 'ultra', 'caja3']] },
 }
-export const WEEKLY_BOX: readonly BoxId[] = ['caja0', 'caja0', 'caja1', 'caja1', 'caja2', 'caja2', 'caja3', 'caja3', 'caja4', 'caja4']
+export const WEEKLY_BOX: readonly BoxId[] = ['caja0', 'caja0', 'caja1', 'caja1', 'caja2', 'caja2', 'caja3', 'caja3', 'caja4', 'caja4', 'caja4', 'caja4', 'caja4', 'caja4', 'caja4']
 export const BOOSTS = [['A', 10, 10_000], ['B', 25, 100_000], ['C', 50, 1_000_000]] as const

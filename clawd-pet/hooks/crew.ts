@@ -10,7 +10,7 @@ import { type EventKind, isEvent } from './events.ts'
 import type { GuildView } from './guild.ts'
 export const CREW_URL = 'https://roufiqhgiugmurwuxtqy.supabase.co/functions/v1/clawd'
 /** `friend` es falso para quien solo comparte una pelea: el amigo de un amigo. */
-export type Friend = { id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; candy: boolean; title: string; pet: string; petTier: number; horse: number; horseLevel: number; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
+export type Friend = { id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; candy: boolean; title: string; travels: number; pet: string; petTier: number; horse: number; horseLevel: number; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
 export type OpenDuel = { id: number; status: 'espera' | 'pelea'; mine: boolean; other: number; weapons: Weapon[]; picked: Weapon | ''; chosen: boolean; left: number }
 export type PastDuel = { id: number; other: number; hit: number; back: number; weapon: Weapon | ''; against: Weapon | ''; xp: number; coins: number }
 export type DuoFight = {
@@ -49,7 +49,7 @@ export function asCrew(raw: any): Crew | null {
     me: count(raw.me), nick: text(raw.nick, 20), name: text(raw.group.name, 30),
     players: raw.players.slice(0, 60).map((p: any) => ({
       id: count(p?.id), friend: p?.friend !== false, nick: text(p?.nick, 20), level: count(p?.level), area: count(p?.area), attack: count(p?.attack), defense: count(p?.defense),
-      life: count(p?.life), max: count(p?.max), ready: p?.ready === true, candy: p?.candy === true, title: text(p?.title, 20), pet: text(p?.pet, 12), petTier: count(p?.petTier), horse: count(p?.horse), horseLevel: count(p?.horseLevel), can: p?.can === true, key: p?.key === true,
+      life: count(p?.life), max: count(p?.max), ready: p?.ready === true, candy: p?.candy === true, title: text(p?.title, 20), travels: count(p?.travels), pet: text(p?.pet, 12), petTier: count(p?.petTier), horse: count(p?.horse), horseLevel: count(p?.horseLevel), can: p?.can === true, key: p?.key === true,
       name: text(p?.name, 12), color: isColor(p?.color) ? p.color : '', hat: isHat(p?.hat) ? p.hat : '', doing: text(p?.doing, 40), ago: count(p?.ago), duelWait: count(p?.duelWait),
     })),
     asks: list(raw.asks).map((p: any) => ({ id: count(p?.id), nick: text(p?.nick, 20), mine: p?.mine === true })),

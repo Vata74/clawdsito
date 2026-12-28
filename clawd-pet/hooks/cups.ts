@@ -1,20 +1,23 @@
 /** Los logros, que se cobran en monedas épicas, y los títulos que dejan. Corre también en el servidor. */
 import { CAREER_NAMES, careerOf } from './careers.ts'
-type Seen = { level: number; area: number; done: Record<string, number>; jobs: Record<string, number>; won: Record<string, number>; horse: { tier: number; level: number } | null }
+import { cardsOf } from './finds.ts'
+type Seen = { level: number; area: number; done: Record<string, number>; jobs: Record<string, number>; won: Record<string, number>; cards: Record<string, number>; parts: Record<string, number>; travels: number; horse: { tier: number; level: number } | null }
 export const CUP_KINDS = ['Progreso', 'Peleas', 'Trabajo', 'Amigos', 'Varios'] as const
 type Cup = { label: string; kind: (typeof CUP_KINDS)[number]; icon: string; steps: readonly number[]; title: string; of?: (game: Seen) => number }
 const cup = (kind: Cup['kind'], label: string, icon: string, title: string, steps: readonly number[], of?: Cup['of']): Cup => ({ kind, label, icon, title, steps, ...(of ? { of } : {}) })
 /** La clave es lo que cuenta en `done`, salvo que `of` lo saque de otro lado. `title`: el que deja el último escalón. */
 export const CUPS: Record<string, Cup> = {
   nivel: cup('Progreso', 'Llegar al nivel', 'clawd', 'Leyenda', [5, 10, 20, 35, 50], g => g.level),
-  area: cup('Progreso', 'Abrir el área', 'mapa', 'Explorador', [2, 3, 5, 7, 10], g => g.area),
+  area: cup('Progreso', 'Abrir el área', 'mapa', 'Explorador', [2, 3, 5, 10, 15], g => (g.travels ? Math.max(11, g.area) : g.area)),
   diario: cup('Progreso', 'Cobrar premios del día', 'regalo', 'Constante', [3, 7, 30, 90, 180]),
   mision: cup('Progreso', 'Cumplir misiones', 'mision', 'Cumplidor', [1, 10, 30, 80, 200]),
+  viaje: cup('Progreso', 'Viajar en el tiempo', 'reloj', 'Viajero del tiempo', [1, 2, 5, 10, 25], g => g.travels),
+  cartas: cup('Progreso', 'Juntar cartas distintas', 'carta', 'Coleccionista', [5, 15, 30, 50, 70], cardsOf),
   oficio: cup('Progreso', 'Un oficio al nivel', 'martillo', 'Maestro', [5, 15, 30, 60, 100], g => Math.max(...CAREER_NAMES.map(id => careerOf(g, id).level))),
   cazar: cup('Peleas', 'Cazar', 'pelea', 'Cazador', [25, 100, 500, 1500, 5000]),
   aventura: cup('Peleas', 'Salir de aventura', 'aventura', 'Aventurero', [5, 25, 100, 300, 800]),
   caer: cup('Peleas', 'Caer peleando', 'corazon', 'Cabeza dura', [1, 5, 15, 40, 100]),
-  dragones: cup('Peleas', 'Vencer dragones distintos', 'dragon', 'Matadragones', [1, 3, 5, 7, 10], g => Array.from({ length: 10 }, (_, i) => g.done[`calabozo${i + 1}`] ?? 0).filter(Boolean).length),
+  dragones: cup('Peleas', 'Vencer dragones distintos', 'dragon', 'Matadragones', [1, 3, 5, 10, 15], g => Array.from({ length: 15 }, (_, i) => g.done[`calabozo${i + 1}`] ?? 0).filter(Boolean).length),
   talar: cup('Trabajo', 'Talar', 'tronco', 'Leñador', [10, 50, 200, 600, 1500]),
   pescar: cup('Trabajo', 'Pescar', 'pez', 'Pescador', [10, 50, 200, 600, 1500]),
   recoger: cup('Trabajo', 'Recoger fruta', 'manzana', 'Frutero', [10, 50, 200, 600, 1500]),

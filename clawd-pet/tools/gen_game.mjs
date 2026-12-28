@@ -130,6 +130,7 @@ const THINGS = {
   ojo: { art: ['..www..', '.wwwwG.', 'wwgggwG', 'wwgkgwG', 'wwgggGG', '.wwGGr.', '..rGr..'], key: { w: 'gemLight', g: 'leaf', G: 'pearlDark', k: 'eye', r: 'red' } },
   cuerno: { art: ['......w', '.....wg', '....wG.', '...wgg.', '..wGg..', '.wggG..', 'wGgG...', 'ggG....'], key: tint('gemLight', 'jellyLight', 'jelly') },
   pelo: { art: ['.wgg...', 'wggGg..', '.wgg.g.', '..wggG.', '.wgg.g.', 'wggG...', '.wggg..', '...gG..'], key: tint('gemLight', 'gem', 'gemDark') },
+  escama: { art: ['...w...', '..wgg..', '.wgggG.', 'wggdgGG', 'ggdgdGG', 'ggggGGG', '.gggGG.', '..gGG..', '...G...'], key: { w: 'gemLight', g: 'gem', G: 'gemDark', d: 'gemDark' } },
   chip: { art: ['.y.y.y.', 'yggggGy', '.gkkkG.', 'ygkwkGy', '.gkkkG.', 'ygGGGGy', '.y.y.y.'], key: { y: 'spark', g: 'leaf', G: 'leafDark', k: 'coalDark', w: 'gem' } },
   caja0: box('sparkLight', 'wood', 'woodDark'), caja1: box('leafLight', 'leaf', 'leafDark'), caja2: box('waterLight', 'water', 'waterDark'),
   caja3: box('plumLight', 'plum', 'plumDark'), caja4: box('redLight', 'red', 'redDark'),
@@ -152,6 +153,13 @@ const ICONS = {
   loro: { art: ['..gggg....', '.gggggg...', 'yggwegg...', 'yygggggg..', '.y.ggGbbg.', '...gGbbbG.', '...ggGbbG.', '....gggrr.', '....k.k.rr'], key: { g: 'leaf', G: 'leafDark', b: 'sky', y: 'spark', w: 'gemLight', e: 'eye', r: 'red', k: 'woodDark' } },
   dragoncito: { art: ['y..y......', 'gggg...w..', 'gegegg.ww.', 'gggggg.www', '.rrgGgwww.', '...gggggg.', '..yygggGgg', '..yyggGG.g', '...gg.gg.g', '...kk.kk..'], key: { g: 'plum', G: 'plumDark', w: 'plumLight', y: 'spark', e: 'eye', r: 'red', k: 'plumDark' } },
   castillo: { art: ['....r.....', '....rr....', 'm.m.m.m.m.', 'mmmmmmmmm.', '.mmMmMmm..', '.mmmmmmm..', '.mMmkkmMm.', '.mmkkkkmm.', '.mmkkkkmm.'], key: { m: 'metal', M: 'metalDark', k: 'woodDark', r: 'red' } },
+  carta: { art: ['wwwwwww.', 'wggggwk.', 'wgyygwk.', 'wgyygwk.', 'wggggwk.', 'wwwwwwk.', 'wllllwk.', 'wlllwwk.', 'wwwwwwk.', '.kkkkkk.'], key: { w: 'gemLight', g: 'plum', y: 'spark', l: 'metal', k: 'metalDark' } },
+  cafetera: { art: ['..w.w....', '...w.w...', '.mmmmmm..', '.rrrrrrgg', '.rwrrrr.g', '.rrrrrr.g', '.rrrrrrgg', '.RRRRRR..', 'mmmmmmmm.'], key: { w: 'metal', m: 'metalDark', r: 'red', R: 'redDark', g: 'redDark' } },
+  brujula: { art: ['..ggggg..', '.gwwwwwG.', 'gwwwrwwwG', 'gwwrrwwwG', 'gwwwkwwwG', 'gwwwbbwwG', 'gwwwbwwwG', '.gwwwwwG.', '..GGGGG..'], key: { g: 'spark', G: 'goldDark', w: 'gemLight', r: 'red', b: 'water', k: 'eye' } },
+  colmillo: { art: ['ggggggg', 'GGGGGGG', '.wwwwm.', '.wwwwm.', '.wwwm..', '..wwm..', '..wm...', '..w....'], key: { g: 'spark', G: 'goldDark', w: 'gemLight', m: 'metal' } },
+  lupa: { art: ['..mmmm...', '.mbbbbm..', 'mbwbbbbm.', 'mbbbbbbm.', 'mbbbbbbm.', '.mbbbbm..', '..mmmmkk.', '......kkk', '.......kk'], key: { m: 'metalDark', b: 'sky', w: 'gemLight', k: 'wood' } },
+  herradura: { art: ['.mm...mm.', 'mkm...mkm', 'mmm...mmm', 'mkm...mkm', 'mmm...mmm', 'mkmm.mmkm', '.mmmmmmm.', '..mMkMm..', '...MMM...'], key: { m: 'metal', M: 'metalDark', k: 'eye' } },
+  engranaje: { art: ['...mm...', 'm.mmmm.m', '.mmmmmm.', 'mmm..mMm', 'mmm..mMm', '.mmmMMm.', 'm.mMMm.m', '...MM...'], key: { m: 'metal', M: 'metalDark' } },
   dado: { art: ['.wwwwwwww.', 'wlllllllld', 'wlkllllkld', 'wlllllllld', 'wllllkllld', 'wlllllllld', 'wlkllllkld', 'wlllllllld', '.dddddddd.'], key: { w: 'gemLight', l: 'gemLight', d: 'metal', k: 'eye' } },
   vaso: { art: ['..wwwwww..', '..gggggG..', '.gggggggG.', '.rrrrrrrR.', '.gggggggG.', 'ggggggggGG', 'kkkkkkkkkk'], key: { w: 'plumLight', g: 'plum', G: 'plumDark', r: 'spark', R: 'goldDark', k: 'plumDark' } },
   cereza: { art: ['.....kll..', '....k.kl..', '...k...k..', '..k....k..', '.gg...gg..', 'gwgG.gwgG.', 'gggG.gggG.', '.GG...GG..'], key: { k: 'leafDark', l: 'leafLight', g: 'red', G: 'redDark', w: 'redLight' } },
@@ -433,6 +441,21 @@ const MONSTERS = {
   cocodrilo: kin('cocodrilo', { l: 'leafLight', g: 'leaf', d: 'leafDark', b: 'sparkLight', w: 'gemLight' }),
   arpia: kin('arpia', { h: 'woodDark', s: 'ironLight', g: 'plum', d: 'plumDark', y: 'spark' }),
   dullahan: kin('caballero', { l: 'plumLight', k: 'plum', m: 'coalLight', M: 'coal', b: 'plum', B: 'plumDark', w: 'gemLight', y: 'spark' }),
+  pantera: kin('lobo', { l: 'plum', g: 'plumDark', d: 'coalDark', w: 'spark' }),
+  espectro: kin('fantasma', { w: 'plumLight', g: 'plum' }),
+  cobra: kin('cocodrilo', { l: 'gemLight', g: 'gem', d: 'gemDark', b: 'plumLight', w: 'gemLight' }),
+  yeti: kin('zombi', { h: 'gemLight', g: 'waterLight', d: 'water', r: 'eye', b: 'gemLight', B: 'metal', p: 'gemLight', P: 'metal' }),
+  banshee: kin('sirena', { h: 'gemLight', s: 'waterLight', l: 'gemLight', g: 'metal', d: 'metalDark' }),
+  escarabajo: kin('escorpion', { l: 'gemLight', g: 'waterLight', d: 'water' }),
+  momia: kin('zombi', { h: 'sparkLight', g: 'sparkLight', d: 'trout', r: 'red', b: 'gemLight', B: 'trout', p: 'sparkLight', P: 'trout' }),
+  genio: kin('bruja', { h: 'spark', H: 'goldDark', y: 'red', r: 'coal', g: 'waterLight', b: 'spark', B: 'goldDark', w: 'goldDark' }),
+  alacran: kin('escorpion', { l: 'sparkLight', g: 'spark', d: 'goldDark' }),
+  salamandra: kin('cocodrilo', { l: 'spark', g: 'orange', d: 'red', b: 'sparkLight', w: 'gemLight' }),
+  magma: kin('baba', { l: 'spark', g: 'red', d: 'redDark' }),
+  cuervo: kin('arpia', { h: 'red', s: 'coalLight', g: 'coal', d: 'coalDark', y: 'orange' }),
+  androide: kin('robot', { y: 'gem', l: 'gemLight', g: 'plumLight', d: 'plumDark', r: 'gem' }),
+  paradoja: kin('medusa', { l: 'gemLight', g: 'coalLight', d: 'coalDark' }),
+  doble: kin('caballero', { l: 'gem', k: 'gemDark', m: 'spark', M: 'goldDark', b: 'gem', B: 'gemDark', w: 'gemLight', y: 'red' }),
 }
 const monster = name => (g, t) => {
   const m = MONSTERS[name], second = Math.floor(t / 3) % 2
@@ -546,12 +569,19 @@ const BEASTS = {
   mamut: O('bestia', ['sparkLight', 'trout', 'troutDark'], true, null), mamut2: O('bestia', ['leafLight', 'leaf', 'leafDark'], false, null),
   hidra: O('hidra', ['gemLight', 'gem', 'gemDark']), hidra2: O('hidra', ['waterLight', 'water', 'waterDark']), hidra3: O('hidra', ['redLight', 'red', 'redDark']),
   kraken: O('kraken', ['octoLight', 'octo', 'octoDark']), kraken2: O('kraken', ['leafLight', 'gemDark', 'leafDark']),
+  quimera2: O('bestia', ['gemLight', 'spark', 'orangeDark'], false, C.gem), golem4: O('golem', ['gemLight', 'gem', 'gemDark', 'plum', 'plumDark']),
+  mamut3: O('bestia', ['gemLight', 'waterLight', 'water'], true, null), arana3: O('arana', ['gemLight', 'waterLight', 'water', 'plum']),
+  golem5: O('golem', ['sparkLight', 'spark', 'goldDark', 'water', 'waterDark']), hidra4: O('hidra', ['sparkLight', 'trout', 'troutDark']),
+  ogro6: O('ogro', ['spark', 'red', 'redDark', 'coal', 'coalDark']), bestia3: O('bestia', ['orange', 'coal', 'coalDark'], false, C.red),
+  kraken3: O('kraken', ['plumLight', 'plumDark', 'coalDark']), ogro7: O('ogro', ['gemLight', 'metal', 'metalDark', 'plum', 'plumDark'], true),
 }
 const DRAGONS = [
   O('dragon', ['leafLight', 'leaf', 'leafDark', 'sparkLight'], 0), O('dragon', ['waterLight', 'water', 'waterDark', 'gemLight'], 0), O('dragon', ['redLight', 'red', 'redDark', 'sparkLight'], 0),
   O('dragon', ['plumLight', 'plum', 'plumDark', 'jellyLight'], 1), O('dragon', ['sparkLight', 'spark', 'goldDark', 'redLight'], 1), O('dragon', ['gemLight', 'gem', 'gemDark', 'plumLight'], 1),
   O('dragon', ['fishLight', 'fishDark', 'coal', 'gem'], 2), O('dragon', ['redLight', 'orange', 'orangeDark', 'gemLight'], 2), O('dragon', ['gemLight', 'jelly', 'jellyDark', 'jellyLight'], 2),
   O('dragon', ['metal', 'coal', 'coalDark', 'red'], 2),
+  O('dragon', ['plumLight', 'plumDark', 'coalDark', 'gem'], 2), O('dragon', ['rockLight', 'rock', 'rockDark', 'gem'], 2), O('dragon', ['gemLight', 'fishLight', 'fish', 'gemLight'], 2),
+  O('dragon', ['spark', 'red', 'redDark', 'orange'], 2), O('dragon', ['gemLight', 'spark', 'goldDark', 'gem'], 2),
 ]
 function sword(g, hx, hy, deg) {
   const a = deg * Math.PI / 180, ux = Math.cos(a), uy = -Math.sin(a), vx = -uy, vy = ux

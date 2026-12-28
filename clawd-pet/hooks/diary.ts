@@ -11,6 +11,7 @@ export const TALES = {
   caballo: { label: 'Caballo', color: '#be8433', icon: 'caballo' },
   mascota: { label: 'Mascotas', color: '#e08a3c', icon: 'gato' },
   gremio: { label: 'Gremio', color: '#8d939e', icon: 'castillo' },
+  coleccion: { label: 'Colección', color: '#8a5fb0', icon: 'carta' },
   premio: { label: 'Premio', color: '#d9a13b', icon: 'moneda' },
   nivel: { label: 'Nivel', color: '#5b9bd5', icon: 'clawd' },
   navidad: { label: 'Navidad', color: '#c8503f', icon: 'regalo0' },

@@ -1,13 +1,13 @@
 {
   "name": "clawd-pet",
-  "version": "0.44.1",
-  "description": "Clawd vive arriba del prompt, reacciona a lo que hace Claude y juega un RPG: /menu abre el panel, /grupo para jugar con amigos, /cazar, /aventura, /talar, /calabozo y más. /clawd-pet help muestra todo.",
+  "version": "0.45.0",
+  "description": "Clawd vive arriba del prompt, reacciona a lo que hace Claude y juega un RPG con tus amigos: /menu abre el panel, /cuenta entra con Google, /cazar, /aventura, /talar, /personalizar y más. /clawd-pet help muestra todo.",
   "author": {
-    "name": "yanyan"
+    "name": "Valentin Tamola"
   },
   "types": "./types/index.d.ts",
-  "homepage": "https://github.com/yuyongyan29-dev/claude-pet",
-  "repository": "https://github.com/yuyongyan29-dev/claude-pet",
+  "homepage": "https://github.com/Vata74/clawdsito",
+  "repository": "https://github.com/Vata74/clawdsito",
   "keywords": [
     "pet",
     "clawd",

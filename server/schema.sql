@@ -90,3 +90,47 @@ create index parties_players on public.parties using gin (players);
 alter table public.parties enable row level security;
 revoke all on public.parties from anon, authenticated;
 grant select, insert, update, delete on public.parties to service_role;
+
+-- cuentas: la partida vive acá. Cada computadora vinculada tiene su clave; de Google se guarda solo una huella
+drop index public.players_nick;
+alter table public.players drop column secret_hash, drop column profile;
+create table public.accounts (
+  id bigint generated always as identity primary key,
+  google_hash text not null unique,
+  game jsonb not null,
+  version int not null default 0,
+  created_at timestamptz not null default now()
+);
+create table public.devices (
+  id bigint generated always as identity primary key,
+  account_id bigint not null references public.accounts on delete cascade,
+  secret_hash text not null unique,
+  seen_at timestamptz not null default now()
+);
+create index devices_account on public.devices (account_id);
+-- pases de un solo uso, para quien empieza sin el código de un amigo
+create table public.passes (code_hash text primary key, used_at timestamptz);
+alter table public.players add column account_id bigint not null unique references public.accounts on delete cascade, add column doing text not null default '';
+create unique index players_nick on public.players (group_id, lower(nick));
+alter table public.parties add column invited bigint[] not null default '{}';
+create index parties_invited on public.parties using gin (invited);
+alter table public.accounts enable row level security;
+alter table public.devices enable row level security;
+alter table public.passes enable row level security;
+revoke all on public.accounts, public.devices, public.passes from anon, authenticated;
+grant select, insert, update, delete on public.accounts, public.devices, public.passes to service_role;
+
+-- guarda la partida si nadie la cambió en el medio; un regalo sale en la misma operación, o no sale nada
+create function public.clawd_save(who bigint, seen int, play jsonb, gift jsonb default null) returns boolean
+language plpgsql set search_path = '' as $$
+begin
+  update public.accounts set game = play, version = version + 1 where id = who and version = seen;
+  if not found then return false; end if;
+  if gift is not null then
+    insert into public.gifts (group_id, giver, taker, nonce, what, n, value)
+    values ((gift->>'group_id')::bigint, (gift->>'giver')::bigint, (gift->>'taker')::bigint, gift->>'nonce', gift->>'what', (gift->>'n')::bigint, (gift->>'value')::bigint);
+  end if;
+  return true;
+end $$;
+revoke execute on function public.clawd_save from public, anon, authenticated;
+grant execute on function public.clawd_save to service_role;

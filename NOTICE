@@ -1,0 +1,14 @@
+Fuera de la licencia MIT de LICENSE: el personaje Clawd y sus dibujos.
+
+Clawd y sus animaciones son de Anthropic (salen de los sprites clawd-quest de la app de
+escritorio de Claude) y este repositorio no los licencia. Eso incluye:
+
+  clawd-pet/frames/
+  clawd-pet/frames-hat/
+  clawd-pet/hooks/sprites.ts        los dibujos y las animaciones originales
+  clawd-pet/hooks/game-sprites.ts   las partes de las animaciones del juego donde aparece Clawd
+  docs/*.gif
+  docs/social-preview.png
+
+El resto, incluido el código, tiene la licencia MIT. Este mod sale de
+https://github.com/yuyongyan29-dev/claude-pet, de yuyongyan.

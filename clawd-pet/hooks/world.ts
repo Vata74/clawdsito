@@ -61,8 +61,8 @@ export const AREAS: readonly Area[] = [
   { hunt: [foe('robot', 'un robot asesino'), foe('manticora', 'una mantícora'), foe('dullahan', 'un jinete sin cabeza')], adventure: [foe('ogro5', 'un titán'), foe('kraken2', 'un tifón')], power: [755, 835], drop: 'chip' },
 ]
 
-export { DUNGEONS, MOVES } from './dragons'
-export type { Dungeon, Move } from './dragons'
+export { DUNGEONS, MOVES } from './dragons.ts'
+export type { Dungeon, Move } from './dragons.ts'
 
 export type Slot = 'espada' | 'armadura'
 export type Piece = { id: string; name: string; stat: number; level: number; coins: number; items: Items }

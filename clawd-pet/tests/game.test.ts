@@ -2,17 +2,20 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import {
   asGame, attackOf, buyBoost, buyBox, buyKey, buyPotions, collect, cook, craft, daily, dealsOf, defenseOf, duoReady, enchant, enter, farm, fromFirst, heal, JOB_NAMES, JOBS, join, JUICE,
-  learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuo, cashParty, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
-} from '../hooks/game'
-import { AREAS, areaOf, BOXES, countOf, DUNGEONS, GEAR, ITEMS, KINDS, PARTS } from '../hooks/world'
-import { parseSong, songLine } from '../hooks/music'
+  learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuels, cashDuo, cashParty, profileOf, takeGifts, giveAway, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
+} from '../hooks/game.ts'
+import { AREAS, areaOf, BOXES, countOf, DUNGEONS, GEAR, ITEMS, KINDS, PARTS } from '../hooks/world.ts'
+import { parseSong, songLine } from '../hooks/music.ts'
 
-import { newDuo, pickDuo } from '../hooks/duo'
-import { drawWeapons, duelHit, duelPrize } from '../hooks/duel'
-import type { Duo, DuoMove } from '../hooks/duo'
-import { hitParty, leaveParty, newParty, partyWon } from '../hooks/dragons'
-import type { Member, Party } from '../hooks/dragons'
-import { GAME_SPRITES, ICONS } from '../hooks/game-sprites'
+import { play } from '../hooks/play.ts'
+import { dyeCost, HAT_LIST, ownsHat } from '../hooks/looks.ts'
+import { WARDROBE } from '../hooks/wardrobe.ts'
+import { newDuo, pickDuo } from '../hooks/duo.ts'
+import { drawWeapons, duelHit, duelPrize } from '../hooks/duel.ts'
+import type { Duo, DuoMove } from '../hooks/duo.ts'
+import { hitParty, leaveParty, newParty, partyWon } from '../hooks/dragons.ts'
+import type { Member, Party } from '../hooks/dragons.ts'
+import { GAME_SPRITES, ICONS } from '../hooks/game-sprites.ts'
 
 const NOW = 1_700_000_000_000
 const props = { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 160, scroll: { offset: 0, bodyRows: 20 }, view: {} }
@@ -65,7 +68,7 @@ function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | 
   on('prompt.submit', async () => ({ text: 'hi' }))
   on('tool.call', async () => ({ result: 'ok', text: 'ok' }))
   on('turn.complete', async () => ({ text: '' }))
-  return { clock, store, opened, toasts, ran, player, sprites, game: () => asGame(store.get('aventura')) }
+  return { clock, store, opened, toasts, ran, player, sprites, game: () => asGame(store.get(store.has('cuenta') ? 'partida-cuenta' : 'aventura')) }
 }
 const boot = ($: any, surface = 'desktop') => $.session.start({ surface, isInteractive: true, cwd: '/work' })
 const run = async ($: any, command: string) => (await $.command.run({ command, args: '' })).text as string
@@ -517,34 +520,52 @@ test('la pelea de a dos se cobra una sola vez, con espera', async () => {
 })
 
 const fighter = (id: number): Member => ({ id, nick: id === 1 ? 'Vale' : 'Beto', attack: 9, defense: 14, life: 100, max: 100, gone: false })
-/** Un servidor de mentira con un amigo, Beto, que juega solo. */
-function server(on: any) {
-  const s = { asked: [] as any[], up: true, gone: false, lost: false, refuse: '', duel: null as any, duels: [] as any[], gifts: [] as any[], group: null as any, state: null as Party | null, past: [] as any[], got: new Map<string, any>(), fight: null as any, duo: newDuo() as Duo, beto: { id: 2, nick: 'Beto', level: 70, area: 10, attack: 400, defense: 400, ready: true, doing: 'pescando', ago: 5000 } }
+const KEY = 'S'.repeat(40)
+/** Un servidor de mentira con las reglas del verdadero, su propio reloj (una hora adelantado) y un amigo, Beto, que juega solo. */
+function server(on: any, w: ReturnType<typeof world>, mine?: any) {
+  const s = {
+    asked: [] as any[], up: true, gone: false, lost: false, refuse: '', signed: false, circle: true, game: mine ? asGame(mine) : newGame(), random: () => 0.5, now: () => w.clock.now() + 3_600_000,
+    duel: null as any, duels: [] as any[], gifts: [] as any[], group: null as any, state: null as Party | null, past: [] as any[], given: new Map<string, any>(), fight: null as any, duo: newDuo() as Duo,
+    beto: { id: 2, nick: 'Beto', level: 70, area: 10, attack: 400, defense: 400, ready: true, can: true, key: true, doing: 'pescando', ago: 5000, name: 'Pinza', color: '#3dbec4', hat: 'vikingo' },
+  }
+  if (mine) { // ya vinculada; las esperas de la partida están en el reloj de esta computadora
+    w.store.set('cuenta', { secret: KEY })
+    w.store.set('partida-cuenta', mine)
+  }
   on('http.fetch', async (_: any, e: any) => {
     if (!s.up) throw new Error('sin red')
     const body = JSON.parse(e.init?.body ?? e.body)
     s.asked.push(body)
     const say = (status: number, value: unknown) => ({ value: { status, ok: status === 200, headers: {}, text: JSON.stringify(value) } })
-    if (body.op === 'entrar' && body.code !== 'CODIGO2345') return say(409, { error: 'Ese código no es de ningún grupo.' })
-    if (s.gone) return say(409, { error: 'Ya no estás en el grupo.' })
-    if (body.op === 'salir') return say(200, { left: true })
+    if (['acceso', 'entrar'].includes(body.op) && body.code && body.code !== 'CODIGO2345') return say(409, { error: 'Ese código no sirve.' })
+    if (body.op === 'acceso') return say(200, { device: 'aparato', code: 'ABCD-EFGH', every: 5, left: 1800 })
+    if (body.op === 'esperar' && !s.signed) return say(200, { wait: true })
+    if (body.op === 'esperar') s.circle ||= !!body.code
+    else if (s.gone || body.secret !== KEY) return say(409, { error: 'Esta computadora ya no está vinculada.' })
+    if (body.op === 'cerrar') return say(200, { left: true })
+    if (body.op === 'crear' || body.op === 'entrar') s.circle = true
+    if (body.op === 'salir') s.circle = false
     if (body.op === 'duelo') s.duel = { id: 31, status: 'espera', mine: true, other: 2, weapons: [], picked: '', left: 600_000 }
     if (body.op === 'batirse') s.duel = { ...s.duel, status: 'pelea', weapons: ['daga', 'regla', 'iman'] }
     if (body.op === 'rechazar') s.duel = null
     if (body.op === 'arma') { s.duel = null; s.duels = [{ id: 31, other: 2, hit: 90, back: 40, weapon: body.weapon, against: 'iman', xp: 50, coins: 700 }] }
-    if (body.op === 'regalar') {
+    if (body.op === 'regalar' && !s.given.has(body.nonce)) {
       if (s.refuse) return say(409, { error: s.refuse })
-      s.got.set(body.nonce, body)
-      if (s.lost) throw new Error('se cortó antes de la respuesta')
+      const after = giveAway(s.game, body.what, body.n)
+      if (!after) return say(409, { error: 'No tenés eso para regalar.' })
+      s.game = after
+      s.given.set(body.nonce, body)
+      if (s.lost) { s.lost = false; throw new Error('se cortó antes de la respuesta') }
     }
-    if (body.op === 'juntar') s.group = { id: 7, status: 'espera', host: 1, dungeon: s.beto.area - 1, in: [1] }
-    if (body.op === 'sumarse') s.group.in = [2, 1]
+    if (body.op === 'invitar') { s.group ??= { id: 7, status: 'espera', host: 1, dungeon: s.game.area - 1, in: [1], invited: [] }; if (body.other) s.group.invited.push(body.other) }
+    if (body.op === 'sumarse') { s.group.in = [2, 1]; s.group.invited = [] }
+    if (body.op === 'declinar') s.group = null
     if (body.op === 'dejar') s.group = null
     if (body.op === 'empezar') { s.group.status = 'pelea'; s.state = newParty(s.group.dungeon, [1, 2].map(fighter), 1_000) }
     if (body.op === 'golpe') {
       s.state = hitParty(s.state!, 1, body.step, body.move, () => 0.5) ?? s.state
       if (!s.state!.end) s.state = hitParty(s.state!, 2, s.state!.step, 'mordida', () => 0.5)!
-      if (s.state!.end) { s.past = [{ id: 7, dungeon: s.group.dungeon, won: s.state!.end === 'gana', life: s.state!.members[0]!.life, text: s.state!.text }]; s.group = null }
+      if (s.state!.end) { s.past = [{ id: 7, dungeon: s.group.dungeon, won: s.state!.end === 'gana', life: s.state!.members[0]!.life, text: s.state!.text, coins: 20_000 }]; s.group = null }
     }
     if (body.op === 'retar') s.fight = { id: 5, status: 'espera', role: body.role, mine: true, other: 2 }
     if (body.op === 'aceptar') s.fight.status = 'pelea'
@@ -554,53 +575,172 @@ function server(on: any) {
       s.duo = pickDuo(s.duo, 'ataca', body.move)!
       if (s.duo.end) s.fight.status = s.duo.end
     }
+    const over = ['gana', 'pierde'].includes(s.fight?.status)
+    if (over) s.game = cashDuo(s.game, s.fight.id, s.fight.status === 'gana', s.now(), () => 0)?.game ?? s.game
+    for (const past of s.past) s.game = cashParty(s.game, past, s.now(), () => 0)?.game ?? s.game
+    s.game = cashDuels(s.game, s.duels) ?? s.game
+    s.game = takeGifts(s.game, s.gifts) ?? s.game
+    const out = body.op === 'jugada' ? play(s.game, body.act, body.args, s.now(), s.random) : null
+    if (out) s.game = out.game
+    const shown = { now: s.now(), game: { ...s.game, quiz: s.game.quiz && { ...s.game.quiz, answer: '' } }, ...(body.op === 'esperar' ? { secret: KEY, note: '' } : {}) }
+    if (body.op === 'jugada') return say(200, { ...shown, out: out && { ...out, game: undefined } })
+    if (!s.circle) return say(200, shown)
     return say(200, {
-      ...(body.op === 'crear' || body.op === 'entrar' ? { secret: 'S'.repeat(40) } : {}),
-      me: 1, nick: 'Vale', group: { name: 'Grupo de Vale', code: 'CODIGO2345' }, players: [{ id: 1, nick: 'Vale', level: 60, area: 10, ago: 0 }, s.beto],
+      ...shown, me: 1, nick: 'Vale', group: { name: 'Amigos de Vale', code: 'CODIGO2345' }, players: [{ ...profileOf(s.game, s.now()), id: 1, nick: 'Vale', ago: 0 }, s.beto],
       party: s.group?.in.includes(1) ? { ...s.group, ...(s.group.status === 'pelea' ? { ...s.state, left: 290_000 } : { members: s.group.in.map(fighter) }) } : null,
-      lobbies: s.group && !s.group.in.includes(1) ? [{ ...s.group, members: s.group.in.map(fighter) }] : [], parties: s.past.filter(p => p.id > body.partied),
-      duel: s.duel, duels: s.duels.filter(d => d.id > body.dueled), gifts: s.gifts.filter(g => g.id > body.gifted),
-      ended: ['gana', 'pierde'].includes(s.fight?.status) ? { id: s.fight.id, won: s.fight.status === 'gana', other: 2, text: s.duo.text } : null,
+      lobbies: s.group && !s.group.in.includes(1) ? [{ ...s.group, members: s.group.in.map(fighter) }] : [], parties: s.past.filter(p => p.id > body.seen?.party),
+      duel: s.duel, duels: s.duels.filter(d => d.id > body.seen?.dueled), gifts: s.gifts.filter(g => g.id > body.seen?.gifted),
+      ended: over && s.fight.id > body.seen?.duo ? { id: s.fight.id, won: s.fight.status === 'gana', other: 2, text: s.duo.text, coins: 250_000 } : null,
       fight: s.fight && { ...s.fight, round: s.duo.round, charge: s.duo.charge, life: s.duo.life, text: s.duo.text, shielded: s.duo.shielded, picked: false, waiting: true },
     })
   })
   return s
 }
+const say = async ($: any, command: string, args = '') => (await $.command.run({ command, args } as never) as any).text as string
 
-test('sin grupo no se manda nada; crear, entrar, salir y sin red', async ($, on) => {
-  const w = world(on)
-  const s = server(on)
+test('sin cuenta no se manda nada; entrar con Google, con código de amigos, y salir', { timeoutMs: 20_000 }, async ($, on) => {
+  const w = world(on, { game: at(2, { coins: 77 }) })
+  const s = server(on, w)
+  s.circle = false
   await boot($)
+  await run($, 'talar')
   await w.clock.advance(30 * 60_000)
   expect(s.asked).toEqual([])
-  const grupo = async (args = '') => (await $.command.run({ command: 'grupo', args } as never) as any).text as string
-  expect(await grupo()).toMatch(/No estás en ningún grupo/)
-  expect(await grupo('crear')).toMatch(/Falta tu apodo/)
-  expect(await grupo('entrar MALO Vale')).toBe('Ese código no es de ningún grupo.')
-  expect(await grupo('crear Vale')).toMatch(/código a tus amigos: CODIGO2345/)
-  expect(await grupo('crear Otro')).toMatch(/Ya estás en un grupo/)
-  expect(await grupo()).toBe('Grupo de Vale · código CODIGO2345\n1. Beto: área 10, nivel 70\n2. Vale: área 10, nivel 60')
+  expect(await say($, 'amigos')).toMatch(/Primero entrá con tu cuenta/)
+  expect(await say($, 'amigos', 'entrar MALO Vale')).toBe('Ese código no sirve.')
+  expect(await say($, 'amigos', 'entrar CODIGO2345')).toMatch(/Faltan datos/)
+  expect(await say($, 'amigos', 'entrar CODIGO2345 Vale')).toMatch(/google\.com\/device y escribí este código: ABCD-EFGH/)
+  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  expect(await bag.find({ type: 'Text', text: /^ABCD-EFGH$/ })).toBeDefined()
+  await w.clock.advance(12_000)
+  expect(w.store.has('cuenta')).toBe(false)
+  s.signed = true
+  await w.clock.advance(6_000)
+  expect(w.store.get('cuenta')).toEqual({ secret: KEY })
+  expect(await bag.find({ type: 'Text', text: /1\. Beto/ })).toBeDefined()
+  expect(w.game()).toMatchObject({ coins: 250, area: 1 }) // la partida de la cuenta, no la de esta computadora
+  await bag.unmount()
+  expect(await say($, 'cuenta')).toMatch(/usa tu cuenta, y tus amigos te ven como Vale/)
+  expect(await say($, 'amigos')).toMatch(/código CODIGO2345\n1\. Beto: área 10, nivel 70\n2\. Vale: área 1/)
   // lo que se manda es solo del juego
-  expect(Object.keys(s.asked.at(-1).profile).sort()).toEqual(['area', 'attack', 'can', 'coins', 'defense', 'doing', 'enchant', 'gear', 'level', 'life', 'max', 'ready'])
+  expect(Object.keys(s.asked.at(-1)).sort()).toEqual(['doing', 'op', 'secret', 'seen'])
   s.up = false
-  expect(await grupo()).toMatch(/No pude conectarme/)
-  expect(await run($, 'talar')).toMatch(/trajo/) // el juego propio sigue
+  expect(await run($, 'talar')).toMatch(/No hay conexión/)
   s.up = true
-  expect(await grupo('salir')).toMatch(/Saliste/)
+  expect(await say($, 'cuenta', 'salir')).toMatch(/ya no usa tu cuenta/)
+  expect(w.game()).toMatchObject({ coins: 77, area: 2 }) // vuelve la de esta computadora
   const n = s.asked.length
   await w.clock.advance(30 * 60_000)
   expect(s.asked.length).toBe(n)
-  expect(await grupo('entrar CODIGO2345 Vale')).toMatch(/Entraste a Grupo de Vale/)
+})
+
+test('el código de Google vence, y una computadora desvinculada vuelve a su partida', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w)
+  await boot($)
+  await say($, 'cuenta')
+  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  await w.clock.advance(31 * 60_000)
+  expect(await bag.find({ type: 'Text', text: /código de Google venció/ })).toBeDefined()
+  await bag.press({ key: 'entrar-cuenta' })
+  s.signed = true
+  await w.clock.advance(6_000)
+  expect(w.store.has('cuenta')).toBe(true)
   s.gone = true
-  await w.clock.advance(11 * 60_000)
-  expect(w.store.has('amigos')).toBe(false)
+  expect(await run($, 'cazar')).toMatch(/ya no está vinculada/)
+  expect(w.store.has('cuenta')).toBe(false)
+  await bag.unmount()
+})
+
+test('con cuenta manda el servidor: ni el reloj ni la partida guardada acá cambian nada', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(1, { coins: 300 }))
+  await boot($)
+  await w.clock.advance(100)
+  expect(await run($, 'talar')).toMatch(/trajo/)
+  expect(await run($, 'talar')).toMatch(/Puede volver a trabajar en 5:00/) // la espera, pasada al reloj de acá
+  // alguien edita lo guardado en su computadora
+  w.store.set('partida-cuenta', { ...w.game(), coins: 9_000_000, next: {}, items: { ultra: 50 } })
+  expect(await run($, 'talar')).toMatch(/Puede volver a trabajar en/)
+  expect(w.game()).toMatchObject({ coins: 300, items: { tronco: s.game.items.tronco } })
+  expect(w.game().items.ultra).toBeUndefined()
+  // la pregunta llega sin la respuesta
+  s.game = { ...s.game, area: 2 }
+  await run($, 'entrenar')
+  expect(w.game().quiz).toMatchObject({ answer: '' })
+})
+
+test('las jugadas rechazan lo tramposo', () => {
+  const rich = at(5, { coins: 1_000_000, items: { tronco: 50, caja0: 1 } })
+  const bad: [string, Record<string, unknown>][] = [
+    ['constructor', {}], ['__proto__', {}], ['pociones', { n: -5 }], ['pociones', { n: 1.5 }], ['pociones', { n: '3' }], ['vender', { item: 'tronco', n: -1 }], ['vender', { item: '__proto__', n: 1 }], ['juntar', { item: 'epico', n: 1e12 }],
+    ['separar', { item: 'tronco', n: 1 }], ['cambiar', { give: 'tronco', get: 'ultra', n: 1 }], ['refuerzo', { i: 'length' }], ['refuerzo', { i: 9 }], ['refuerzo', { i: -1 }], ['caja', { box: 'tronco' }], ['abrir', { box: 'caja4' }], ['fabricar', { slot: 'constructor', id: 'x' }],
+    ['viajar', { area: 6 }], ['viajar', { area: 0 }], ['golpe', { move: 'poder' }], ['contestar', { option: 'x' }], ['trabajar', { job: 'toString' }], ['entrar', {}], ['color', { color: '#000000' }], ['color', { color: 'red"/><script>' }],
+    ['sombrero', { hat: 'crown' }], ['sombrero', { hat: 'constructor' }], ['comprarSombrero', { hat: 'vikingo' }], ['comprarSombrero', { hat: 'crown' }], ['nombre', { name: '<>' }],
+  ]
+  for (const [act, args] of bad) expect([act, args, play(rich, act, args, NOW)]).toEqual([act, args, null])
+  const once = play(rich, 'respuesta', {}, NOW)!.game
+  expect(play(once, 'respuesta', {}, NOW + 5_000)).toBe(null)
+  expect(play(once, 'respuesta', {}, NOW + 21_000)).toBeDefined()
+})
+
+test('color y sombreros: el primero gratis, el resto se paga o se gana', () => {
+  const g = at(3, { coins: 10_000 })
+  const red = play(g, 'color', { color: '#e0484d' }, NOW)!.game
+  expect(red).toMatchObject({ coins: 10_000, color: '#e0484d', dyed: 1 })
+  expect(dyeCost(red)).toBe(4_500)
+  const blue = play(red, 'color', { color: '#4f9be8' }, NOW)!.game
+  expect(blue.coins).toBe(5_500)
+  expect(play(blue, 'color', { color: '' }, NOW)!.game).toMatchObject({ coins: 5_500, color: '' })
+  expect(play({ ...blue, coins: 10 }, 'color', { color: '#e0484d' }, NOW)).toBe(null)
+  const capped = play(g, 'comprarSombrero', { hat: 'gorra' }, NOW)!.game
+  expect(capped).toMatchObject({ coins: 9_500, hat: 'gorra', hats: ['gorra'] })
+  expect(play(capped, 'comprarSombrero', { hat: 'gorra' }, NOW)).toBe(null)
+  expect(play({ ...g, done: { calabozo1: 1 } }, 'sombrero', { hat: 'vikingo' }, NOW)!.game.hat).toBe('vikingo')
+  expect(ownsHat(newGame(), 'ninja')).toBe(true)
+  for (const [id, { price, goal }] of Object.entries(HAT_LIST)) expect([id, !!WARDROBE[id], (price === undefined) !== (goal === undefined)]).toEqual([id, true, true])
+  for (const [id, { art, more, colors }] of Object.entries(WARDROBE)) for (const frame of [art, ...(more ?? [])]) {
+    expect([id, frame.length, new Set(frame.map(row => row.length)).size]).toEqual([id, art.length, 1])
+    for (const c of frame.join('')) if (c !== '.' && !colors[c]) throw new Error(`${id}: falta el color ${c}`)
+  }
 })
 
 for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
+  test(`personalizar desde el menú: ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
+    const w = world(on, { game: at(1, { coins: 600, done: { talar: 39 } }) })
+    await boot($, surface)
+    const band = await $.ui.mount({ ...BAND, surface } as never) as any
+    const bag = await $.ui.mount({ ...BAG, surface } as never) as any
+    await bag.press({ key: 'ver-look' })
+    await bag.press({ key: 'muestra-7' })
+    await bag.press({ key: 'Rojo-mas' })
+    await bag.input({ key: 'color-escrito', text: '#3FB27F' })
+    expect(await bag.find({ type: 'Text', text: /^#3fb27f$/ })).toBeDefined()
+    expect(w.game().color).toBe('')
+    await bag.press({ key: 'pintar' })
+    expect(w.game()).toMatchObject({ color: '#3fb27f', coins: 600, dyed: 1 })
+    await bag.press({ key: 'comprar-gorra' })
+    expect(w.game()).toMatchObject({ hat: 'gorra', coins: 100 })
+    await bag.press({ key: 'sacar-gorra' })
+    await bag.press({ key: 'usar-ninja' })
+    expect(w.game().hat).toBe('ninja')
+    if (surface === 'desktop') {
+      await w.clock.advance(3_000)
+      const { source } = (await band.findAll({ type: 'Svg' })).map((x: any) => x.props).find((p: any) => /^Clawd/.test(p.alt))
+      expect([/#3fb27f/.test(source), /#d97757/.test(source), /#2c4fa3/.test(source)]).toEqual([true, false, true])
+    }
+    expect((await bag.findAll({ type: 'Button' })).some((b: any) => b.key === 'usar-lana')).toBe(false)
+    await run($, 'talar') // la número 40
+    expect((await bag.findAll({ type: 'Button' })).some((b: any) => b.key === 'usar-lana')).toBe(true)
+    if (surface === 'terminal') expect(w.toasts.some(t => /ganó un sombrero! Gorro de lana/.test(t.text))).toBe(true)
+    await bag.unmount()
+    await band.unmount()
+  })
+
+for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
   test(`pelear de a dos desde el menú: ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
-    const w = world(on, { game: at(10, { ...EXTREME, life: 395 }) })
-    const s = server(on)
-    w.store.set('amigos', { secret: 'S'.repeat(40) })
+    const w = world(on)
+    const s = server(on, w, at(10, { ...EXTREME, life: 395 }))
     await boot($, surface)
     const bag = await $.ui.mount({ ...BAG, surface } as never) as any
     const band = await $.ui.mount({ ...BAND, surface } as never) as any
@@ -655,10 +795,9 @@ test('el dragón en grupo: vida, turnos, caídas, irse y cobrar', () => {
 
 for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
   test(`el dragón en grupo desde el menú: ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
-    const w = world(on, { game: at(1, { key: true, level: 5 }) })
-    const s = server(on)
+    const w = world(on)
+    const s = server(on, w, at(1, { key: true, level: 5 }))
     s.beto = { ...s.beto, area: 1, ready: false }
-    w.store.set('amigos', { secret: 'S'.repeat(40) })
     await boot($, surface)
     const bag = await $.ui.mount({ ...BAG, surface } as never) as any
     const shows = async (text: RegExp) => expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
@@ -666,12 +805,15 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await w.clock.advance(100)
     await bag.press({ key: 'ver-jugar' })
     await bag.press({ key: 'juntar' })
-    await shows(/Esperando que se sume alguien del área 1/)
+    await shows(/Invitá a tus amigos del área 1/)
     expect((await bag.findAll({ type: 'Button' })).some((b: any) => b.key === 'empezar' || b.key === 'entrar')).toBe(false)
-    s.group.in = [1, 2] // Beto se suma
+    await bag.press({ key: 'invitar-2' })
+    await shows(/Todavía no contestó/)
+    s.group = { ...s.group, in: [1, 2], invited: [] } // Beto acepta
     await w.clock.advance(6000)
     await shows(/^Beto$/)
     await bag.press({ key: 'empezar' })
+    await bag.press({ key: 'ver-jugar' })
     await shows(/Te toca: elegí un golpe/)
     await shows(/Pelea en grupo/)
     for (let i = 0; i < 9 && !s.past.length; i++) await bag.press({ key: 'grupo-mordida' })
@@ -697,15 +839,16 @@ test('una animación de una vez termina en un solo cuadro, sin otro encima', asy
 })
 
 test('un amigo que arma grupo avisa, y se puede sumar y salir', async ($, on) => {
-  const w = world(on, { game: at(1, { key: true }) })
-  const s = server(on)
+  const w = world(on)
+  const s = server(on, w, at(1, { key: true }))
   s.beto = { ...s.beto, area: 1, ready: false }
-  s.group = { id: 7, status: 'espera', host: 2, dungeon: 0, in: [2] }
-  w.store.set('amigos', { secret: 'S'.repeat(40) })
+  s.group = { id: 7, status: 'espera', host: 2, dungeon: 0, in: [2], invited: [1] }
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
   await boot($)
   await w.clock.advance(100)
-  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
   const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  expect(await band.find({ type: 'Text', text: /^Beto te invitó a su grupo contra Dragón Abuelo/ })).toBeDefined()
+  await bag.press({ key: 'ver-amigos' })
   await bag.press({ key: 'sumarse-7' })
   expect(await bag.find({ type: 'Text', text: /Empieza cuando Beto quiera/ })).toBeDefined()
   await bag.press({ key: 'dejar' })
@@ -715,15 +858,14 @@ test('un amigo que arma grupo avisa, y se puede sumar y salir', async ($, on) =>
 })
 
 test('una invitación avisa, y una pelea quieta deja de preguntar seguido', async ($, on) => {
-  const w = world(on, { game: at(10, { ...EXTREME }) })
-  const s = server(on)
-  w.store.set('amigos', { secret: 'S'.repeat(40) })
+  const w = world(on)
+  const s = server(on, w, at(10, { ...EXTREME }))
   s.fight = { id: 9, status: 'espera', role: 'defiende', mine: false, other: 2 }
   await boot($)
   await w.clock.advance(100)
   const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
   await bag.press({ key: 'ver-amigos' })
-  expect(await bag.find({ type: 'Text', text: /Beto te invita/ })).toBeDefined()
+  expect(await bag.find({ type: 'Text', text: /Beto te invitó a pelear/ })).toBeDefined()
   await bag.press({ key: 'aceptar' })
   expect(await bag.find({ type: 'Text', text: /Vida de Beto|Ronda 1/ })).toBeDefined()
   await bag.press({ key: 'ver-tienda' })
@@ -733,15 +875,14 @@ test('una invitación avisa, y una pelea quieta deja de preguntar seguido', asyn
   await w.clock.advance(10 * 60_000)
   const m = s.asked.length
   await w.clock.advance(30 * 60_000)
-  expect(s.asked.length - m <= 16).toBe(true) // cada 2 minutos
+  expect(s.asked.length - m <= 16).toBe(true) // cada 5 minutos si nadie toca nada
   await bag.unmount()
 })
 
 for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
   test(`duelo desde el menú: ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
-    const w = world(on, { game: at(3, { coins: 100 }) })
-    const s = server(on)
-    w.store.set('amigos', { secret: 'S'.repeat(40) })
+    const w = world(on)
+    const s = server(on, w, at(3, { coins: 100 }))
     await boot($, surface)
     const bag = await $.ui.mount({ ...BAG, surface } as never) as any
     const shows = async (text: RegExp) => expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
@@ -750,7 +891,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     // con la pestaña abierta, un desafío ajeno llega en 20 segundos
     s.duel = { id: 30, status: 'espera', mine: false, other: 2, weapons: [], picked: '', left: 600_000 }
     await w.clock.advance(21_000)
-    await shows(/Beto te desafía/)
+    await shows(/Beto te invitó a un duelo/)
     await bag.press({ key: 'rechazar' })
     await bag.press({ key: 'duelo-2' })
     await shows(/Esperando que Beto acepte/)
@@ -767,10 +908,9 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await bag.unmount()
   })
 
-test('regalos: salen una sola vez aunque se corte, vuelven si no se puede, y se reciben una vez', async ($, on) => {
-  const w = world(on, { game: at(3, { coins: 5000, items: { tronco: 10 } }) })
-  const s = server(on)
-  w.store.set('amigos', { secret: 'S'.repeat(40) })
+test('regalos: salen una sola vez aunque se corte, no salen si no se puede, y se reciben una vez', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(3, { coins: 5000, items: { tronco: 10 } }))
   await boot($)
   await w.clock.advance(100)
   const regalar = async (args: string) => (await $.command.run({ command: 'regalar', args } as never) as any).text as string
@@ -778,20 +918,16 @@ test('regalos: salen una sola vez aunque se corte, vuelven si no se puede, y se 
   expect(await regalar('Nadie 5')).toMatch(/No hay nadie con ese apodo/)
   expect(await regalar('beto 9.000')).toMatch(/No tenés eso/)
   expect(await regalar('beto 1.000')).toBe('Le regalaste 1.000 monedas a Beto.')
-  expect(w.game()).toMatchObject({ coins: 4000, outbox: null, done: { regalo: 1 } })
+  expect(w.game()).toMatchObject({ coins: 4000, done: { regalo: 1 } })
   // llegó, pero la respuesta se perdió: se reenvía con el mismo número
   s.lost = true
-  expect(await regalar('Beto 500')).toMatch(/No hay conexión/)
-  expect(w.game()).toMatchObject({ coins: 3500, outbox: { n: 500 } })
-  expect(await regalar('Beto 100')).toMatch(/regalo anterior|No hay conexión/)
-  s.lost = false
-  await w.clock.advance(11 * 60_000)
-  expect(w.game()).toMatchObject({ coins: 3500, outbox: null })
-  expect(s.got.size).toBe(2)
-  // el servidor dice que no: vuelve a la mochila
+  expect(await regalar('Beto 500')).toBe('Le regalaste 500 monedas a Beto.')
+  expect(w.game().coins).toBe(3500)
+  expect(s.given.size).toBe(2)
+  // el servidor dice que no: sigue en la mochila
   s.refuse = 'Beto hoy puede recibir hasta 0 monedas más.'
   expect(await regalar('Beto 500')).toMatch(/puede recibir hasta 0/)
-  expect(w.game()).toMatchObject({ coins: 3500, outbox: null })
+  expect(w.game().coins).toBe(3500)
   s.refuse = ''
   s.gifts = [{ id: 4, giver: 2, what: 'monedas', n: 250 }, { id: 5, giver: 2, what: 'tronco', n: 3 }, { id: 6, giver: 2, what: 'constructor', n: 3 }]
   await w.clock.advance(11 * 60_000)
@@ -813,6 +949,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await boot($, surface)
     const band = await $.ui.mount({ ...BAND, surface } as never) as any
     const bag = await $.ui.mount({ ...BAG, surface } as never) as any
+    await bag.press({ key: 'ver-look' })
     await bag.press({ key: 'nombre' })
     await bag.input({ key: 'nombre-nuevo', text: '  Bruno ' })
     expect(await bag.find({ type: 'Text', text: /^Bruno$/ })).toBeDefined()
@@ -827,17 +964,16 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
   })
 
 test('el aviso se ve en la línea de Clawd y se va solo', async ($, on) => {
-  const w = world(on, { game: at(3) })
-  const s = server(on)
-  w.store.set('amigos', { secret: 'S'.repeat(40) })
+  const w = world(on)
+  const s = server(on, w, at(3))
   await boot($)
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
   await w.clock.advance(100)
   s.gifts = [{ id: 4, giver: 2, what: 'monedas', n: 250 }]
-  await w.clock.advance(120_500)
-  expect(await band.find({ type: 'Text', text: /^Beto te regaló 250 monedas\.$/ })).toBeDefined()
+  await w.clock.advance(60_500)
+  expect(await band.find({ type: 'Text', text: /^Beto te mandó un regalo: 250 monedas\.$/ })).toBeDefined()
   await w.clock.advance(8000)
-  expect(await band.find({ type: 'Text', text: /Beto te regaló/ })).toBeUndefined()
+  expect(await band.find({ type: 'Text', text: /Beto te mandó/ })).toBeUndefined()
   expect(w.toasts).toEqual([])
   await band.unmount()
 })

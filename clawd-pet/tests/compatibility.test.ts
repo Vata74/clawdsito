@@ -73,17 +73,17 @@ test('simultaneous turns retain every token increment without rewriting the lega
   expect(writes.some(path => path.endsWith('/clawd-pet.json'))).toBe(false)
 })
 
-test('another session retains its tokens and name while this session changes its hat', async ($, on) => {
+test('another session retains its tokens and name while this session changes its size', async ($, on) => {
   const { base, stored } = world(on)
   await boot($)
   stored.set('journal:other', { base, changes: [{ at: NOW, food: 5, love: 3, settings: { name: 'Other' } }], tokens: { '2023-11-14': 300_000_000 } } satisfies Journal)
-  await command($, 'hat wizard')
+  await command($, 'size 12')
   await done($, 'our-turn')
   expect((await command($, 'stats')).text).toMatch(/tokens usados con Claude: 3\d\d M/)
   const parts = [...stored].filter(([key]) => key.startsWith('journal:')).map(([, value]) => value as Journal)
   const merged = mergeSaved(base, parts)
   expect(merged.pet?.name).toBe('Other')
-  expect(merged.pet?.hat).toBe('wizard')
+  expect(merged.pet?.size).toBe(12)
   expect(merged.tokens?.['2023-11-14']).toBe(300_000_100)
 })
 
@@ -212,12 +212,12 @@ test('a full plugin store archives concurrent increments without losing or doubl
   const { files, base, stored } = world(on, { HOME: '/home/me' }, true)
   await boot($)
   await Promise.all([done($, 'a'), done($, 'b')])
-  await command($, 'name Archived')
+  await command($, 'size 12')
   await done($, 'c')
   const parts = [...files].filter(([path]) => path.includes('/clawd-pet-history/')).map(([, text]) => JSON.parse(text) as Journal)
   const saved = mergeSaved(base, parts)
   expect(saved.tokens?.['2023-11-14']).toBe(300)
-  expect(saved.pet?.name).toBe('Archived')
+  expect(saved.pet?.size).toBe(12)
   expect(stored.size).toBe(0)
   expect(files.get('/home/me/.claude/clawd-pet.json')).toBe(JSON.stringify(base))
 })
@@ -279,7 +279,7 @@ test('an archive and a leftover store copy count only once', async ($, on) => {
 test('unchanged periodic saves do not create empty archives when the store is full', async ($, on) => {
   const { clock, files } = world(on, { HOME: '/home/me' }, true)
   await boot($)
-  await command($, 'name Saved')
+  await command($, 'size 12')
   const archives = () => [...files.keys()].filter(path => path.includes('/clawd-pet-history/')).length
   const before = archives()
   await clock.advance(130_000)

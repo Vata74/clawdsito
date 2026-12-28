@@ -1,9 +1,10 @@
 // Las reglas del juego, sin dibujo ni reloj propio: quien llama trae la hora y el azar. Cada acción
 // devuelve la partida que queda, o null si no se puede.
-import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, DUNGEONS, ENCHANTS, GEAR, ITEMS, PARTS, priceOf, RATES, WEEKLY_BOX } from './world'
-import { DUO } from './duo'
-import { clash } from './dragons'
-import type { BoxId, Dungeon, Foe, Item, Items, Move, Piece, Range, Slot } from './world'
+import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, DUNGEONS, ENCHANTS, GEAR, ITEMS, PARTS, priceOf, RATES, WEEKLY_BOX } from './world.ts'
+import { DUO } from './duo.ts'
+import { clash } from './dragons.ts'
+import { isColor, isHat } from './looks.ts'
+import type { BoxId, Dungeon, Foe, Item, Items, Move, Piece, Range, Slot } from './world.ts'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -26,15 +27,16 @@ export const JOB_NAMES = Object.keys(JOBS) as Job[]
 export const tierOf = (job: Job, area: number) => JOBS[job].tiers.filter(from => from <= area).length - 1
 
 export type Fight = { dungeon: number; hp: number; max: number; at: number; second: boolean; text: string }
-/** `area`: la última abierta; `here`: donde caza. `life` puede pasar el máximo por un refuerzo. `next`: cuándo se puede volver a cada cosa. `juice`: los jugos que tomó. `duo`, `party`, `dueled` y `gifted`: lo último ya cobrado. `outbox`: un regalo que salió de acá y todavía no se sabe si llegó. */
+/** `area`: la última abierta; `here`: donde caza. `life` puede pasar el máximo por un refuerzo. `next`: cuándo se puede volver a cada cosa. `juice`: los jugos que tomó. `duo`, `party`, `dueled` y `gifted`: lo último ya cobrado. `heard`: la última respuesta de Claude que sumó. `dyed`: cuántas veces cambió de color. `hat` sin definir: el que tenía antes de que se guardara acá. */
 export type Game = {
   v: 2; coins: number; level: number; xp: number; life: number; area: number; here: number; potions: number; key: boolean
   items: Items; gear: Record<Slot, string>; enchant: Record<Slot, number>; next: Partial<Record<Wait, number>>
-  done: Record<string, number>; juice: number; duo: number; party: number; dueled: number; gifted: number; outbox: Gift | null; fight: Fight | null
+  done: Record<string, number>; juice: number; duo: number; party: number; dueled: number; gifted: number; fight: Fight | null
+  quiz: Quiz | null; heard: number; name: string; color: string; hat?: string; hats: string[]; dyed: number
 }
 export const newGame = (): Game => ({
   v: 2, coins: 250, level: 1, xp: 0, life: 100, area: 1, here: 1, potions: 0, key: false, items: {}, gear: { espada: '', armadura: '' },
-  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, outbox: null, fight: null,
+  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0,
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -45,7 +47,6 @@ const counts = (raw: unknown) => {
 }
 /** Lo guardado, o un juego nuevo; un campo roto se repara sin perder el resto y uno desconocido se conserva. */
 export type GiftKind = Item | 'monedas'
-export type Gift = { nonce: string; other: number; what: GiftKind; n: number; value: number }
 export const isGift = (what: unknown): what is GiftKind => what === 'monedas' || ITEMS.includes(what as Item)
 export function asGame(raw: unknown): Game {
   if (!raw || typeof raw !== 'object') return newGame()
@@ -59,9 +60,11 @@ export function asGame(raw: unknown): Game {
     gear: { espada: slot('espada'), armadura: slot('armadura') },
     enchant: { espada: Math.min(ENCHANTS.length, count(g.enchant?.espada)), armadura: Math.min(ENCHANTS.length, count(g.enchant?.armadura)) },
     next: counts(g.next), done: counts(g.done), juice: Math.min(JUICE.max, count(g.juice)), duo: count(g.duo), party: count(g.party), dueled: count(g.dueled), gifted: count(g.gifted),
-    outbox: g.outbox && typeof g.outbox.nonce === 'string' && count(g.outbox.n) && isGift(g.outbox.what) ? { nonce: g.outbox.nonce, other: count(g.outbox.other), what: g.outbox.what, n: count(g.outbox.n), value: count(g.outbox.value) } : null,
     fight: f && count(f.hp) && DUNGEONS[count(f.dungeon)] ? { dungeon: count(f.dungeon), hp: count(f.hp), max: Math.max(count(f.hp), count(f.max)), at: count(f.at), second: f.second === true, text: typeof f.text === 'string' ? f.text : '' } : null,
+    quiz: g.quiz && typeof g.quiz.ask === 'string' && Array.isArray(g.quiz.options) && typeof g.quiz.answer === 'string' ? { ask: g.quiz.ask, options: g.quiz.options.map(String), answer: g.quiz.answer } : null,
+    heard: count(g.heard), name: typeof g.name === 'string' ? [...g.name].slice(0, 12).join('') : '', color: isColor(g.color) ? g.color : '', hats: Array.isArray(g.hats) ? g.hats.filter(isHat) : [], dyed: count(g.dyed),
   }
+  if (made.hat !== '' && !isHat(made.hat)) delete made.hat
   return { ...made, life: Math.max(1, count(g.life) || (g.life === undefined ? maxLife(made) : 1)) }
 }
 
@@ -100,7 +103,7 @@ export const maxLife = (game: Pick<Game, 'level'>) => 100 + 5 * (game.level - 1)
 export const needOf = (level: number) => 125 * level * level
 export const waitOf = (game: Game, what: Wait, now: number) => Math.min(WAITS[what], Math.max(0, (game.next[what] ?? 0) - now))
 const rest = (game: Game, what: Wait, now: number): Game => ({ ...game, next: { ...game.next, [what]: now + WAITS[what] } })
-const tally = (game: Game, what: string): Game => ({ ...game, done: { ...game.done, [what]: (game.done[what] ?? 0) + 1 } })
+export const tally = (game: Game, what: string): Game => ({ ...game, done: { ...game.done, [what]: (game.done[what] ?? 0) + 1 } })
 
 const between = ([min, max]: Range, random: () => number) => min + Math.floor(random() * (max - min + 1))
 const pick = <T>(list: readonly T[], random: () => number): T => list[Math.min(list.length - 1, Math.floor(random() * list.length))]!
@@ -186,7 +189,7 @@ export function trip(game: Game, kind: 'cazar' | 'aventura', now: number, random
   const none = { foe, lost, died: false, coins: 0, xp: 0, items: {} as Items }
   if (lost >= game.life) {
     const level = Math.max(1, game.level - 1)
-    return { ...none, died: true, game: { ...out, level, xp: 0, life: maxLife({ level }) } }
+    return { ...none, died: true, game: { ...tally(out, 'caer'), level, xp: 0, life: maxLife({ level }) } }
   }
   const size = game.here ** 2 * (hunting ? 1 : 9)
   const coins = between([14, 30], random) * size
@@ -327,17 +330,16 @@ export function cashDuels(game: Game, duels: readonly { id: number; hit: number;
 }
 export const worthOf = (what: GiftKind, n: number) => (what === 'monedas' ? n : priceOf(what) * n)
 const hand = (game: Game, what: GiftKind, n: number): Game => (what === 'monedas' ? { ...game, coins: game.coins + n } : { ...game, items: add(game.items, { [what]: n }) })
-/** Saca de la mochila un regalo y lo deja listo para mandar; de a uno. */
-export function packGift(game: Game, other: number, what: GiftKind, n: number, nonce: string): Game | null {
-  if (game.outbox || !Number.isInteger(n) || n < 1 || (what === 'monedas' ? game.coins : (game.items[what] ?? 0)) < n) return null
-  return { ...hand(game, what, -n), outbox: { nonce, other, what, n, value: worthOf(what, n) } }
-}
-/** El regalo llegó, o vuelve a la mochila. */
-export function closeGift(game: Game, nonce: string, back: boolean): Game | null {
-  const gift = game.outbox
-  if (gift?.nonce !== nonce) return null
-  return { ...(back ? hand(game, gift.what, gift.n) : tally(game, 'regalo')), outbox: null }
-}
+/** Lo que queda después de regalar, o null si no lo tiene. */
+export const giveAway = (game: Game, what: GiftKind, n: number): Game | null =>
+  !Number.isInteger(n) || n < 1 || (what === 'monedas' ? game.coins : (game.items[what] ?? 0)) < n ? null : tally(hand(game, what, -n), 'regalo')
+/** Lo que ven los amigos, y lo que pesa en un duelo. */
+export const profileOf = (game: Game, now: number) => ({
+  level: game.level, area: game.area, life: game.life, max: maxLife(game), attack: attackOf(game), defense: defenseOf(game), coins: game.coins,
+  gear: (pieceOf(game, 'espada')?.stat ?? 0) + (pieceOf(game, 'armadura')?.stat ?? 0),
+  enchant: (['espada', 'armadura'] as const).reduce((sum, slot) => sum + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0), 0),
+  ready: duoReady(game, now), can: partyReady(game, now), key: game.key, name: game.name, color: game.color, hat: game.hat ?? '',
+})
 export function takeGifts(game: Game, gifts: readonly { id: number; what: string; n: number }[]): Game | null {
   const fresh = gifts.filter(g => g.id > game.gifted)
   if (!fresh.length) return null
@@ -407,7 +409,7 @@ export const weeklyOf = (area: number) => ({ coins: 750 * area ** 3, box: WEEKLY
 export function daily(game: Game, now: number): Game | null {
   if (waitOf(game, 'diario', now) > 0) return null
   const { coins, potions } = dailyOf(game.area)
-  return rest({ ...game, coins: game.coins + coins, potions: game.potions + potions }, 'diario', now)
+  return rest({ ...tally(game, 'diario'), coins: game.coins + coins, potions: game.potions + potions }, 'diario', now)
 }
 export function weekly(game: Game, now: number): Game | null {
   if (waitOf(game, 'semanal', now) > 0) return null

@@ -21,10 +21,10 @@ type Blit = { source?: { file?: string }; cells?: string }
  * The world beneath Clawd on a mock clock: a store, the frames on disk, a terminal that takes
  * pictures (or refuses them as `refuse` says), the hour `date` answers. Returns what was blitted.
  */
-function world(on: On, opts: { refuse?: (n: number) => string | undefined; hour?: string; tokens?: number } = {}) {
+function world(on: On, opts: { refuse?: (n: number) => string | undefined; hour?: string; tokens?: number; hats?: string[] } = {}) {
   const clock = mock.clock(on, { now: 1_700_000_000_000 })
   const saved = { food: 80, love: 60, xp: 0, hidden: false, savedAt: 1_700_000_000_000, size: 9, name: 'Clawd', merged: true }
-  mock.store(on, opts.tokens === undefined ? undefined : { pet: saved })
+  mock.store(on, { ...(opts.tokens === undefined ? {} : { pet: saved }), ...(opts.hats ? { aventura: { v: 2, hats: opts.hats } } : {}) })
   // the level is lifetime tokens: stats-cache.json counts them, one level per 一亿
   const stats = { lastComputedDate: '2023-11-13', dailyModelTokens: [{ date: '2023-11-13', tokensByModel: { 'claude-opus-5': opts.tokens ?? 0 } }] }
   on('env.get', async (_$: any, e: any) => ({ value: e.name === 'HOME' ? '/home/me' : undefined }) as never)
@@ -382,7 +382,7 @@ test('from Lv.10 Clawd shows off at work too: big moves between bouts at the des
 })
 
 test('/pet hat puts a hat on: the pictures come from frames-hat, and off takes it off', async ($, on) => {
-  const { clock, blits } = world(on, { tokens: 0 })
+  const { clock, blits } = world(on, { tokens: 0, hats: ['wizard', 'tophat'] })
   await boot($)
   const ui = await $.ui.mount(band(160))
   expect((await pet($, 'hat wizard')).text).toContain('se puso: sombrero de mago')
@@ -390,8 +390,9 @@ test('/pet hat puts a hat on: the pictures come from frames-hat, and off takes i
   const worn = blits.map(b => b.source?.file ?? '').filter(Boolean)
   expect(worn.at(-1)).toMatch(/\/frames-hat\/wizard\/\w+\/\d+m?\.png$/)
   expect((await pet($, 'hat')).text).toContain('tiene puesto: sombrero de mago')
-  expect((await pet($, 'hat top')).text).toContain('se puso: galera')
-  expect((await pet($, 'hat pirate')).text).toContain('No hay ningún sombrero pirate')
+  expect((await pet($, 'hat galera')).text).toContain('se puso: galera')
+  expect((await pet($, 'hat bombin')).text).toContain('No hay ningún sombrero bombin')
+  expect((await pet($, 'hat corona')).text).toContain('Corona: sale 3.000.000 monedas')
   expect((await pet($, 'hat off')).text).toContain('se sacó el sombrero')
   const before = blits.length
   await clock.advance(5_000)
@@ -400,7 +401,7 @@ test('/pet hat puts a hat on: the pictures come from frames-hat, and off takes i
 })
 
 test('with a hat on, a terminal without pictures draws the hat in blocks', { timeoutMs: 20_000 }, async ($, on) => {
-  const { clock, blits } = world(on, { tokens: 0, refuse: () => 'no pictures here' })
+  const { clock, blits } = world(on, { tokens: 0, refuse: () => 'no pictures here', hats: ['crown'] })
   await boot($)
   const ui = await $.ui.mount(band(160))
   await pet($, 'hat crown')

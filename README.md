@@ -1,0 +1,54 @@
+# Clawdsito
+
+Clawd vive arriba del chat de Claude Code. Reacciona a lo que hace Claude, baila con tu música y juega un RPG por áreas: cazar, trabajar, fabricar equipo y pelear con dragones, solo o con amigos.
+
+![Clawd](docs/hero.gif)
+
+## Instalar
+
+En Claude Code, escribí:
+
+```
+/plugin install clawd-pet --marketplace Vata74/clawdsito
+```
+
+Para que se actualice solo, una única vez: `/plugin`, Marketplaces, `clawdsito`, Enable auto-update. Desde ahí, cada versión nueva llega al abrir Claude Code.
+
+Si tu versión no acepta ese comando, son dos: `/plugin marketplace add Vata74/clawdsito` y después `/plugin install clawd-pet@clawdsito`.
+
+## Jugar
+
+El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
+
+| Comando | Qué hace |
+| --- | --- |
+| `/menu` | Abre el panel |
+| `/cazar`, `/aventura` | Pelea con monstruos |
+| `/talar`, `/pescar`, `/recoger`, `/minar` | Junta materiales |
+| `/cuenta` | Entra con Google |
+| `/amigos entrar CÓDIGO APODO` | Se suma a tus amigos |
+| `/grupo APODO` | Invita a un amigo a pelear juntos con el dragón |
+| `/personalizar` | Color, sombrero y nombre |
+| `/clawd-pet help` | Todos los demás |
+
+## Cuenta
+
+Sin cuenta se juega solo y la partida queda en esa computadora. Con cuenta hay un solo Clawd, el mismo en todas tus computadoras, y podés jugar con amigos. Para crearla hace falta el código de un amigo.
+
+Con cuenta, cada jugada la decide el servidor con su propio reloj: cambiar la hora o editar los archivos de tu computadora no cambia nada.
+
+Qué se guarda en el servidor: una huella del número con el que Google identifica tu cuenta, tu apodo, la partida y qué está haciendo Clawd. Google no nos da tu nombre ni tu email. Nunca se mandan tus chats ni tu código.
+
+## El servidor
+
+Es una función de Supabase (`server/index.ts`, tablas en `server/schema.sql`) que usa las mismas reglas que el mod. La función publicada es una línea que importa este archivo desde GitHub, fijado a un commit:
+
+```ts
+import 'https://raw.githubusercontent.com/Vata74/clawdsito/COMMIT/server/index.ts'
+```
+
+Para entrar con Google necesita dos secretos, `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`, de un cliente de tipo "TVs and Limited Input devices".
+
+## Licencia
+
+MIT, salvo el personaje Clawd y sus dibujos, que son de Anthropic: ver [NOTICE](NOTICE). Sale de [claude-pet](https://github.com/yuyongyan29-dev/claude-pet), de yuyongyan.

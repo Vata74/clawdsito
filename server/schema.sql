@@ -134,3 +134,19 @@ begin
 end $$;
 revoke execute on function public.clawd_save from public, anon, authenticated;
 grant execute on function public.clawd_save to service_role;
+
+-- amistades: una fila por par de personas; nadie ve a quien no aceptó
+create table public.friends (
+  low bigint not null references public.players on delete cascade,
+  high bigint not null references public.players on delete cascade,
+  asked_by bigint not null,
+  accepted boolean not null default false,
+  created_at timestamptz not null default now(),
+  primary key (low, high),
+  check (low < high),
+  check (asked_by in (low, high))
+);
+create index friends_high on public.friends (high);
+alter table public.friends enable row level security;
+revoke all on public.friends from anon, authenticated;
+grant select, insert, update, delete on public.friends to service_role;

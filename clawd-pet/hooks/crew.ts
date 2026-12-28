@@ -6,7 +6,8 @@ import { WEAPONS } from './duel.ts'
 import { isColor, isHat } from './looks.ts'
 import type { Weapon } from './duel.ts'
 export const CREW_URL = 'https://roufiqhgiugmurwuxtqy.supabase.co/functions/v1/clawd'
-export type Friend = { id: number; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
+/** `friend` es falso para quien solo comparte una pelea: el amigo de un amigo. */
+export type Friend = { id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
 export type OpenDuel = { id: number; status: 'espera' | 'pelea'; mine: boolean; other: number; weapons: Weapon[]; picked: Weapon | ''; left: number }
 export type PastDuel = { id: number; other: number; hit: number; back: number; weapon: Weapon | ''; against: Weapon | ''; xp: number; coins: number }
 export type DuoFight = {
@@ -18,7 +19,7 @@ export type PartyView = {
   id: number; status: 'espera' | 'pelea'; host: number; dungeon: number; invited: number[]; members: { id: number; life: number; max: number; gone: boolean }[]
   turn: number; step: number; hp: number; max: number; at: number; text: string; left: number
 }
-export type Crew = { me: number; nick: string; name: string; players: Friend[]; fight: DuoFight | null
+export type Crew = { me: number; nick: string; name: string; players: Friend[]; asks: { id: number; nick: string; mine: boolean }[]; fight: DuoFight | null
   ended: { id: number; won: boolean; other: number; text: string; coins: number } | null
   party: PartyView | null; lobbies: PartyView[]; parties: (PastParty & { coins: number })[]
   duel: OpenDuel | null; duels: PastDuel[]; gifts: { id: number; giver: number; what: string; n: number }[]
@@ -38,11 +39,12 @@ export function asCrew(raw: any): Crew | null {
   const d = raw.duel
   return {
     me: count(raw.me), nick: text(raw.nick, 20), name: text(raw.group.name, 30),
-    players: raw.players.slice(0, 20).map((p: any) => ({
-      id: count(p?.id), nick: text(p?.nick, 20), level: count(p?.level), area: count(p?.area), attack: count(p?.attack), defense: count(p?.defense),
+    players: raw.players.slice(0, 60).map((p: any) => ({
+      id: count(p?.id), friend: p?.friend !== false, nick: text(p?.nick, 20), level: count(p?.level), area: count(p?.area), attack: count(p?.attack), defense: count(p?.defense),
       life: count(p?.life), max: count(p?.max), ready: p?.ready === true, can: p?.can === true, key: p?.key === true,
       name: text(p?.name, 12), color: isColor(p?.color) ? p.color : '', hat: isHat(p?.hat) ? p.hat : '', doing: text(p?.doing, 40), ago: count(p?.ago), duelWait: count(p?.duelWait),
     })),
+    asks: list(raw.asks).map((p: any) => ({ id: count(p?.id), nick: text(p?.nick, 20), mine: p?.mine === true })),
     ended: raw.ended ? { id: count(raw.ended.id), won: raw.ended.won === true, other: count(raw.ended.other), text: text(raw.ended.text, 300), coins: count(raw.ended.coins) } : null,
     party: party(raw.party), lobbies: list(raw.lobbies).map(party).filter(p => p !== null) as PartyView[],
     parties: list(raw.parties).map((p: any) => ({ id: count(p?.id), dungeon: count(p?.dungeon), won: p?.won === true, life: count(p?.life), text: text(p?.text, 300), coins: count(p?.coins) })),
@@ -55,7 +57,7 @@ export function asCrew(raw: any): Crew | null {
     } : null,
   }
 }
-/** Del mejor al menos avanzado. */
-export const ranking = (crew: Crew) => [...crew.players].sort((a, b) => b.area - a.area || b.level - a.level || a.nick.localeCompare(b.nick))
+/** Uno y sus amigos, del mejor al menos avanzado. */
+export const ranking = (crew: Crew) => crew.players.filter(p => p.friend).sort((a, b) => b.area - a.area || b.level - a.level || a.nick.localeCompare(b.nick))
 export const agoText = (ms: number) => (ms < 15 * 60_000 ? 'ahora' : ms < 3_600_000 ? `hace ${Math.floor(ms / 60_000)} min` : ms < 86_400_000 ? `hace ${Math.floor(ms / 3_600_000)} h` : `hace ${Math.floor(ms / 86_400_000)} d`)
 export type { DuoMove, Role }

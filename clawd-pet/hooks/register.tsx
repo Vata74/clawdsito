@@ -1659,7 +1659,7 @@ const COMMANDS = [
   ['diario', 'El premio de cada día'], ['semanal', 'El premio de cada semana'], ['esperas', 'Qué puede hacer Clawd ahora y cuánto falta para el resto'],
   ['perfil', 'Nivel, vida, ataque, defensa y equipo de Clawd'], ['menu', 'Abre el menú de Clawd en el panel'], ['jugar', 'Abre el menú de Clawd en el panel'],
   ['cuenta', 'Entra con Google para jugar con amigos y seguir la misma partida en otra computadora; /cuenta salir la desvincula'],
-  ['amigos', 'Tus amigos; la primera vez, /amigos APODO para que te vean con ese nombre; /amigos salir'],
+  ['amigos', 'Tus amigos; /amigos APODO para agregar uno (la primera vez, es tu propio apodo); /amigos salir'],
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
@@ -1962,9 +1962,11 @@ type Seen = { duo: number; party: number; dueled: number; gifted: number }
 let seen: Seen = { duo: 0, party: 0, dueled: 0, gifted: 0 }
 const seenIn = (g: Game): Seen => ({ duo: g.duo, party: g.party, dueled: g.dueled, gifted: g.gifted })
 let giftFor = 0 // the friend whose gifts are open in the menu
+/** The friend about to be removed, waiting for a yes. */
+let dropFor = 0
 const myTurn = () => crew?.party?.status === 'pelea' && crew.party.turn === crew.me
 /** What waits for this player's answer. */
-const calls = () => Number(crew?.fight?.status === 'espera' && !crew.fight.mine) + Number(!!crew?.duel && (crew.duel.status === 'espera' ? !crew.duel.mine : !crew.duel.picked)) + Number(myTurn()) + Number(!crew?.party && !!crew?.lobbies.length)
+const calls = () => Number(crew?.fight?.status === 'espera' && !crew.fight.mine) + Number(!!crew?.duel && (crew.duel.status === 'espera' ? !crew.duel.mine : !crew.duel.picked)) + Number(myTurn()) + Number(!crew?.party && !!crew?.lobbies.length) + (crew?.asks.filter(a => !a.mine).length ?? 0)
 const friendOf = (id: number) => crew?.players.find(p => p.id === id)?.nick ?? 'tu amigo'
 
 /** One request about the friends; what came back is kept and drawn. Resolves to an error to tell, or ''. */
@@ -2041,7 +2043,9 @@ function partyMoved($: Dollar, before: Crew | null, seenBefore: Seen) {
 
 /** Duels that moved or ended, and gifts that came. */
 function takeNews($: Dollar, before: Crew | null, old: Seen, level: number) {
-  const { duel, duels, gifts } = crew!
+  const { duel, duels, gifts, asks } = crew!
+  for (const a of asks) if (!a.mine && !before?.asks.some(b => b.id === a.id)) tell($, `${a.nick} quiere ser tu amigo. Se acepta desde Amigos, en el menú.`)
+  for (const a of before?.asks ?? []) if (a.mine && crew!.players.some(p => p.id === a.id && p.friend)) tell($, `${a.nick} aceptó: ya son amigos.`)
   if (duel && duel.status === 'espera' && !duel.mine && before?.duel?.id !== duel.id) tell($, `${friendOf(duel.other)} te invitó a un duelo. Se acepta desde Amigos, en el menú.`)
   if (duel && duel.status === 'pelea' && duel.mine && before?.duel?.status === 'espera') tell($, `${friendOf(duel.other)} aceptó el duelo. Elegí tu arma desde Amigos, en el menú.`)
   const fresh = duels.filter(d => d.id > old.dueled)
@@ -2083,8 +2087,8 @@ async function goGift($: Dollar, other: number, what: GiftKind, n: number): Prom
 async function namedFriend($: Dollar, nick: string): Promise<number | string> {
   const error = await readCrew($)
   if (!crew) return error || NO_FRIENDS
-  const found = crew.players.find(p => p.id !== crew!.me && p.nick.toLowerCase() === nick.trim().toLowerCase())
-  return found?.id ?? (nick.trim() ? `No hay nadie con ese apodo. Tus amigos: ${crew.players.filter(p => p.id !== crew!.me).map(p => p.nick).join(', ') || 'todavía ninguno'}.` : 'Falta el apodo de tu amigo.')
+  const found = crew.players.find(p => p.friend && p.id !== crew!.me && p.nick.toLowerCase() === nick.trim().toLowerCase())
+  return found?.id ?? (nick.trim() ? `No tenés un amigo con ese apodo. Tus amigos: ${ranking(crew).filter(p => p.id !== crew!.me).map(p => p.nick).join(', ') || 'todavía ninguno'}.` : 'Falta el apodo de tu amigo.')
 }
 
 const NO_FRIENDS = 'Falta tu apodo. Elegilo en Amigos, en el menú, o escribí /amigos APODO.'
@@ -2201,12 +2205,18 @@ async function goCrew($: Dollar, args: string): Promise<string> {
     if (error) return error
     crew = null
     $.ui.invalidate('ui.render')
-    return 'Dejaste ese grupo de amigos. Tu partida sigue igual.'
+    return 'Se borraron tu apodo y tu lista de amigos. Tu partida sigue igual.'
   }
   let error = await readCrew($)
-  if (!crew && !error && verb) error = await readCrew($, 'entrar', { nick: verb })
+  if (!error && verb) {
+    error = await readCrew($, crew ? 'agregar' : 'entrar', { nick: verb })
+    if (!error && crew && crew.nick.toLowerCase() !== verb.toLowerCase()) {
+      await openBag($, 'amigos')
+      return crew.asks.some(a => a.mine && a.nick.toLowerCase() === verb.toLowerCase()) ? `Listo. Falta que ${verb} acepte.` : `${verb} y vos ya son amigos.`
+    }
+  }
   await openBag($, 'amigos')
-  if (!crew) return error || NO_FRIENDS
+  if (!crew || error) return error || NO_FRIENDS
   return [crew.name, ...ranking(crew).map((p, i) => `${i + 1}. ${p.nick}: área ${p.area}, nivel ${p.level}`)].join('\n')
 }
 /** Invites a friend to the group for the dragon; without a name, it starts one. */
@@ -2247,7 +2257,7 @@ const HELP = [
   '/minar | /talar | /pescar           sale a trabajar (cada 5 minutos, uno por vez)',
   '/menu                               abre el menú: jugar, mochila, taller, tienda y amigos',
   '/cuenta                             entrar con Google: misma partida en todas tus computadoras | salir',
-  '/amigos                             tus amigos | APODO (la primera vez) | salir',
+  '/amigos                             tus amigos | APODO, para agregarlo (la primera vez, el tuyo) | salir',
   '/grupo APODO                        invitar a un amigo a pelear juntos con el dragón',
   '/personalizar                       color, sombrero y nombre',
   '/cazar  /aventura  /curar           pelear y curarse',
@@ -2974,7 +2984,7 @@ export const register: Register = on => {
     bagTimer?.cancel()
     // while something counts down, a redraw a second only as long as the pane is on screen
     bagTimer = waits.length && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
-    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, bagTab, lookPart, draft, trying, naming, giftFor, crewError, playError, login?.code, copied, account !== null, waits.length, game, crew], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, bagTab, lookPart, draft, trying, naming, giftFor, dropFor, crewError, playError, login?.code, copied, account !== null, waits.length, game, crew], (key, value) => (RESTLESS.has(key) ? undefined : value))
     if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign) return bagDrawn.tree
     const { Box, Text, Button, Input, Link, Progress } = $.ui.resolve(e)
     // The app gives the pressed button its focus back at every redraw, and that breaks the wheel. Under
@@ -3450,7 +3460,7 @@ export const register: Register = on => {
           {title('Jugar con amigos')}
           {trouble}
           {card(
-            <Text>Entrá con Google, elegí tu apodo y ya estás con todos.</Text>,
+            <Text>Entrá con Google, elegí tu apodo y agregá a tus amigos.</Text>,
             line(button('entrar-cuenta', 'Entrar con Google', () => startLogin($), true)),
             dim('Si ya entraste en otra computadora, seguís con el mismo Clawd.'),
           )}
@@ -3549,7 +3559,12 @@ export const register: Register = on => {
           {fightCard()}
           {crew.party ? partyCard(crew.party) : lobbyCards()}
           {crewError !== '' && <Text color="warning">{crewError}</Text>}
-          {title(crew.name, crew.players.length === 1 ? '1 persona' : `${crew.players.length} personas`)}
+          {crew.asks.map(a => card(a.mine
+            ? row('amigos', a.nick, button(`cancelar-pedido-${a.id}`, 'Cancelar', () => readCrew($, 'quitarAmigo', { other: a.id })), 'Falta que acepte')
+            : stack(row('amigos', a.nick, null, 'Quiere ser tu amigo'), line(button(`aceptar-amigo-${a.id}`, 'Aceptar', () => readCrew($, 'aceptarAmigo', { other: a.id }), true), button(`rechazar-amigo-${a.id}`, 'Rechazar', () => readCrew($, 'quitarAmigo', { other: a.id }))))))}
+          {title('Agregar un amigo')}
+          {card(field('agregar', 'Su apodo: ', 'Beto', 'agregar', nick => readCrew($, 'agregar', { nick })), dim(`Tu apodo es ${crew.nick}. Solo se ven quienes se aceptan: tus amigos no ven a tus otros amigos.`))}
+          {title(crew.name, String(ranking(crew).length - 1))}
           {ranking(crew).map((p, i) => (
             card(
               row(face(p.hat, p.color, 48), `${i + 1}. ${p.nick}${p.id === crew!.me ? ' (vos)' : ''}`, dim(p.id === crew!.me ? '' : agoText(p.ago)), stack(
@@ -3567,9 +3582,11 @@ export const register: Register = on => {
               ),
               p.id !== crew!.me && !crew!.duel && (myWait || p.duelWait) ? dim(`Pueden batirse a duelo en ${clockText(Math.max(myWait, p.duelWait))}.`) : null,
               giftFor === p.id && giftCard(p),
+              p.id !== crew!.me && line(dropFor === p.id
+                ? [button(`quitar-si-${p.id}`, `Sí, quitar a ${p.nick}`, async () => { dropFor = 0; await readCrew($, 'quitarAmigo', { other: p.id }) }), button(`quitar-no-${p.id}`, 'No', () => { dropFor = 0; $.ui.invalidate('ui.render') })]
+                : button(`quitar-${p.id}`, 'Quitar', () => { dropFor = p.id; $.ui.invalidate('ui.render') })),
             )
           ))}
-          {crew.players.length === 1 && dim('Cuando un amigo instale Clawd y entre con Google, aparece acá.')}
           {!open && title(DUO.name, 'De a dos')}
           {!open && (ready ? good('Estás listo. Podés invitar a quien también lo esté.') : dim(`Se abre en el área 10. Cada uno necesita la espada y la armadura extremas y una llave de ${num(DUO.key)} monedas.`))}
           {!open && dim('Uno carga la espada hasta 100% justo y ahí ataca. El otro lo protege.')}

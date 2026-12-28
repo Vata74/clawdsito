@@ -11,8 +11,9 @@ import { play } from '../clawd-pet/hooks/play.ts'
 import { BUILD, OLDEST } from '../clawd-pet/hooks/version.ts'
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
-const MAX_PLAYERS = 12
-const EVERYONE = 'CLAWD' // un solo grupo: quien entra con Google y elige apodo ya está con todos
+const MAX_PLAYERS = 100 // cuentas en total
+const MAX_FRIENDS = 30 // por persona, contando los pedidos que mandó
+const EVERYONE = 'CLAWD' // acá están todos los apodos; quién ve a quién lo dice la tabla friends
 const MAX_DEVICES = 5
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
@@ -39,7 +40,7 @@ async function meOf(secret: unknown): Promise<Me> {
   const account = one(it.accounts)
   return { account: account.id, device: it.id, version: account.version, game: asGame(account.game), player: one(account.players) }
 }
-const inGroup = (me: Me): Player => me.player ?? refuse('Todavía no estás con tus amigos.')
+const inGroup = (me: Me): Player => me.player ?? refuse('Primero elegí tu apodo.')
 /** Cambia la partida sobre su última versión; null si no se puede. Con `gift`, el regalo sale en el mismo paso. */
 async function change<T extends { game: Game }>(me: Me, how: (game: Game) => T | null, gift: Record<string, unknown> | null = null): Promise<T | null> {
   for (let i = 0; i < 6; i++) {
@@ -60,10 +61,15 @@ const gameOf = async (player: number): Promise<{ nick: string; game: Game }> => 
   const it: any = ok(await db.from('players').select('nick,accounts(game)').eq('id', player).single())
   return { nick: it.nick, game: asGame(one(it.accounts).game) }
 }
-/** Otra persona del mismo grupo de amigos. */
+type Bond = { low: number; high: number; asked_by: number; accepted: boolean }
+const between = (a: number, b: number) => ({ low: Math.min(a, b), high: Math.max(a, b) })
+const bondsOf = async (id: number) => ok(await db.from('friends').select('low,high,asked_by,accepted').or(`low.eq.${id},high.eq.${id}`).order('created_at'))! as Bond[]
+/** Un amigo que ya aceptó. */
 async function friendOf(me: Me, id: unknown): Promise<{ id: number; nick: string; game: Game }> {
-  const { group_id, id: own } = inGroup(me)
-  const it: any = ok(await db.from('players').select('id,nick,accounts(game)').eq('id', count(id, 1e15)).eq('group_id', group_id).neq('id', own).maybeSingle()) ?? refuse('Esa persona no está entre tus amigos.')
+  const own = inGroup(me).id
+  const other = count(id, 1e15)
+  if (!ok(await db.from('friends').select('low').match({ ...between(own, other), accepted: true }).maybeSingle())) refuse('Esa persona no está entre tus amigos.')
+  const it: any = ok(await db.from('players').select('id,nick,accounts(game)').eq('id', other).maybeSingle()) ?? refuse('Esa persona no está entre tus amigos.')
   return { id: it.id, nick: it.nick, game: asGame(one(it.accounts).game) }
 }
 async function join(account: number, groupId: number, nick: string): Promise<Player> {
@@ -174,19 +180,28 @@ const shown = (me: Me) => ({ now: Date.now(), game: { ...me.game, quiz: me.game.
 async function view(me: Me, body: any = {}) {
   await settle(me)
   if (!me.player) return shown(me)
-  const { id, group_id, nick } = me.player
+  const { id, nick } = me.player
   const seen = (what: string) => count(body.seen?.[what], 1e15)
   const recent = new Date(Date.now() - DUEL_WAIT).toISOString()
-  const [party, duel, f, ended, parties, duels, gifts, late, lobbies, group, people] = await Promise.all([
+  const [party, duel, f, ended, parties, duels, gifts, lobbies, bonds] = await Promise.all([
     openParty(id), openDuel(id), openFight(id),
     db.from('fights').select('*').or(mine(id)).in('status', ['gana', 'pierde']).gt('id', seen('duo')).order('id', { ascending: false }).limit(1).then(ok),
     db.from('parties').select('*').contains('players', [id]).in('status', ['gana', 'pierde']).gt('id', seen('party')).order('id').limit(5).then(ok),
     db.from('duels').select('*').or(inDuel(id)).eq('status', 'fin').gt('id', seen('dueled')).order('id').limit(5).then(ok),
     db.from('gifts').select('id,giver,what,n').eq('taker', id).gt('id', seen('gifted')).order('id').limit(20).then(ok),
-    db.from('duels').select('host,guest,updated_at').eq('group_id', group_id).eq('status', 'fin').gt('updated_at', recent).then(ok),
     db.from('parties').select('*').contains('invited', [id]).eq('status', 'espera').gt('updated_at', new Date(Date.now() - 12 * 3_600_000).toISOString()).limit(5).then(ok),
-    db.from('groups').select('name').eq('id', group_id).single().then(ok),
-    db.from('players').select('id,nick,doing,seen_at,accounts(game)').eq('group_id', group_id).then(ok),
+    bondsOf(id),
+  ])
+  const otherIn = (b: Bond) => (b.low === id ? b.high : b.low)
+  const friends = new Set([id, ...bonds.filter(b => b.accepted).map(otherIn)])
+  // con quien se comparte algo abierto hace falta el nombre, aunque no sea amigo: el amigo de un amigo en el grupo del dragón
+  const near = [...(party?.players ?? []), ...(lobbies as Group[]).flatMap(p => [...p.players]), duel?.host, duel?.guest, f?.attacker, f?.defender,
+    ...(ended as Fight[]).flatMap(x => [x.attacker, x.defender]), ...(duels as Duel[]).flatMap(d => [d.host, d.guest]), ...(gifts as any[]).map(g => g.giver)].filter(x => typeof x === 'number') as number[]
+  const ids = [...new Set([...friends, ...near])]
+  const [people, asking, late] = await Promise.all([
+    db.from('players').select('id,nick,doing,seen_at,accounts(game)').in('id', ids).then(ok),
+    db.from('players').select('id,nick').in('id', bonds.filter(b => !b.accepted).map(otherIn)).then(ok),
+    db.from('duels').select('host,guest,updated_at').or(`host.in.(${ids}),guest.in.(${ids})`).eq('status', 'fin').gt('updated_at', recent).then(ok),
   ])
   const now = Date.now()
   const waitOf = (who: number) => Math.max(0, ...late!.filter((d: any) => d.host === who || d.guest === who).map((d: any) => Date.parse(d.updated_at) + DUEL_WAIT - now))
@@ -194,8 +209,9 @@ async function view(me: Me, body: any = {}) {
   const last = ended![0] as Fight | undefined
   const role = f && roleOf(f, id)
   return {
-    ...shown(me), me: id, nick, group,
-    players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, nick: p.nick, doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
+    ...shown(me), me: id, nick, group: { name: 'Amigos' },
+    asks: bonds.filter(b => !b.accepted).map(b => ({ id: otherIn(b), nick: (asking as any[]).find(p => p.id === otherIn(b))?.nick ?? '', mine: b.asked_by === id })),
+    players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, friend: friends.has(p.id), nick: p.nick, doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
     ended: last ? { id: last.id, won: last.status === 'gana', other: last.attacker === id ? last.defender : last.attacker, text: last.state.text, coins: last.status === 'gana' ? cashDuo(newGame(), last.id, true, now, luck(last.id, id))!.coins : 0 } : null,
     party: party && partyView(party, players),
     lobbies: (lobbies as Group[]).map(p => partyView(p, players)),
@@ -268,9 +284,45 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
   },
   async entrar(body) {
     const me = await meOf(body.secret)
-    if (me.player) refuse('Ya estás con tus amigos.')
+    if (me.player) refuse('Ya tenés apodo.')
     const nick = clean(body.nick, 20) || refuse('Falta tu apodo.')
     me.player = await join(me.account, await everyone(), nick)
+    return view(me, body)
+  },
+  /** Pide amistad por apodo. Si la otra persona ya la había pedido, quedan amigos. */
+  async agregar(body) {
+    const me = await meOf(body.secret)
+    const my = inGroup(me)
+    const nick = clean(body.nick, 20) || refuse('Falta el apodo de tu amigo.')
+    const it = ok(await db.from('players').select('id,nick').ilike('nick', nick.replace(/[\\%_]/g, x => `\\${x}`)).limit(5))!.find((p: any) => p.nick.toLowerCase() === nick.toLowerCase())
+    if (!it) return refuse('No hay nadie con ese apodo. Fijate que esté escrito igual que en su menú.')
+    if (it.id === my.id) refuse('Ese es tu apodo.')
+    const pair = between(my.id, it.id)
+    for (let i = 0; i < 2; i++) {
+      const bonds = await bondsOf(my.id)
+      const old = bonds.find(b => b.low === pair.low && b.high === pair.high)
+      if (old?.accepted) refuse(`${it.nick} ya es tu amigo.`)
+      if (old?.asked_by === my.id) refuse(`Ya se lo pediste. Falta que ${it.nick} acepte.`)
+      if (bonds.filter(b => b.accepted || b.asked_by === my.id).length >= MAX_FRIENDS) refuse(`Se pueden tener hasta ${MAX_FRIENDS} amigos.`)
+      if (old) { ok(await db.from('friends').update({ accepted: true }).match(pair).select('low')); break }
+      const made = await db.from('friends').insert({ ...pair, asked_by: my.id })
+      if (!made.error) break
+      if (made.error.code !== '23505') throw made.error // los dos lo pidieron a la vez: se vuelve a mirar
+    }
+    return view(me, body)
+  },
+  async aceptarAmigo(body) {
+    const me = await meOf(body.secret)
+    const my = inGroup(me)
+    const done = ok(await db.from('friends').update({ accepted: true }).match({ ...between(my.id, count(body.other, 1e15)), accepted: false }).neq('asked_by', my.id).select('low'))!
+    if (!done.length) refuse('Ese pedido ya no está.')
+    return view(me, body)
+  },
+  /** Rechaza un pedido, cancela uno propio o deja de ser amigo. */
+  async quitarAmigo(body) {
+    const me = await meOf(body.secret)
+    const my = inGroup(me)
+    ok(await db.from('friends').delete().match(between(my.id, count(body.other, 1e15))).select('low'))
     return view(me, body)
   },
   async ver(body) {

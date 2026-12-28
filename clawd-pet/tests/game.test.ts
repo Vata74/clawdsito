@@ -534,6 +534,7 @@ const KEY = 'S'.repeat(40)
 function server(on: any, w: ReturnType<typeof world>, mine?: any) {
   const s = {
     asked: [] as any[], up: true, gone: false, lost: false, refuse: '', signed: false, circle: true, game: mine ? asGame(mine) : newGame(), random: () => 0.5, now: () => w.clock.now() + 3_600_000,
+    asks: [] as any[], more: [] as any[],
     duel: null as any, duels: [] as any[], gifts: [] as any[], group: null as any, state: null as Party | null, past: [] as any[], given: new Map<string, any>(), fight: null as any, duo: newDuo() as Duo,
     beto: { id: 2, nick: 'Beto', level: 70, area: 10, attack: 400, defense: 400, ready: true, can: true, key: true, doing: 'pescando', ago: 5000, name: 'Pinza', color: '#3dbec4', hat: 'vikingo' },
   }
@@ -552,6 +553,9 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
     if (body.op !== 'esperar' && (s.gone || body.secret !== KEY)) return say(409, { error: 'Esta computadora ya no está vinculada.' })
     if (body.op === 'cerrar') return say(200, { left: true })
     if (body.op === 'entrar') s.circle = true
+    if (body.op === 'agregar') { if (!/^(beto|caro)$/i.test(body.nick)) return say(409, { error: 'No hay nadie con ese apodo.' }); s.asks = [{ id: 3, nick: 'Caro', mine: true }] }
+    if (body.op === 'aceptarAmigo') { s.asks = s.asks.filter((a: any) => a.id !== body.other); s.more.push({ ...s.beto, id: body.other, nick: 'Dani' }) }
+    if (body.op === 'quitarAmigo') { s.asks = s.asks.filter((a: any) => a.id !== body.other); s.more = s.more.filter((f: any) => f.id !== body.other) }
     if (body.op === 'salir') s.circle = false
     if (body.op === 'duelo') s.duel = { id: 31, status: 'espera', mine: true, other: 2, weapons: [], picked: '', left: 600_000 }
     if (body.op === 'batirse') s.duel = { ...s.duel, status: 'pelea', weapons: ['daga', 'regla', 'iman'] }
@@ -594,7 +598,7 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
     if (body.op === 'jugada') return say(200, { ...shown, out: out && { ...out, game: undefined } })
     if (!s.circle) return say(200, shown)
     return say(200, {
-      ...shown, me: 1, nick: 'Vale', group: { name: 'Amigos' }, players: [{ ...profileOf(s.game, s.now()), id: 1, nick: 'Vale', ago: 0 }, s.beto],
+      ...shown, me: 1, nick: 'Vale', group: { name: 'Amigos' }, players: [{ ...profileOf(s.game, s.now()), id: 1, nick: 'Vale', ago: 0 }, s.beto, ...s.more], asks: s.asks,
       party: s.group?.in.includes(1) ? { ...s.group, ...(s.group.status === 'pelea' ? { ...s.state, left: 290_000 } : { members: s.group.in.map(fighter) }) } : null,
       lobbies: s.group && !s.group.in.includes(1) ? [{ ...s.group, members: s.group.in.map(fighter) }] : [], parties: s.past.filter(p => p.id > body.seen?.party),
       duel: s.duel, duels: s.duels.filter(d => d.id > body.seen?.dueled), gifts: s.gifts.filter(g => g.id > body.seen?.gifted),
@@ -933,6 +937,40 @@ test('una animación de una vez termina en un solo cuadro, sin otro encima', asy
   await band.unmount()
 })
 
+test('amigos: se piden por apodo, se aceptan, se quitan con un sí, y el amigo de un amigo no entra en la lista', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(1))
+  s.asks = [{ id: 4, nick: 'Dani', mine: false }]
+  s.more = [{ ...s.beto, id: 9, nick: 'Extra', friend: false }]
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
+  await boot($)
+  await w.clock.advance(100)
+  expect(await band.find({ type: 'Text', text: /^Dani quiere ser tu amigo/ })).toBeDefined()
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await bag.press({ key: 'ver-amigos' })
+  const list = async () => JSON.stringify(await bag.drawn())
+  expect(await list()).not.toMatch(/Extra/)
+  await bag.press({ key: 'aceptar-amigo-4' })
+  expect(await list()).toMatch(/\d\. Dani/)
+  await bag.press({ key: 'quitar-4' })
+  expect(s.asked.at(-1).op).not.toBe('quitarAmigo')
+  await bag.press({ key: 'quitar-no-4' })
+  await bag.press({ key: 'quitar-4' })
+  await bag.press({ key: 'quitar-si-4' })
+  expect(await list()).not.toMatch(/Dani/)
+  await bag.input({ key: 'agregar', text: 'nadie' })
+  expect(await list()).toMatch(/No (hay nadie|tenés un amigo) con ese apodo/)
+  await bag.input({ key: 'agregar', text: 'Caro' })
+  expect(await list()).toMatch(/Falta que acepte/)
+  s.asks = []
+  s.more = [{ ...s.beto, id: 3, nick: 'Caro' }]
+  await say($, 'amigos')
+  expect(await band.find({ type: 'Text', text: /^Caro aceptó/ })).toBeDefined()
+  expect(await say($, 'amigos', 'caro')).toMatch(/caro/i)
+  await bag.unmount()
+  await band.unmount()
+})
+
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
   let build = 48
@@ -1038,7 +1076,7 @@ test('regalos: salen una sola vez aunque se corte, no salen si no se puede, y se
   await w.clock.advance(100)
   const regalar = async (args: string) => (await $.command.run({ command: 'regalar', args } as never) as any).text as string
   expect(await regalar('Beto')).toMatch(/Se escribe así/)
-  expect(await regalar('Nadie 5')).toMatch(/No hay nadie con ese apodo/)
+  expect(await regalar('Nadie 5')).toMatch(/No (hay nadie|tenés un amigo) con ese apodo/)
   expect(await regalar('beto 9.000')).toMatch(/No tenés eso/)
   expect(await regalar('beto 1.000')).toBe('Le regalaste 1.000 monedas a Beto.')
   expect(w.game()).toMatchObject({ coins: 4000, done: { regalo: 1 } })

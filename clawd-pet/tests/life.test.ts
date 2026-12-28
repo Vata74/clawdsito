@@ -61,7 +61,7 @@ const boot = ($: Engine) => $.session.start({ surface: 'terminal', isInteractive
 const pet = ($: Engine, args: string) => $.command.run({ command: 'pet', args } as never)
 const spriteOf = (b: Blit) => b.source?.file?.match(/frames\/([^/]+)\//)?.[1]
 const caption = async (ui: { find: (q: object) => Promise<{ text?: string } | undefined> }) =>
-  (await ui.find({ type: 'Text', text: /Nv\.\d+ · / }))?.text ?? ''
+  (await ui.find({ type: 'Text', text: /Nivel \d+ · / }))?.text ?? ''
 /** The left edge of Clawd's picture box on the terminal. */
 const pictureLeft = async (ui: { findAll: (q: object) => Promise<any[]> }) => {
   const box = (await ui.findAll({ type: 'Box' })).find(b => b.props.position === 'absolute' && b.children?.[0]?.type === 'Image')
@@ -323,7 +323,7 @@ test('the title rides beside the name, all the time', async ($, on) => {
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount(band(160, surface))
     await clock.advance(300)
-    expect(await caption(ui)).toMatch(/^Clawd Nv\.1 · /)
+    expect(await caption(ui)).toMatch(/^Clawd Nivel 1 · /)
     await ui.unmount()
   }
 })

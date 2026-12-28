@@ -3,7 +3,7 @@ import type { Hook, Register, Timer } from 'claude-code'
 import {
   asGame, attackOf, buyBoost, buyBox, buyKey, buyPotions, buySeed, canCraft, cashDuels, clockText, closeGift, collect, cook, craft, daily, dailyOf, dealsOf, defenseOf, duoReady,
   enchant, enchantCost, enter, farm, FOOD, fromFirst, has, heal, JOB_NAMES, JOBS, join, JUICE, keyOf, learn, listItems, isGift, maxLife, needOf, packGift, newGame, num, open,
-  pieceOf, POTION, quiz, SEED, sell, cashDuo, spend, split, strike, swap, takeGifts, tierOf, train, trainXp, trip, turnXp, waitOf, weekly, weeklyOf, work, worthOf,
+  pieceOf, POTION, quiz, SEED, sell, cashDuo, spend, split, strike, swap, takeGifts, tripRange, tierOf, train, trainXp, trip, turnXp, waitOf, weekly, weeklyOf, work, worthOf,
 } from './game'
 import type { Game, GiftKind, Job, Quiz, Wait } from './game'
 import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, DUNGEONS, ENCHANTS, GEAR, KINDS, MOVES, nameOfItem, PARTS, priceOf } from './world'
@@ -16,8 +16,8 @@ import { duelHit, giftCap, WEAPONS } from './duel'
 import type { Weapon } from './duel'
 import { DUO, DUO_MOVES } from './duo'
 import type { DuoMove, Role } from './duo'
-import { MUSIC_COMMANDS, parseSong, READ_SONG, songLine } from './music'
-import type { MusicAction, Song } from './music'
+import { parseSong, READ_SONG, songLine } from './music'
+import type { Song } from './music'
 import { CLIPS, SPRITES } from './sprites'
 import { mergeSaved } from './storage'
 import type { DayTokens, Pet, Saved, Journal } from './storage'
@@ -1531,7 +1531,7 @@ const captionNow = () => {
   return long ? `${base} · ${long}` : base
 }
 /** The level won by playing, always beside Clawd's name. */
-const badge = () => `Nv.${game.level}`
+const badge = () => `Nivel ${game.level}`
 let lineColumns = 160 // the band's width at its last drawing: how much of the song fits
 const songNow = () => (song?.playing ? songLine(song, lineColumns) : '')
 /** What Clawd is up to; nothing while it only strolls to the music, for the song says it. */
@@ -2086,17 +2086,6 @@ async function readMusic($: Dollar) {
   musicTimer = $.clock.after(wait, () => void readMusic($))
 }
 
-async function controlMusic($: Dollar, action: MusicAction): Promise<boolean> {
-  if (!song) return false
-  try {
-    const { exitCode } = await $.process.run(['playerctl', '-p', song.player, MUSIC_COMMANDS[action]], { timeoutMs: 2000 })
-    $.clock.after(400, () => void readMusic($)) // the player takes a moment to say what changed
-    return exitCode === 0
-  } catch {
-    return false
-  }
-}
-
 const HELP = [
   '/minar | /talar | /pescar           sale a trabajar (cada 5 minutos, uno por vez)',
   '/menu                               abre el menú: jugar, mochila, taller, tienda y amigos',
@@ -2396,10 +2385,7 @@ export const register: Register = on => {
   on('command.run', { command: 'musica' }, async ($, e) => {
     await readMusic($)
     if (!song) return { text: 'No encuentro ningún reproductor con música.' }
-    const arg = e.args.trim().toLowerCase()
-    if (!arg) return { text: `${song.playing ? 'Sonando' : 'En pausa'}: ${song.title}${song.artist ? `, de ${song.artist}` : ''}.` }
-    if (!Object.hasOwn(MUSIC_COMMANDS, arg)) return { text: 'Probá /musica pausa, /musica siguiente o /musica anterior.' }
-    return { text: (await controlMusic($, arg as MusicAction)) ? 'Listo.' : 'El reproductor no respondió.' }
+    return { text: `${song.playing ? 'Sonando' : 'En pausa'}: ${song.title}${song.artist ? `, de ${song.artist}` : ''}.` }
   })
   on('command.run', { command: 'mochila' }, async $ => {
     await openBag($, 'mochila')
@@ -2804,137 +2790,191 @@ export const register: Register = on => {
       const { Svg } = $.ui.resolve(e)
       return <Svg source={ICONS[name]!} alt="" width={size} height={size} />
     }
-    const dim = (text: string) => <Text dimColor>{text}</Text>
-    const title = (text: string) => <Text bold>{text}</Text>
+    const dim = (text: string) => <Text dimColor size="footnote">{text}</Text>
+    const good = (text: string) => <Text color="success" size="footnote">{text}</Text>
+    const warn = (text: string) => <Text color="error" size="footnote" weight="medium">{text}</Text>
+    /** What a part of the menu is called, and in a few words what to know about it. */
+    const title = (text: string, note = '') => (
+      <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap={1}>
+        <Text weight="semibold">{text}</Text>
+        {note !== '' && dim(note)}
+      </Box>
+    )
+    const stack = (...children: unknown[]) => <Box flexDirection="column">{children}</Box>
+    /** What goes together, framed; the terminal has no rows to spare for frames. */
+    const card = (...children: unknown[]) => e.surface === 'terminal'
+      ? <Box flexDirection="column">{children}</Box>
+      : <Box flexDirection="column" rowGap="sm" paddingX="sm" paddingY="sm" borderStyle="round" borderColor="promptBorder">{children}</Box>
     const line = (...children: unknown[]) => <Box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={0.5}>{children}</Box>
     const button = (key: string, label: string, onPress: () => unknown, main = false) => <Button key={key} label={label} variant={main ? 'primary' : undefined} onPress={async () => { await onPress() }} />
-    const control = (action: MusicAction, label: string) => button(action, label, () => controlMusic($, action))
-    const tab = (name: Tab, label: string) => button(`ver-${name}`, label, () => { bagTab = name; $.ui.invalidate('ui.render') }, bagTab === name)
+    const tab = (name: Tab, label: string, picture: string, onPress: () => unknown = () => { bagTab = name; $.ui.invalidate('ui.render') }) => {
+      if (e.surface !== 'desktop') return button(`ver-${name}`, label, onPress, bagTab === name)
+      return (
+        <Box width="20%" flexDirection="column" alignItems="center">
+          <Button key={`ver-${name}`} plain label={label} onPress={async () => { await onPress() }}>
+            <Box flexDirection="column" alignItems="center" paddingX="xs" paddingY="xs" backgroundColor={bagTab === name ? 'promptBorder' : undefined}>
+              {icon(picture, 22)}
+              <Text size="caption" weight={bagTab === name ? 'semibold' : 'regular'} dimColor={bagTab !== name}>{label}</Text>
+            </Box>
+          </Button>
+        </Box>
+      )
+    }
     /** An icon and a name at the left, whatever goes with them at the right end. */
-    const row = (id: string, name: string, right: unknown, under?: string) => (
+    const row = (id: string, name: string, right: unknown, under?: unknown) => (
       <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap={1}>
         <Box flexDirection="row" columnGap={1} alignItems="center" flexShrink={1} minWidth={0}>
           {icon(id, 24)}
           <Box flexDirection="column" flexShrink={1} minWidth={0}>
-            <Text>{name}</Text>
-            {under && <Text dimColor>{under}</Text>}
+            <Text weight="medium">{name}</Text>
+            {typeof under === 'string' ? dim(under) : under}
           </Box>
         </Box>
         <Box flexShrink={0}>{right}</Box>
       </Box>
     )
-    /** A button for what can be done now; how long is left for what cannot. */
+    /** A button for what can be done now; when it can be done again, for what cannot. */
     const action = (what: Wait, key: string, label: string, onPress: () => unknown, main = false) => {
       const wait = waitOf(game, what, now)
-      return wait > 0 ? <Text key={key} dimColor>{`${label} ${clockText(wait)}`}</Text> : button(key, label, onPress, main)
+      return wait > 0 ? dim(`En ${clockText(wait)}`) : button(key, label, onPress, main)
     }
+    /** Something asked for: a tick if it is there, how much there is if not. */
+    const need = (ok: boolean, text: string, have = '') => ok ? good(`✓ ${text}`) : dim(`○ ${text}${have ? ` (${have})` : ''}`)
     const max = maxLife(game)
     const life = <Progress label="Vida" value={Math.min(game.life, max)} max={max} valueText={`${game.life} de ${max}`} color={game.life < max * 0.3 ? '#e06c5a' : '#77c3ab'} />
+    const oddsText = (chance: number) => chance === 1 ? 'Nunca falla' : chance === 0.05 ? 'Acierta 1 de cada 20' : `Acierta ${Math.round(chance * 10)} de cada 10`
+    const moveText = (move: Move) => move === 'cura' ? `Recupera ${Math.round(max * 0.2)} de vida` : `${move === 'esquiva' ? 'Evita el golpe y saca' : 'Saca'} ${num(Math.round(attackOf(game) * MOVES[move].hit))} de vida`
 
     const fight = () => {
       const { hp, max: full, at, text, dungeon: i } = game.fight!
       const dungeon = DUNGEONS[i]!
       return (
         <Box flexDirection="column" rowGap={1}>
-          <Progress label={dungeon.name} value={Math.min(hp, full)} max={full} valueText={`${num(hp)} de ${num(full)}`} color="#c46685" />
-          {life}
-          {dim(`Cada golpe suyo saca unos ${Math.max(0, at - defenseOf(game))}. Tu ataque es ${attackOf(game)}.`)}
+          {card(
+            row('dragon', dungeon.name, null, `Cada golpe suyo saca unos ${Math.max(0, at - defenseOf(game))} de vida`),
+            <Progress label="Vida del dragón" value={Math.min(hp, full)} max={full} valueText={`${num(hp)} de ${num(full)}`} color="#c46685" />,
+            <Progress label={`Vida de ${nameOf()}`} value={Math.min(game.life, max)} max={max} valueText={`${game.life} de ${max}`} color={game.life < max * 0.3 ? '#e06c5a' : '#77c3ab'} />,
+          )}
           {text !== '' && <Text>{text}</Text>}
-          {busyFighting(now) ? <Text color="#efb154">Peleando…</Text> : line(...dungeon.moves.map((move, n) => button(move, MOVES[move].label, () => goStrike($, move), n === 0)))}
-          <Box flexDirection="column">{dungeon.moves.map(move => dim(`${MOVES[move].label}: ${MOVES[move].about}.`))}</Box>
+          {title('Elegí un golpe', busyFighting(now) ? 'Peleando…' : '')}
+          {card(...dungeon.moves.map((move, n) => row('', MOVES[move].label, busyFighting(now) ? null : button(move, 'Usar', () => goStrike($, move), n === 0), stack(dim(moveText(move)), dim(oddsText(MOVES[move].chance))))))}
+          {dim('Si pierde, queda con 1 de vida y la llave se gasta igual.')}
         </Box>
       )
     }
     const dungeonCard = () => {
       const dungeon = DUNGEONS[game.area - 1]
-      if (!dungeon) return <Box flexDirection="column">{title('Calabozo')}{dim(LAST)}{line(button('ir-amigos', 'Ver amigos', () => { bagTab = 'amigos'; crewSeenAt = clockNow(); $.ui.invalidate('ui.render'); void readCrew($) }))}</Box>
+      if (!dungeon) return stack(title('Último dragón', 'De a dos'), card(dim(LAST), line(button('ir-amigos', 'Ver amigos', openFriends))))
       const wait = waitOf(game, 'calabozo', now)
-      const short = [game.level < dungeon.level && `nivel ${dungeon.level}`, attackOf(game) < dungeon.attack && `${dungeon.attack} de ataque`, defenseOf(game) < dungeon.defense && `${dungeon.defense} de defensa`].filter(Boolean)
+      const missing = dungeon.key - game.coins
+      const advice = [
+        [game.level >= dungeon.level, `Nivel ${dungeon.level}`, `tiene ${game.level}`],
+        [attackOf(game) >= dungeon.attack, `Ataque ${dungeon.attack}`, `tiene ${attackOf(game)}`],
+        [defenseOf(game) >= dungeon.defense, `Defensa ${dungeon.defense}`, `tiene ${defenseOf(game)}`],
+      ] as const
       return (
-        <Box flexDirection="column" rowGap={0.5}>
-          {row('cueva', dungeon.name, wait > 0 ? dim(clockText(wait)) : game.key ? button('entrar', 'Entrar', () => goDungeon($), true) : game.coins >= dungeon.key ? button('llave', `Llave · ${num(dungeon.key)}`, () => trade($, buyKey)) : dim(`Llave: ${num(dungeon.key)}`), `${num(dungeon.hp)} de vida, pega ${dungeon.at}`)}
-          {short.length > 0 ? <Text color="#efb154">{`Conviene tener ${short.join(', ')}.`}</Text> : <Text color="#77c3ab">Está listo para pelearlo.</Text>}
-          {dim(`Vencerlo abre el área ${game.area + 1}. Si pierde, queda con 1 de vida y sin la llave.`)}
+        <Box flexDirection="column" rowGap="sm">
+          {title('Próximo dragón', `Abre el área ${game.area + 1}`)}
+          {card(
+            row('dragon', dungeon.name, wait === 0 && game.key ? button('entrar', 'Pelear', () => goDungeon($), true) : null, `${num(dungeon.hp)} de vida, pega ${dungeon.at}`),
+            stack(
+              <Text size="footnote" weight="semibold">Para entrar</Text>,
+              row('llave', 'Una llave', game.key ? good('✓ Ya la tiene') : missing <= 0 ? button('llave', `${num(dungeon.key)} monedas`, () => trade($, buyKey)) : null, game.key ? undefined : missing > 0 ? `Sale ${num(dungeon.key)} monedas, faltan ${num(missing)}` : 'Se gasta al entrar'),
+              wait > 0 && dim(`Puede volver a entrar en ${clockText(wait)}.`),
+            ),
+            stack(
+              <Text size="footnote" weight="semibold">Recomendado, no obligatorio</Text>,
+              ...advice.map(([ok, text, have]) => need(ok, text, have)),
+              advice.every(([ok]) => ok) && good('Está listo para pelear.'),
+            ),
+            dim('Si pierde, queda con 1 de vida y la llave se gasta igual.'),
+          )}
         </Box>
       )
     }
     const play = () => {
       if (game.fight) return fight()
-      const zone = AREAS[game.here - 1]!
-      const against = attackOf(game) + defenseOf(game)
+      const hunting = tripRange(game, 'cazar')
+      const venture = tripRange(game, 'aventura')
+      const outing = (kind: 'cazar' | 'aventura', label: string, verb: string, { lost, coins }: typeof hunting) => card(
+        row(kind === 'cazar' ? 'pelea' : 'aventura', label, action(kind, kind, verb, () => goTrip($, kind), kind === 'cazar'), stack(
+          dim(lost[1] === 0 ? 'No pierde vida' : `Pierde de ${lost[0]} a ${lost[1]} de vida`),
+          dim(`Gana de ${num(coins[0])} a ${num(coins[1])} monedas`),
+        )),
+        lost[0] >= game.life ? warn('Con esta vida no aguanta: curalo antes.') : lost[1] >= game.life ? warn(`Peligroso: le quedan ${game.life} de vida y puede caer.`) : null,
+      )
+      const jobWait = waitOf(game, 'trabajo', now)
+      const JOB_GIVES: Record<Job, [string, string]> = { talar: ['tronco', 'Trae madera'], pescar: ['pez', 'Trae peces'], recoger: ['manzana', 'Trae frutas'], minar: ['pico', 'Trae monedas y rubíes'] }
       const { sword, armor } = profile()
-      const hit = zone.power.map(p => Math.max(0, p - against))
-      const risky = hit[1]! + Math.round(max * 0.35) >= game.life
       return (
         <Box flexDirection="column" rowGap={1}>
-          <Progress label={`Nivel ${game.level} · Área ${game.area}`} value={game.xp} max={needOf(game.level)} valueText={`${num(game.xp)} de ${num(needOf(game.level))}`} color="#d97757" />
-          {life}
-          <Box flexDirection="column">
-            <Text>{`Ataque ${attackOf(game)} · Defensa ${defenseOf(game)}`}</Text>
-            {dim(`${sword} · ${armor}`)}
-          </Box>
-          {game.life < max && (game.potions > 0 || !!game.items.pan) && line(
-            game.potions > 0 && button('curar', `Curar · ${game.potions} pociones`, () => goHeal($)),
-            !!game.items.pan && button('curar-pan', `Pan · ${game.items.pan}`, () => goHeal($, 'pan')),
+          {card(
+            life,
+            <Progress label={`Para el nivel ${game.level + 1}`} value={game.xp} max={needOf(game.level)} valueText={`faltan ${num(needOf(game.level) - game.xp)}`} color="#d97757" />,
+            row('espada', `Ataque ${attackOf(game)}`, null, sword),
+            row('armadura', `Defensa ${defenseOf(game)}`, null, armor),
+            game.life < max && (game.potions > 0 || !!game.items.pan) && line(
+              game.potions > 0 && button('curar', `Tomar poción (${game.potions})`, () => goHeal($)),
+              !!game.items.pan && button('curar-pan', `Comer pan (${game.items.pan})`, () => goHeal($, 'pan')),
+            ),
+            game.life < max && game.potions === 0 && !game.items.pan && dim(`Para curarlo, comprá una poción en la tienda: ${POTION} monedas.`),
           )}
-          {asked ? (
-            <Box flexDirection="column" rowGap={1}>
-              {title('Entrenamiento')}
-              <Text>{asked.ask}</Text>
-              {line(...asked.options.map(option => button(`opcion-${option}`, option, () => answer($, option))))}
-            </Box>
-          ) : null}
-          {title('Pelear')}
-          {line(action('cazar', 'cazar', 'Cazar', () => goTrip($, 'cazar'), true), action('aventura', 'aventura', 'Aventura', () => goTrip($, 'aventura')), game.area >= 2 && !asked && action('entrenar', 'entrenar', 'Entrenar', () => goTrain($)))}
-          {dim(`Cazar saca entre ${hit[0]} y ${hit[1]} de vida; la aventura, ${Math.round(max * 0.35)} más. Si cae, pierde un nivel.`)}
-          {risky && <Text color="#efb154">Con esta vida, la aventura lo puede tumbar.</Text>}
-          {game.area > 1 && line(...AREAS.slice(0, game.area).map((_, i) => button(`area-${i + 1}`, `Área ${i + 1}`, () => trade($, latest => ({ ...latest, here: Math.min(latest.area, i + 1) })), game.here === i + 1)))}
-          {title('Trabajar')}
-          {waitOf(game, 'trabajo', now) > 0 ? dim(`Descansando: vuelve a trabajar en ${clockText(waitOf(game, 'trabajo', now))}`) : line(...JOB_NAMES.filter(job => tierOf(job, game.area) >= 0).map(job => button(job, JOBS[job].label, () => goWork($, job), true)))}
-          {game.area >= 4 && line(game.items.semilla ? action('cultivar', 'cultivar', `Plantar · ${game.items.semilla}`, () => goFarm($)) : dim('Para plantar hacen falta semillas de la tienda.'))}
-          {title('Calabozo')}
+          {title('Pelear', 'Sin vida, baja un nivel')}
+          {game.area > 1 && stack(dim('Dónde pelear: más lejos hay más premio y más peligro.'), line(...AREAS.slice(0, game.area).map((_, i) => button(`area-${i + 1}`, `Área ${i + 1}`, () => trade($, latest => ({ ...latest, here: Math.min(latest.area, i + 1) })), game.here === i + 1))))}
+          {outing('cazar', 'Cazar', 'Cazar', hunting)}
+          {outing('aventura', 'Aventura', 'Salir', venture)}
+          {asked ? card(
+            title('Entrenamiento'),
+            <Text>{asked.ask}</Text>,
+            line(...asked.options.map(option => button(`opcion-${option}`, option, () => answer($, option)))),
+          ) : game.area >= 2 ? card(row('reloj', 'Entrenar', action('entrenar', 'entrenar', 'Entrenar', () => goTrain($)), 'Una pregunta fácil a cambio de experiencia')) : null}
+          {title('Trabajar', jobWait > 0 ? `Descansa ${clockText(jobWait)}` : 'Uno cada 5 minutos')}
+          {card(
+            ...JOB_NAMES.filter(job => tierOf(job, game.area) >= 0).map(job => row(JOB_GIVES[job][0], JOBS[job].label, jobWait > 0 ? null : button(job, JOBS[job].label, () => goWork($, job)), JOB_GIVES[job][1])),
+            game.area >= 4 && row('semilla', 'Plantar', game.items.semilla ? action('cultivar', 'cultivar', 'Plantar', () => goFarm($)) : null, game.items.semilla ? `Tenés ${countOf('semilla', game.items.semilla)}` : 'Necesita semillas de la tienda'),
+          )}
           {dungeonCard()}
           {title('Premios')}
-          {line(action('diario', 'diario', 'Diario', () => claim($, 'diario')), action('semanal', 'semanal', 'Semanal', () => claim($, 'semanal')))}
+          {card(
+            row('regalo', 'Premio del día', action('diario', 'diario', 'Cobrar', () => claim($, 'diario'), true)),
+            row('regalo', 'Premio de la semana', action('semanal', 'semanal', 'Cobrar', () => claim($, 'semanal'), true)),
+          )}
+          {line(button('nombre', naming ? 'Cancelar' : 'Cambiarle el nombre', () => { naming = !naming; $.ui.invalidate('ui.render') }))}
+          {naming && <Input key="nombre-nuevo" label="Nombre: " placeholder="Bruno" submitLabel="guardar" autoFocus onSubmit={async (value: string) => { naming = false; await rename($, value); $.ui.invalidate('ui.render') }} />}
         </Box>
       )
     }
 
+    const boxText = (box: (typeof BOXES)[number]) => `Trae entre ${BOX_LOOT[box].units[0]} y ${BOX_LOOT[box].units[1]} cosas`
     const kinds = KINDS.map(kind => ({ ...kind, items: kind.items.filter(item => game.items[item]) })).filter(kind => kind.items.length)
     const bag = () => (
       <Box flexDirection="column" rowGap={1}>
-        {line(button('contar', 'Ver', () => { selling = false; $.ui.invalidate('ui.render') }, !selling), button('vender', 'Vender', () => { selling = true; $.ui.invalidate('ui.render') }, selling))}
-        {game.potions > 0 && !selling && row('pocion', 'Poción', <Text bold>{num(game.potions)}</Text>)}
-        {game.key && !selling && row('llave', 'Llave del calabozo', <Text bold>1</Text>)}
-        {kinds.length === 0 && dim(`Todavía no hay nada. Mandá a ${nameOf()} a trabajar.`)}
-        {kinds.flatMap(kind => [title(kind.name), ...kind.items.map(item => {
-          const n = game.items[item]!
-          const box = BOXES.find(b => b === item)
-          if (selling) return row(item, `${nameOfItem(item)} · ${num(n)}`, line(button(`vender-${item}`, 'Uno', () => trade($, latest => sell(latest, item, 1))), n > 1 && button(`vender-todo-${item}`, 'Todo', () => trade($, latest => sell(latest, item, n)))), `${num(priceOf(item))} monedas c/u`)
-          if (!box) return row(item, nameOfItem(item), <Text bold>{num(n)}</Text>)
-          return row(item, `${nameOfItem(item)} · ${n}`, button(`abrir-${item}`, 'Abrir', async () => {
-            let got = ''
-            await celebrate($, trade($, latest => { const out = open(latest, box); got = out ? listItems(out.items) : ''; return out?.game ?? null }), () => `+${got}`)
-            if (got) tell($, `${nameOfItem(item)}: ${got}.`)
-          }, true))
-        })])}
-        {song && (
-          <Box flexDirection="column" rowGap={1}>
-            <Text bold>{song.playing ? 'Sonando' : 'En pausa'}</Text>
-            <Box flexDirection="column">
-              <Text color="#77c3ab" wrap="truncate">♪ {song.title}</Text>
-              {song.artist !== '' && <Text dimColor wrap="truncate">{song.artist}</Text>}
-            </Box>
-            {line(control('anterior', 'Anterior'), control('pausa', song.playing ? 'Pausar' : 'Seguir'), control('siguiente', 'Siguiente'))}
-          </Box>
+        {line(button('contar', 'Mis cosas', () => { selling = false; $.ui.invalidate('ui.render') }, !selling), button('vender', 'Vender', () => { selling = true; $.ui.invalidate('ui.render') }, selling))}
+        {!selling && (game.potions > 0 || game.key) && card(
+          game.potions > 0 && row('pocion', 'Poción', <Text weight="semibold">{num(game.potions)}</Text>, 'Llena toda la vida'),
+          game.key && row('llave', 'Llave del dragón', <Text weight="semibold">1</Text>, 'Para entrar a pelear'),
         )}
+        {kinds.length === 0 && card(<Text>Todavía no hay materiales.</Text>, dim(`Mandá a ${nameOf()} a trabajar desde Jugar.`))}
+        {kinds.map(kind => (
+          <Box flexDirection="column" rowGap="sm">
+            {title(kind.name)}
+            {card(...kind.items.map(item => {
+              const n = game.items[item]!
+              const box = BOXES.find(b => b === item)
+              const price = `Se vende a ${num(priceOf(item))} monedas`
+              if (selling) return row(item, `${nameOfItem(item)} (${num(n)})`, line(button(`vender-${item}`, 'Vender 1', () => trade($, latest => sell(latest, item, 1))), n > 1 && button(`vender-todo-${item}`, 'Todo', () => trade($, latest => sell(latest, item, n)))), n > 1 ? stack(dim(`A ${num(priceOf(item))} monedas`), dim(`Todo: ${num(priceOf(item) * n)}`)) : `${num(priceOf(item))} monedas`)
+              if (!box) return row(item, nameOfItem(item), <Text weight="semibold">{num(n)}</Text>, price)
+              return row(item, `${nameOfItem(item)} (${n})`, button(`abrir-${item}`, 'Abrir', async () => {
+                let got = ''
+                await celebrate($, trade($, latest => { const out = open(latest, box); got = out ? listItems(out.items) : ''; return out?.game ?? null }), () => `+${got}`)
+                if (got) tell($, `En la ${nameOfItem(item).toLowerCase()} había ${got}.`)
+              }, true), boxText(box))
+            }))}
+          </Box>
+        ))}
       </Box>
     )
 
-    const lack = (items: Partial<Record<Item, number>>, coins = 0) => [
-      ...(game.coins < coins ? [`${num(coins - game.coins)} monedas`] : []),
-      ...(Object.entries(items) as [Item, number][]).filter(([item, n]) => (game.items[item] ?? 0) < n).map(([item, n]) => countOf(item, n - (game.items[item] ?? 0), num(n - (game.items[item] ?? 0)))),
-    ].join(', ')
     const gearOf = (slot: Slot) => {
       const mine = pieceOf(game, slot)
       const e = ENCHANTS[game.enchant[slot] - 1]
@@ -2942,51 +2982,57 @@ export const register: Register = on => {
       // the next two, and whatever it could make right now
       const shown = better.filter((p, i) => i < 2 || canCraft(game, p))
       const cost = enchantCost(game)
+      const what = slot === 'espada' ? 'ataque' : 'defensa'
       return (
-        <Box flexDirection="column" rowGap={1}>
-          {row(slot, mine?.name ?? `Sin ${slot}`, mine && game.area >= 2 && (game.coins >= cost ? button(`encantar-${slot}`, `Encantar · ${num(cost)}`, () => celebrate($, trade($, latest => enchant(latest, slot)), () => `¡${ENCHANTS[game.enchant[slot] - 1]![0].toLowerCase()}!`)) : dim(`Encantar: ${num(cost)}`)), mine ? `+${mine.stat} de ${slot === 'espada' ? 'ataque' : 'defensa'}${e ? ` · ${e[0]}, +${e[1]}%` : ''}` : undefined)}
+        <Box flexDirection="column" rowGap="sm">
+          {title(slot === 'espada' ? 'Espada' : 'Armadura')}
+          {card(
+            row(slot, mine?.name ?? `Sin ${slot}`, null, mine ? `La que usa ahora: ${mine.stat} de ${what}` : 'Hacele la primera acá abajo'),
+            mine && e ? good(`Encantamiento ${e[0].toLowerCase()}: suma ${e[1]}% de ${what}`) : null,
+            mine && game.area >= 2 && row('', 'Encantar', game.coins >= cost ? button(`encantar-${slot}`, `${num(cost)} monedas`, () => celebrate($, trade($, latest => enchant(latest, slot)), () => `¡${ENCHANTS[game.enchant[slot] - 1]![0].toLowerCase()}!`)) : dim(`${num(cost)} monedas`), e ? 'Sortea otro, que puede salir peor' : `Sortea un aumento de ${what}`),
+          )}
           {shown.map(p => {
-            const need = [p.coins > 0 && `${num(p.coins)} monedas`, listItems(p.items)].filter(Boolean).join(', ')
-            const no = [game.level < p.level && `nivel ${p.level}`, lack(p.items, p.coins)].filter(Boolean).join(', ')
-            return (
-              <Box flexDirection="column">
-                {row('', `${p.name} · +${p.stat}`, canCraft(game, p) ? button(`fabricar-${slot}-${p.id}`, p.id === 'basica' ? 'Comprar' : 'Fabricar', () => celebrate($, trade($, latest => craft(latest, slot, p.id)), () => `¡${p.name.toLowerCase()}!`), true) : null)}
-                {dim(need)}
-                {no !== '' && <Text color="#efb154">{`Falta: ${no}.`}</Text>}
-              </Box>
+            const able = canCraft(game, p)
+            return card(
+              row('', p.name, able ? button(`fabricar-${slot}-${p.id}`, p.id === 'basica' ? 'Comprar' : 'Fabricar', () => celebrate($, trade($, latest => craft(latest, slot, p.id)), () => `¡${p.name.toLowerCase()}!`), true) : null, good(`Pasa de ${mine?.stat ?? 0} a ${p.stat} de ${what}`)),
+              stack(
+                p.level > 1 && need(game.level >= p.level, `Nivel ${p.level}`, `tiene ${game.level}`),
+                p.coins > 0 && need(game.coins >= p.coins, `${num(p.coins)} monedas`, `tenés ${num(game.coins)}`),
+                ...(Object.entries(p.items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), `tenés ${num(game.items[item] ?? 0)}`)),
+              ),
             )
           })}
-          {better.length === 0 && <Text color="#77c3ab">Es la mejor que hay por ahora.</Text>}
+          {better.length === 0 && good('Ya tiene la mejor que hay.')}
         </Box>
       )
     }
-    const many = (key: string, most: number, one: string, all: string, change: (game: Game, n: number) => Game | null) =>
-      line(most > 0 ? button(key, one, () => trade($, latest => change(latest, 1))) : dim(one), most > 1 && button(`${key}-todo`, all, () => trade($, latest => change(latest, most))))
+    const many = (key: string, most: number, one: string, change: (game: Game, n: number) => Game | null) =>
+      line(most > 0 && button(key, one, () => trade($, latest => change(latest, 1))), most > 1 && button(`${key}-todo`, `×${num(most)}`, () => trade($, latest => change(latest, most))))
     const workshop = () => (
       <Box flexDirection="column" rowGap={1}>
         {gearOf('espada')}
         {gearOf('armadura')}
-        {dim('Al cambiar de espada o de armadura se pierde el encantamiento. Encantar de nuevo reemplaza el anterior, aunque salga peor.')}
+        {dim('Al cambiar de espada o de armadura se pierde su encantamiento.')}
         {game.area >= JUICE.area && title('Cocina')}
-        {game.area >= JUICE.area && row('jugo', `Jugo · ${game.juice} de ${JUICE.max}`, game.juice >= JUICE.max ? <Text color="#77c3ab">Completo</Text> : has(game, JUICE.items) ? button('jugo', 'Preparar', () => celebrate($, trade($, cook), () => '¡qué rico!'), true) : null, `+${JUICE.stat} de ataque y defensa, para siempre. Pide ${listItems(JUICE.items)}`)}
-        {title('Juntar y desarmar')}
-        {dim('Al desarmar se recupera el 80%.')}
-        {(Object.entries(PARTS) as [Item, { of: Item; n: number; back: number }][]).filter(([item, part]) => areaOf(item) <= game.area && (game.items[item] || game.items[part.of])).map(([item, part]) => {
+        {game.area >= JUICE.area && card(
+          row('jugo', 'Jugo', game.juice >= JUICE.max ? good('Completo') : has(game, JUICE.items) ? button('jugo', 'Preparar', () => celebrate($, trade($, cook), () => '¡qué rico!'), true) : null, `Suma ${JUICE.stat} de ataque y de defensa para siempre`),
+          dim(`Lleva ${game.juice} de ${JUICE.max}`),
+          game.juice < JUICE.max && stack(...(Object.entries(JUICE.items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), `tenés ${num(game.items[item] ?? 0)}`))),
+        )}
+        {title('Convertir materiales')}
+        {card(...(Object.entries(PARTS) as [Item, { of: Item; n: number; back: number }][]).filter(([item, part]) => areaOf(item) <= game.area && (game.items[item] || game.items[part.of])).flatMap(([item, part]) => {
           const made = Math.floor((game.items[part.of] ?? 0) / part.n)
           const own = game.items[item] ?? 0
-          return (
-            <Box flexDirection="column">
-              {row(item, `${nameOfItem(item)} · ${num(own)}`, many(`juntar-${item}`, made, 'Juntar', `×${num(made)}`, (g, n) => join(g, item, n)), countOf(part.of, part.n))}
-              {own > 0 && many(`desarmar-${item}`, own, 'Desarmar', `×${num(own)}`, (g, n) => split(g, item, n))}
-            </Box>
-          )
-        })}
-        {title('Cambiar')}
-        {dim('El precio cambia en cada área: conviene mirar antes de pasar a la siguiente.')}
-        {dealsOf(game).map(deal => {
+          return [
+            row(item, `Juntar ${countOf(part.of, part.n)}`, many(`juntar-${item}`, made, 'Juntar', (g, n) => join(g, item, n)), stack(dim(`Da ${countOf(item, 1)}`), made === 0 && dim(`Tenés ${num(game.items[part.of] ?? 0)}`))),
+            own > 0 && row(part.of, `Separar ${countOf(item, 1)}`, many(`desarmar-${item}`, own, 'Separar', (g, n) => split(g, item, n)), `Da ${countOf(part.of, part.back)}`),
+          ]
+        }), !game.items.tronco && !game.items.pez && dim('Con troncos y peces se arman materiales mejores.'))}
+        {title('Cambiar', 'Cada área tiene otro precio')}
+        {card(...dealsOf(game).map(deal => {
           const most = Math.floor((game.items[deal.give] ?? 0) / deal.giveN)
-          return row(deal.get, `${countOf(deal.give, deal.giveN)} por ${countOf(deal.get, deal.getN)}`, many(`cambiar-${deal.give}-${deal.get}`, most, 'Cambiar', `×${num(most)}`, (g, n) => swap(g, deal, n)))
-        })}
+          return row(deal.get, `Dar ${countOf(deal.give, deal.giveN)}`, many(`cambiar-${deal.give}-${deal.get}`, most, 'Cambiar', (g, n) => swap(g, deal, n)), `Recibir ${countOf(deal.get, deal.getN)}`)
+        }))}
       </Box>
     )
 
@@ -2994,28 +3040,31 @@ export const register: Register = on => {
     const boxWait = waitOf(game, 'caja', now)
     const shop = () => (
       <Box flexDirection="column" rowGap={1}>
-        {row('pocion', `Poción · ${num(game.potions)}`, line(buy('pocion', POTION, () => trade($, latest => buyPotions(latest, 1))), game.coins >= POTION * 10 && button('pocion-10', '×10', () => trade($, latest => buyPotions(latest, 10)))), 'Llena la vida')}
-        {row('comida', 'Comida', buy('comida', FOOD.price, () => buyFood($), pet.food < 95 ? '' : 'Está lleno'), `+${FOOD.amount}% de comida`)}
-        {game.area >= 4 && row('semilla', `Semilla · ${num(game.items.semilla ?? 0)}`, buy('semilla', SEED, () => trade($, buySeed)), 'Para la huerta')}
-        {row('llave', 'Llave del calabozo', buy('comprar-llave', keyOf(game), () => trade($, buyKey), game.key ? 'Ya la tenés' : ''), DUNGEONS[game.area - 1]?.name ?? DUO.name)}
-        {title('Cajas')}
-        {dim(boxWait > 0 ? `Se puede comprar otra en ${clockText(boxWait)}.` : 'Una cada 3 horas. Traen materiales y cosas de los monstruos.')}
-        {BOXES.map(box => row(box, nameOfItem(box), buy(`comprar-${box}`, BOX_LOOT[box].price, () => trade($, latest => buyBox(latest, box, clockNow())), game.level < BOX_LOOT[box].level ? `Nivel ${BOX_LOOT[box].level}` : boxWait > 0 ? clockText(boxWait) : ''), `${BOX_LOOT[box].units[0]} a ${BOX_LOOT[box].units[1]} cosas`))}
-        {title('Refuerzos')}
-        {dim('Llenan la vida y suman de más hasta que se la saquen. No se acumulan.')}
-        {BOOSTS.map(([name, extra, price], i) => row('corazon', `Refuerzo ${name}`, buy(`refuerzo-${name}`, price, () => trade($, latest => buyBoost(latest, i)), game.life >= max + extra ? 'Activo' : ''), `+${extra} de vida`))}
+        {card(
+          row('pocion', 'Poción', line(buy('pocion', POTION, () => trade($, latest => buyPotions(latest, 1))), game.coins >= POTION * 10 && button('pocion-10', '×10', () => trade($, latest => buyPotions(latest, 10)))), stack(dim('Llena la vida'), dim(`Tenés ${num(game.potions)}`))),
+          row('comida', 'Comida', buy('comida', FOOD.price, () => buyFood($), pet.food < 95 ? '' : 'Está lleno'), 'Le saca el hambre'),
+          game.area >= 4 && row('semilla', 'Semilla', buy('semilla', SEED, () => trade($, buySeed)), `Para plantar. Tenés ${num(game.items.semilla ?? 0)}`),
+          row('llave', 'Llave del dragón', buy('comprar-llave', keyOf(game), () => trade($, buyKey), game.key ? 'Ya la tenés' : ''), `Para pelear con ${DUNGEONS[game.area - 1]?.name ?? DUO.name}`),
+        )}
+        {title('Cajas', boxWait > 0 ? `Otra en ${clockText(boxWait)}` : 'Una cada 3 horas')}
+        {card(...BOXES.map(box => row(box, nameOfItem(box), buy(`comprar-${box}`, BOX_LOOT[box].price, () => trade($, latest => buyBox(latest, box, clockNow())), game.level < BOX_LOOT[box].level ? `Desde nivel ${BOX_LOOT[box].level}` : boxWait > 0 ? `${num(BOX_LOOT[box].price)} monedas` : ''), boxText(box))))}
+        {title('Refuerzos', 'Uno por vez')}
+        {dim('Suben la vida por encima del máximo, hasta que se la saquen peleando.')}
+        {card(...BOOSTS.map(([name, extra, price], i) => row('corazon', `Refuerzo ${name}`, buy(`refuerzo-${name}`, price, () => trade($, latest => buyBoost(latest, i)), game.life >= max + extra ? 'Activo' : ''), `Deja la vida en ${max + extra}`)))}
       </Box>
     )
+    const openFriends = () => { bagTab = 'amigos'; crewSeenAt = clockNow(); $.ui.invalidate('ui.render'); void readCrew($) }
     const friends = () => {
       crewSeenAt = now
       if (!crew) return (
         <Box flexDirection="column" rowGap={1}>
           {title('Jugar con amigos')}
-          <Text>Un grupo cerrado: solo entra quien tenga el código.</Text>
-          {dim('Para crearlo, escribí /grupo crear y tu apodo.')}
-          {dim('Para entrar a uno, /grupo entrar, el código y tu apodo.')}
-          {dim('El grupo ve tu apodo, tu nivel, tu equipo y qué está haciendo Clawd. Tus monedas se mandan para los duelos, pero no se muestran. Nada de tus chats ni de tu código.')}
-          {crewError !== '' && crewError !== 'No estás en ningún grupo.' && <Text color="#efb154">{crewError}</Text>}
+          {card(
+            <Text weight="medium">Crear un grupo</Text>, dim('Escribí en el chat: /grupo crear y tu apodo. Te da un código para pasarles a tus amigos.'),
+            <Text weight="medium">Entrar a uno</Text>, dim('Escribí: /grupo entrar, el código y tu apodo.'),
+          )}
+          {dim('El grupo ve tu apodo, tu nivel, tu equipo y qué está haciendo Clawd. Nunca tus chats ni tu código. Tus monedas se usan en los duelos, pero nadie las ve.')}
+          {crewError !== '' && crewError !== 'No estás en ningún grupo.' && <Text color="warning">{crewError}</Text>}
         </Box>
       )
       const f = crew.fight
@@ -3028,7 +3077,7 @@ export const register: Register = on => {
           <Box flexDirection="column" rowGap={1}>
             {title(DUO.name)}
             <Text>{f.mine ? `Esperando a ${friend}.` : `${friend} te invita a pelear.`}</Text>
-            {dim(f.role === 'ataca' ? 'Vos atacás.' : 'Vos defendés.')}
+            {dim(f.role === 'ataca' ? 'A vos te toca atacar.' : 'A vos te toca defender.')}
             {line(!f.mine && button('aceptar', 'Aceptar', () => readCrew($, 'aceptar'), true), button('irse', f.mine ? 'Cancelar' : 'Rechazar', () => readCrew($, 'irse')))}
           </Box>
         )
@@ -3042,9 +3091,8 @@ export const register: Register = on => {
             {bar(f.role)}
             {bar(f.role === 'ataca' ? 'defiende' : 'ataca')}
             {f.text !== '' && <Text>{f.text}</Text>}
-            {down ? dim(`Caíste protegiendo. Ahora depende de ${friend}.`) : f.picked ? <Text color="#efb154">{`Listo. Esperando a ${friend}.`}</Text> : line(...moves.filter(([move]) => move !== 'invulnerable' || !f.shielded).map(([move, { label }], i) => button(`duo-${move}`, label, () => readCrew($, 'jugar', { round: f.round, move }), i === 0)))}
+            {down ? dim(`Caíste protegiendo. Ahora depende de ${friend}.`) : f.picked ? <Text color="warning">{`Listo. Esperando a ${friend}.`}</Text> : card(...moves.filter(([move]) => move !== 'invulnerable' || !f.shielded).map(([move, { label, about }], i) => row('', label, button(`duo-${move}`, 'Elegir', () => readCrew($, 'jugar', { round: f.round, move }), i === 0), `${about[0]!.toUpperCase()}${about.slice(1)}`)))}
             {!down && !f.picked && !f.waiting && dim(`${friend} ya eligió.`)}
-            <Box flexDirection="column">{moves.map(([, { label, about }]) => dim(`${label}: ${about}.`))}</Box>
             {line(button('irse', 'Rendirse', () => readCrew($, 'irse')))}
           </Box>
         )
@@ -3063,10 +3111,10 @@ export const register: Register = on => {
         )
         return (
           <Box flexDirection="column" rowGap={1}>
-            {title(`Duelo con ${rival}`)}
-            {d.picked ? <Text color="#efb154">{`Elegiste ${WEAPONS[d.picked].label.toLowerCase()}. Falta ${rival}.`}</Text> : dim('Los dos eligen entre estas tres. Gana el que pega más fuerte.')}
-            {!d.picked && d.weapons.map(w => row('', WEAPONS[w].label, button(`arma-${w}`, 'Elegir', () => readCrew($, 'arma', { duel: d.id, weapon: w })), `Usa ${WEAPONS[w].about}: ${num(stats[WEAPONS[w].of])}. Pega entre ${duelHit(w, stats, () => 0)} y ${duelHit(w, stats, () => 1)}`))}
-            {dim(`El que no elige en ${clockText(d.left)} pega 1.`)}
+            {title(`Duelo con ${rival}`, `Quedan ${clockText(d.left)}`)}
+            {d.picked ? <Text color="warning">{`Elegiste ${WEAPONS[d.picked].label.toLowerCase()}. Falta que elija ${rival}.`}</Text> : dim(`Elegí un arma. ${rival} elige entre las mismas tres y gana el golpe más fuerte.`)}
+            {!d.picked && card(...d.weapons.map(w => row(w, WEAPONS[w].label, button(`arma-${w}`, 'Elegir', () => readCrew($, 'arma', { duel: d.id, weapon: w })), stack(dim(`Usa ${WEAPONS[w].about}: ${num(stats[WEAPONS[w].of])}`), dim(`Golpe de ${duelHit(w, stats, () => 0)} a ${duelHit(w, stats, () => 1)}`)))))}
+            {!d.picked && dim('Si se acaba el tiempo sin elegir, tu golpe vale 1.')}
           </Box>
         )
       }
@@ -3081,12 +3129,12 @@ export const register: Register = on => {
         }
         return (
           <Box flexDirection="column" rowGap={0.5}>
-            {dim(`${p.nick} puede recibir hasta ${num(cap)} monedas por día, contando el valor de los objetos. Depende de su área.`)}
+            {dim(`Por estar en el área ${p.area}, ${p.nick} puede recibir hasta ${num(cap)} monedas por día. Los objetos cuentan por lo que valen.`)}
             {coins.length > 0 && row('moneda', 'Monedas', null)}
             {coins.length > 0 && line(...coins.map(n => button(`dar-monedas-${n}`, num(n), () => give('monedas', n))))}
             {items.map(item => {
               const most = Math.min(game.items[item]!, Math.floor(cap / priceOf(item)))
-              return row(item, `${nameOfItem(item)} · ${num(game.items[item]!)}`, line(button(`dar-${item}`, 'Uno', () => give(item, 1)), most > 1 && button(`dar-todo-${item}`, `×${num(most)}`, () => give(item, most))), `${num(worthOf(item, 1))} monedas c/u`)
+              return row(item, `${nameOfItem(item)} (${num(game.items[item]!)})`, line(button(`dar-${item}`, 'Dar 1', () => give(item, 1)), most > 1 && button(`dar-todo-${item}`, `×${num(most)}`, () => give(item, most))), `Vale ${num(worthOf(item, 1))} monedas`)
             })}
             {coins.length + items.length === 0 && dim('No tenés nada que pueda recibir.')}
           </Box>
@@ -3094,26 +3142,32 @@ export const register: Register = on => {
       }
       return (
         <Box flexDirection="column" rowGap={1}>
-          {game.outbox && <Text color="#efb154">{`Mandando ${giftText(game.outbox.what, game.outbox.n)}…`}</Text>}
+          {game.outbox && <Text color="warning">{`Mandando ${giftText(game.outbox.what, game.outbox.n)}…`}</Text>}
           {duelCard()}
           {fightCard()}
-          {crewError !== '' && <Text color="#efb154">{crewError}</Text>}
-          {title(crew.name)}
+          {crewError !== '' && <Text color="warning">{crewError}</Text>}
+          {title(crew.name, crew.players.length === 1 ? '1 persona' : `${crew.players.length} personas`)}
           {ranking(crew).map((p, i) => (
-            <Box flexDirection="column">
-              {row('', `${i + 1}. ${p.nick}${p.id === crew!.me ? ' (vos)' : ''}`, dim(p.id === crew!.me ? '' : agoText(p.ago)), `Área ${p.area}, nivel ${p.level} · Ataque ${p.attack}, defensa ${p.defense}${p.doing && p.ago < 15 * 60_000 ? ` · ${p.doing}` : ''}`)}
-              {p.id !== crew!.me && line(
-                !crew!.duel && (myWait || p.duelWait ? dim(`Duelo ${clockText(Math.max(myWait, p.duelWait))}`) : button(`duelo-${p.id}`, 'Duelo', () => readCrew($, 'duelo', { other: p.id }))),
+            card(
+              row('', `${i + 1}. ${p.nick}${p.id === crew!.me ? ' (vos)' : ''}`, dim(p.id === crew!.me ? '' : agoText(p.ago)), stack(
+                dim(`Nivel ${p.level}, área ${p.area}`),
+                dim(`Ataque ${p.attack}, defensa ${p.defense}`),
+                p.doing !== '' && p.ago < 15 * 60_000 && p.id !== crew!.me && dim(`Ahora: ${p.doing}`),
+              )),
+              p.id !== crew!.me && line(
+                !crew!.duel && !myWait && !p.duelWait && button(`duelo-${p.id}`, 'Duelo', () => readCrew($, 'duelo', { other: p.id })),
                 button(`regalar-${p.id}`, giftFor === p.id ? 'Cerrar' : 'Regalar', () => { giftFor = giftFor === p.id ? 0 : p.id; $.ui.invalidate('ui.render') }),
-              )}
-              {giftFor === p.id && giftCard(p)}
-              {p.id !== crew!.me && !open && ready && p.ready && line(button(`retar-ataca-${p.id}`, 'Invitar y atacar', () => readCrew($, 'retar', { other: p.id, role: 'ataca' }), true), button(`retar-defiende-${p.id}`, 'Invitar y defender', () => readCrew($, 'retar', { other: p.id, role: 'defiende' })))}
-            </Box>
+                p.id !== crew!.me && !open && ready && p.ready && button(`retar-ataca-${p.id}`, 'Dragón: atacar yo', () => readCrew($, 'retar', { other: p.id, role: 'ataca' }), true),
+                p.id !== crew!.me && !open && ready && p.ready && button(`retar-defiende-${p.id}`, 'Dragón: defender yo', () => readCrew($, 'retar', { other: p.id, role: 'defiende' })),
+              ),
+              p.id !== crew!.me && !crew!.duel && (myWait || p.duelWait) ? dim(`Pueden batirse a duelo en ${clockText(Math.max(myWait, p.duelWait))}.`) : null,
+              giftFor === p.id && giftCard(p),
+            )
           ))}
-          {crew.players.length === 1 && <Text color="#efb154">Todavía estás solo: pasales el código.</Text>}
-          <Text>Código: <Text bold>{crew.code}</Text></Text>
-          {!open && title(DUO.name)}
-          {!open && (ready ? <Text color="#77c3ab">Estás listo. Podés invitar a quien también lo esté.</Text> : dim(`Se pelea de a dos desde el área 10, con la espada y la armadura extremas y una llave cada uno (${num(DUO.key)} monedas).`))}
+          {title('Invitar a alguien')}
+          {card(<Text weight="semibold">{crew.code}</Text>, dim('Tu amigo escribe en el chat: /grupo entrar, este código y su apodo.'))}
+          {!open && title(DUO.name, 'De a dos')}
+          {!open && (ready ? good('Estás listo. Podés invitar a quien también lo esté.') : dim(`Se abre en el área 10. Cada uno necesita la espada y la armadura extremas y una llave de ${num(DUO.key)} monedas.`))}
           {!open && dim('Uno carga la espada hasta 100% justo y ahí ataca. El otro lo protege.')}
           {line(button('actualizar', 'Actualizar', () => readCrew($)))}
         </Box>
@@ -3123,16 +3177,24 @@ export const register: Register = on => {
       <Box flexDirection="column" rowGap={1} paddingX={1} width="100%">
         <Box flexDirection="row" justifyContent="space-between" alignItems="center">
           <Box flexDirection="row" columnGap={1} alignItems="center">
-            <Text bold color="#d97757">{nameOf()}</Text>
-            {button('nombre', naming ? 'Cancelar' : 'Renombrar', () => { naming = !naming; $.ui.invalidate('ui.render') })}
+            {icon('clawd', 34)}
+            <Box flexDirection="column">
+              <Text weight="bold" size="heading" color="claude">{nameOf()}</Text>
+              {dim(`Nivel ${game.level}, área ${game.area}`)}
+            </Box>
           </Box>
           <Box flexDirection="row" columnGap={1} alignItems="center">
-            {icon('moneda', 18)}
-            <Text color="#efb154">{num(game.coins)}{e.surface === 'terminal' ? ' monedas' : ''}</Text>
+            {icon('moneda', 20)}
+            <Text weight="semibold">{num(game.coins)}{e.surface === 'terminal' ? ' monedas' : ''}</Text>
           </Box>
         </Box>
-        {naming && <Input key="nombre-nuevo" label="Nombre: " placeholder="Bruno" submitLabel="guardar" autoFocus onSubmit={async (value: string) => { naming = false; await rename($, value); $.ui.invalidate('ui.render') }} />}
-        {line(tab('jugar', 'Jugar'), tab('mochila', 'Mochila'), tab('taller', 'Taller'), tab('tienda', 'Tienda'), button('ver-amigos', calls() ? `Amigos (${calls()})` : 'Amigos', () => { bagTab = 'amigos'; crewSeenAt = clockNow(); $.ui.invalidate('ui.render'); void readCrew($) }, bagTab === 'amigos'))}
+        <Box flexDirection="row" flexWrap={e.surface === 'desktop' ? 'nowrap' : 'wrap'} columnGap={e.surface === 'desktop' ? 0 : 1}>
+          {tab('jugar', 'Jugar', 'pelea')}
+          {tab('mochila', 'Mochila', 'mochila')}
+          {tab('taller', 'Taller', 'taller')}
+          {tab('tienda', 'Tienda', 'tienda')}
+          {tab('amigos', calls() ? `Amigos (${calls()})` : 'Amigos', 'amigos', openFriends)}
+        </Box>
         {{ jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends }[bagTab]()}
       </Box>
     )

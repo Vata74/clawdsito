@@ -153,6 +153,22 @@ const ICONS = {
     art: ['....kkkk....', '...kk..kk...', '..wggggggG..', '.wggggggggG.', '.gggggggggG.', '.GGGGyyGGGG.', 'kgggGyyGgggk', 'kgggggggggGk', 'kgwwwwwwwgGk', 'kgwggggggGGk', '.gwggggggGG.', '.gGGGGGGGGG.'],
     key: { w: 'ironLight', g: 'skin', G: 'shade', k: 'woodDark', y: 'spark' },
   },
+  // los del menú: una pestaña, una acción o un arma cada uno
+  clawd: { art: ['..gggggggg..', '..gkggggkg..', '..gkggggkg..', 'gggggggggggg', 'gggggggggggg', '..gggggggg..', '..gggggggg..', '..g.g..g.g..', '..g.g..g.g..'], key: { g: 'skin', k: 'eye' } },
+  pelea: { art: ['ww........ww', 'wmM......Mmw', '.mmM....Mmm.', '..mmM..Mmm..', '...mmMMmm...', '....mmmm....', '....MmmM....', '.y.MmMMmM.y.', '..ymM..Mmy..', '..kyy..yyk..', '.kk..y.y.kk.', 'kk........kk'], key: { w: 'gemLight', m: 'metal', M: 'metalDark', y: 'spark', k: 'woodDark' } },
+  aventura: { art: ['.....krr....', '.....krrrr..', '.....krr....', '.....k......', '....www.....', '...wwwgG....', '...wggGG....', '..wggggGG...', '..gggGgGGg..', '.wggGGggGGG.', '.ggggGgggGG.', 'gggGGGgggGGG'], key: { r: 'red', k: 'woodDark', w: 'gemLight', g: 'rock', G: 'rockDark' } },
+  dragon: { art: ['.y.....y....', '.yy...yy....', '..ggggg.....', '.gwgggggg...', '.gggkygggg..', 'GggggggggggG', 'GgggggggggkG', 'GggggwgwgwG.', 'GgggGrrrr...', '.gggggwgwg..', '.GgggggggG..', '..GGGGGGG...'], key: { g: 'gem', G: 'gemDark', w: 'gemLight', y: 'spark', k: 'eye', r: 'red' } },
+  taller: { art: ['..kkkk......', '.mmmmmw.....', '.MMMMMm.....', '...kk.......', '...kk.......', 'wwwwwwwwwwww', '.mmmmmmmmmM.', '...mmmmmM...', '....mmmM....', '....mmmM....', '..wmmmmmmM..', '..MMMMMMMM..'], key: { w: 'gemLight', m: 'metal', M: 'metalDark', k: 'wood' } },
+  tienda: { art: ['rrwwrrwwrrww', 'rrwwrrwwrrww', 'rrwwrrwwrrww', 'RRmmRRmmRRmm', '.R.m.R.m.R..', '.kbbbbbbbbk.', '.kblllbkkbk.', '.kblllbkkbk.', '.kblllbkybk.', '.kbbbbbkkbk.', '.kkkkkkkkkk.'], key: { r: 'red', R: 'redDark', w: 'gemLight', m: 'metal', k: 'woodDark', b: 'wood', l: 'fishLight' } },
+  amigos: { art: ['......bbbbbb', '......bkbbkb', '.....bbbbbbb', 'gggggg.bbbbb', 'gkggkg.bbbbb', 'ggggggg.b..b', 'gggggg......', 'gggggg......', 'g.gg.g......'], key: { g: 'skin', b: 'water', k: 'eye' } },
+  reloj: { art: ['...wwwww...', '..wlllllM..', '.wlllkllLM.', '.mlllkllLM.', '.mlllkllLM.', '.mlllkkkLM.', '.mllllllLM.', '.mlllllLLM.', '..MlLLLLM..', '...MMMMM...'], key: { w: 'sparkLight', m: 'spark', M: 'goldDark', l: 'gemLight', L: 'metal', k: 'eye' } },
+  daga: { art: ['.......ww', '......wmM', '.....wmM.', '....wmM..', '.y.wmM...', '..ymM....', '..kyy....', '.kk..y...', 'kk.......'], key: { w: 'gemLight', m: 'metal', M: 'metalDark', y: 'red', k: 'woodDark' } },
+  escudo: { art: ['wwwwwwwww', 'wmmmymmmM', 'wmmmymmmM', 'wmyyyyymM', 'wmmmymmmM', '.mmmymmM.', '.mmmymmM.', '..mmmmM..', '...mMM...', '....M....'], key: { w: 'gemLight', m: 'water', M: 'waterDark', y: 'spark' } },
+  ancla: { art: ['....mm....', '...m..M...', '....mM....', '..wmmmmM..', '....mM....', '....mM....', 'm...mM...M', 'mm..mM..MM', '.mm.mM.MM.', '..mmmMMM..', '....MM....'], key: { w: 'gemLight', m: 'metal', M: 'metalDark' } },
+  regla: { art: ['.......yy..', '......ykyy.', '.....yyykyy', '....ykyyyyG', '...yyykyyG.', '..ykyyyyG..', '.yyykyyG...', 'ykyyyyG....', 'yyykyG.....', '.yyyG......', '..yG.......'], key: { y: 'spark', k: 'woodDark', G: 'goldDark' } },
+  tarjeta: { art: ['.wwwwwwwwww.', 'wbbbbbbbbbbB', 'kkkkkkkkkkkk', 'kkkkkkkkkkkk', 'bbbbbbbbbbbB', 'byybbbbbbbbB', 'byybblllllbB', '.BBBBBBBBBB.'], key: { w: 'fishLight', b: 'water', B: 'waterDark', k: 'eye', y: 'spark', l: 'gemLight' } },
+  herramientas: { art: ['.mm......mm.', 'mm......mmmm', 'mm..m..mmmm.', 'mmmmm..kmm..', '.mmmmmkk....', '....mkk.....', '....kkmm....', '...kk.mmm...', '..kk...mmmm.', '.kk....mm.mm', 'kk.....mm.mm', 'k.......mmm.'], key: { m: 'metal', k: 'wood' } },
+  iman: { art: ['..rrrrrrr..', '.rrrrrrrrR.', 'rrrrrrrrrRR', 'rrrR...rrRR', 'rrR.....rRR', 'rrR.....rRR', 'rrR.....rRR', 'rrR.....rRR', 'wwm.....wmm', 'wwm.....wmm'], key: { r: 'red', R: 'redDark', w: 'gemLight', m: 'metal' } },
 }
 const RX = 34, RY = 32
 

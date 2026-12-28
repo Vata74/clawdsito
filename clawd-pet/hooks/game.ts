@@ -197,6 +197,16 @@ export function trip(game: Game, kind: 'cazar' | 'aventura', now: number, random
   return { ...none, coins, xp, items, game: learn({ ...out, life, coins: game.coins + coins, items: add(game.items, items) }, xp) }
 }
 
+/** Entre cuánto y cuánto saca y da una salida, con lo que tiene puesto ahora. */
+export function tripRange(game: Game, kind: 'cazar' | 'aventura') {
+  const extra = kind === 'cazar' ? 0 : Math.round(maxLife(game) * 0.35)
+  const size = game.here ** 2 * (kind === 'cazar' ? 1 : 9)
+  return {
+    lost: AREAS[game.here - 1]!.power.map(p => Math.max(0, p + extra - attackOf(game) - defenseOf(game))) as [number, number],
+    coins: [14 * size, 30 * size] as [number, number],
+  }
+}
+
 /** Una poción llena la vida; el pan también, y deja 5 de más. Con la vida llena no se gasta. */
 export function heal(game: Game, what: 'pocion' | 'pan' = 'pocion'): Game | null {
   const max = maxLife(game)
@@ -254,12 +264,12 @@ export function strike(game: Game, move: Move, random: () => number = Math.rando
   let text = ''
   const dealt = lands ? Math.round(attackOf(game) * hit) : 0
   hp -= dealt
-  if (!lands) text = 'No salió.'
+  if (!lands) text = 'El golpe falló.'
   else if (move === 'cura') {
     const healed = Math.max(0, Math.min(maxLife(game) - life, Math.round(maxLife(game) * 0.2)))
     life += healed
-    text = `Se curó ${healed}.`
-  } else text = move === 'esquiva' ? `Esquivó y le sacó ${dealt}.` : `Le sacó ${dealt}.`
+    text = `Recuperó ${healed} de vida.`
+  } else text = move === 'esquiva' ? `Esquivó, y su golpe sacó ${dealt}.` : `Su golpe sacó ${dealt}.`
 
   // cosas raras que pasan cada tanto
   const luck = random()
@@ -285,7 +295,7 @@ export function strike(game: Game, move: Move, random: () => number = Math.rando
   }
   const lost = move === 'esquiva' && lands ? 0 : Math.max(0, Math.round((at - defenseOf(game)) * (0.9 + 0.2 * random())))
   life -= lost
-  if (!(move === 'esquiva' && lands)) text += lost ? ` ${dungeon.name} le sacó ${lost}.` : ` ${dungeon.name} no le hizo nada.`
+  if (!(move === 'esquiva' && lands)) text += lost ? ` El de ${dungeon.name} sacó ${lost}.` : ` ${dungeon.name} no le hizo nada.`
   if (life <= 0) return { end: 'pierde', text, hurt: true, dungeon, coins: 0, game: { ...game, life: 1, fight: null } }
   return { end: 'sigue', text, hurt: lost > 0, dungeon, coins: 0, game: { ...game, life, fight: { ...fight, hp, at, second, text } } }
 }

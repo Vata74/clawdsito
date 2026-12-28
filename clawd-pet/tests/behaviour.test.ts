@@ -18,7 +18,7 @@ const engine = (on: Parameters<Parameters<typeof test>[1] & ((...a: any[]) => an
 
 const caption = async ($: Engine) => {
   const ui = await $.ui.mount(BAND)
-  const found = await ui.find({ type: 'Text', text: /Nv\./ })
+  const found = await ui.find({ type: 'Text', text: /Nivel / })
   await ui.unmount()
   return found?.text ?? ''
 }

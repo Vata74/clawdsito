@@ -1,8 +1,6 @@
 // Lo que suena en los reproductores de la compu (Spotify, el navegador, VLC…), leído con playerctl.
 export type Song = { player: string; title: string; artist: string; playing: boolean }
 
-export const MUSIC_COMMANDS = { pausa: 'play-pause', siguiente: 'next', anterior: 'previous' } as const
-export type MusicAction = keyof typeof MUSIC_COMMANDS
 export const READ_SONG = ['playerctl', '-a', 'metadata', '--format', '{{playerInstance}}\t{{status}}\t{{artist}}\t{{title}}']
 
 /** El reproductor que está sonando; si ninguno suena, el primero en pausa. */

@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import {
   asGame, attackOf, buyBoost, buyBox, buyKey, buyPotions, collect, cook, craft, daily, dealsOf, defenseOf, duoReady, enchant, enter, farm, fromFirst, heal, JOB_NAMES, JOBS, join, JUICE,
-  learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuo, split, strike, swap, train, trip, WAITS, waitOf, weekly, work,
+  learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuo, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
 } from '../hooks/game'
 import { AREAS, areaOf, BOXES, countOf, DUNGEONS, GEAR, ITEMS, KINDS, PARTS } from '../hooks/world'
 import { parseSong, songLine } from '../hooks/music'
@@ -368,7 +368,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const bag = await $.ui.mount({ ...BAG, surface } as never) as any
     const shows = async (text: RegExp) => expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
     await shows(/^6\.700( monedas)?$/)
-    await shows(/Conviene tener 9 de ataque, 14 de defensa/)
+    await shows(/Ataque 9 \(tiene \d+\)/)
     // taller
     await bag.press({ key: 'ver-taller' })
     await bag.press({ key: 'juntar-epico' })
@@ -396,14 +396,14 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await bag.press({ key: 'ver-jugar' })
     await bag.press({ key: 'curar' })
     expect(w.game()).toMatchObject({ life: 120, potions: 10 })
-    await shows(/Está listo para pelearlo/)
+    await shows(/Está listo para pelear/)
     await bag.press({ key: 'cazar' })
     await bag.press({ key: 'talar' })
     await bag.press({ key: 'diario' })
     await bag.press({ key: 'semanal' })
     expect(w.game().done).toMatchObject({ cazar: 1, talar: 1 })
-    await shows(/vuelve a trabajar en 5:00/)
-    await shows(/^Diario 23 h 50 min$/)
+    await shows(/^Descansa 5:00$/)
+    await shows(/^En 23 h 50 min$/)
     await w.clock.advance(20_000)
     await bag.press({ key: 'entrar' })
     expect(w.game().fight).toMatchObject({ dungeon: 0, hp: 50 })
@@ -752,6 +752,24 @@ test('/nombre', async ($, on) => {
   expect(await nombre('Bruno')).toBe('Ahora se llama Bruno.')
 })
 
+test('lo que se anuncia de cada salida es lo que pasa', () => {
+  for (const area of [1, 3, 7]) for (const kind of ['cazar', 'aventura'] as const) {
+    const g = at(area, { level: 3, life: 100_000, gear: { espada: 'madera', armadura: 'pez' } })
+    const { lost, coins } = tripRange(g, kind)
+    for (let i = 0; i < 300; i++) {
+      const out = trip(g, kind, NOW)
+      expect(out.lost >= lost[0] && out.lost <= lost[1] && out.coins >= coins[0] && out.coins <= coins[1]).toBe(true)
+    }
+  }
+  const mine = at(1, { level: 3, gear: { espada: '', armadura: '' } })
+  expect([tripRange(mine, 'cazar').lost, tripRange(mine, 'aventura').lost]).toEqual([[12, 22], [51, 61]])
+})
+
+test('para el dragón solo hace falta la llave', () => {
+  expect(enter(at(1, { level: 1, key: true }), NOW)).toMatchObject({ key: false, fight: { dungeon: 0 } })
+  expect(enter(at(1, { level: 90, key: false }), NOW)).toBe(null)
+})
+
 test('duelos: las armas y el golpe', () => {
   for (let i = 0; i < 50; i++) expect(new Set(drawWeapons()).size).toBe(3)
   expect(duelHit(undefined, { level: 90 })).toBe(1)
@@ -782,13 +800,12 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const line = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text).find((t: string) => /^Clawd.*·/.test(t))
     await w.clock.advance(1000)
     const wide = surface === 'terminal' || surface === 'desktop'
-    if (wide) expect(await line()).toBe('Clawd Nv.1 · ♪ El Perdón · Nicky Jam')
+    if (wide) expect(await line()).toBe('Clawd Nivel 1 · ♪ El Perdón · Nicky Jam')
     else expect(await line()).toBe('Clawd · ♪ El Perdón')
     await $.prompt.submit({ text: 'hi' } as never)
     const bag = await $.ui.mount({ ...BAG, surface } as never) as any
     await bag.press({ key: 'ver-mochila' })
-    await bag.press({ key: 'siguiente' })
-    expect(w.ran).toContain('-p spotify next')
+    expect(await bag.find({ type: 'Text', text: /Nicky/ })).toBeUndefined() // la música se ve en la línea, sin botones
     w.player.song = ''
     await w.clock.advance(4000)
     expect(await line()).not.toMatch(/♪/)
@@ -807,12 +824,10 @@ test('mientras Claude trabaja se ven la canción y la tarea', async ($, on) => {
   await ui.unmount()
 })
 
-test('/musica, y sin playerctl no pasa nada', async ($, on) => {
+test("/musica dice qué suena", async ($, on) => {
   const w = world(on, { song: SONG })
   await boot($)
   expect(await run($, 'musica')).toBe('Sonando: El Perdón (with Enrique Iglesias), de Nicky Jam.')
-  expect((await $.command.run({ command: 'musica', args: 'pausa' } as never) as any).text).toBe('Listo.')
-  expect(w.ran).toContain('-p spotify play-pause')
 })
 
 test('sin playerctl, Clawd sigue igual', async ($, on) => {

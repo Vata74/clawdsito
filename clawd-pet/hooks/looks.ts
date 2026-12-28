@@ -26,7 +26,7 @@ export const HAT_LIST: Record<string, HatInfo> = {
   aureola: { label: 'Aureola', ...goal('caer', 3, 'Caer peleando 3 veces') },
   birrete: { label: 'Birrete', ...goal('acierto', 15, 'Contestar bien 15 preguntas') },
   mono: { label: 'Moño', ...goal('regalo', 5, 'Hacer 5 regalos a tus amigos') },
-  laurel: { label: 'Corona de laurel', ...goal('dueloGanado', 10, 'Ganar 10 duelos') },
+  gladiador: { label: 'Casco de gladiador', ...goal('dueloGanado', 10, 'Ganar 10 duelos') },
   caja: { label: 'Caja en la cabeza', ...goal('abrir', 25, 'Abrir 25 cajas') },
   paja: { label: 'Sombrero de paja', ...goal('cultivar', 20, 'Plantar 20 veces') },
   minero: { label: 'Casco de minero', ...goal('minar', 30, 'Minar 30 veces') },

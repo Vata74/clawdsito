@@ -126,11 +126,20 @@ export const WARDROBE: Record<string, Hat> = {
     RRRDRRRDDRRRDRRR
     RRRRRR....RRRRRR
     RRRR........RRRR`, 1),
-  laurel: hat(false, { G: '#5fa04a', L: '#8bc34a', Y: '#efc84a' }, `
-    ..GL................LG..
-    .GLLG..............GLLG.
-    ..GLLGGLLGYYYYGLLGGLLG..
-    ...GGLLGGLYYYYLGGLLGG...`),
+  gladiador: hat(true, { R: '#d8434a', V: '#9a2833', Y: '#efc84a', H: '#fbe9a4', D: '#b98a2c' }, `
+    .......RRRRRR.......
+    .....RRVRRRRVRR.....
+    ...RRRRVRRRRVRRRR...
+    ..RRVRRRVRRVRRRVRR..
+    ..RRRVRRVRRVRRVRRR..
+    ....VVVVVVVVVVVV....
+    ....DYYYHHYYYYYD....
+    ..DYYYYHHYYYYYYYYD..
+    .DYYYYYYYYYYYYYYYYD.
+    .DDDDDDDDYYDDDDDDDD.
+    .YD..............DY.
+    .YD..............DY.
+    .D................D.`, 3),
   caja: hat(true, { C: '#c89a5e', D: '#9d7440', T: '#e6cfa0' }, `
     .DD..............DD.
     ..DDCCCCTTTTCCCCDD..

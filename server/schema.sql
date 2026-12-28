@@ -195,3 +195,30 @@ grant select, insert, update, delete on public.guilds to service_role;
 
 -- los dragones de las áreas 11 a 15 (el del área 10 es de a dos)
 alter table public.parties drop constraint parties_dungeon_check, add constraint parties_dungeon_check check (dungeon between 0 and 8 or dungeon between 10 and 14 or dungeon = 20);
+
+-- el sigilo de los gremios, los sorteos de la lotería ya hechos y Santevil, el jefe de todos en Navidad
+alter table public.guilds add column sigil int not null default 0 check (sigil between 0 and 95);
+create table public.draws (
+  round int primary key,
+  winner bigint not null,
+  pot bigint not null,
+  people int not null,
+  created_at timestamptz not null default now()
+);
+create table public.bosses (
+  id bigint generated always as identity primary key,
+  season int not null,
+  n int not null,
+  hp int not null,
+  max int not null,
+  players bigint[] not null default '{}',
+  hits jsonb not null default '{}',
+  version int not null default 0,
+  beaten_at timestamptz,
+  unique (season, n)
+);
+create index bosses_players on public.bosses using gin (players);
+alter table public.draws enable row level security;
+alter table public.bosses enable row level security;
+revoke all on public.draws, public.bosses from anon, authenticated;
+grant select, insert, update, delete on public.draws, public.bosses to service_role;

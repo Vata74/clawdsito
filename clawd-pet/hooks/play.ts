@@ -4,7 +4,7 @@
  */
 import {
   buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
-  timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
+  buyRing, buyTickets, chored, claimChores, meetMerchant, takeOffer, timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
 } from './game.ts'
 import type { Game, Job } from './game.ts'
 import { isCalled } from './events.ts'
@@ -45,6 +45,11 @@ function gather(done: Done | null, act: string, random: () => number): Done | nu
   const from = act === 'cazar' || act === 'aventura' ? act : act === 'cobrarMision' ? 'mision' : act === 'golpe' && done.end === 'gana' ? 'dragon' : null
   const more = from && findThings(done.game, from, done.foe?.id ?? '', random)
   return more ? { ...done, ...more } : done
+}
+/** Un mercader puede cruzarse con el que trabaja o pelea. */
+function visited(done: Done | null, act: string, now: number, random: () => number): Done | null {
+  const met = done && !done.died && (act === 'cazar' || act === 'aventura' || act === 'trabajar') ? meetMerchant(done.game, now, random) : null
+  return met ? { ...done, game: met, offer: true } : done
 }
 /** La experiencia de oficio que deja cada jugada. */
 function schooled(before: Game, done: Done | null, act: string, args: Record<string, unknown>): Done | null {
@@ -138,6 +143,10 @@ const ACTS: Record<string, Act> = {
   carrera: (game, { rivals }, now, random) => race(game, Array.isArray(rivals) ? rivals : [], now, random),
   convocar: (game, { kind }, now) => (isCalled(kind) ? some(callEvent(game, kind, now)) : null),
   viajeTiempo: game => some(timeTravel(game)),
+  boletos: (game, { n }, now) => (amount(n) ? some(buyTickets(game, amount(n), now)) : null),
+  trueque: (game, _, now) => takeOffer(game, now),
+  comprarAnillo: (game, { id }, now, random) => buyRing(game, id, now, random),
+  tareasNavidad: (game, _, now) => claimChores(game, now),
   mimar: (game, { how }, _, random) => (how === 'acariciar' || how === 'alimentar' ? some(soothePet(game, how, random)) : null),
   adoptar: (game, _, __, random) => befriend(game, random),
   pasear: (game, _, now) => some(walkPets(game, now)),
@@ -193,7 +202,7 @@ const ACTS: Record<string, Act> = {
 }
 /** La jugada, o null si no se puede. */
 export const play = (game: Game, act: string, args: Record<string, unknown>, now: number, random: () => number = Math.random): Done | null =>
-  Object.hasOwn(ACTS, act) ? gather(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), act, args), act, now, random), act, args), act, random) : null
+  Object.hasOwn(ACTS, act) ? visited(gather(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), act, args), act, now, random), act, args), act, random), act, now, random) : null
 /** Lo que la jugada le suma a la misión; `mission` avisa que con esta quedó lista. */
 function toward(done: Done | null, act: string, args: Record<string, unknown>): Done | null {
   if (!done?.game.quest || done.died || (act === 'contestar' && !done.won)) return done
@@ -202,7 +211,8 @@ function toward(done: Done | null, act: string, args: Record<string, unknown>): 
   return { ...done, game, ...(questDone(game) && !questDone(done.game) ? { mission: true } : {}) }
 }
 /** En Navidad, lo que además se encontró; quien cae peleando no trae nada. */
-function decorate(done: Done | null, act: string, now: number, random: () => number): Done | null {
+function decorate(raw: Done | null, act: string, now: number, random: () => number): Done | null {
+  const done = raw && !raw.died && (act !== 'contestar' || raw.won) ? { ...raw, game: chored(raw.game, act, now) } : raw
   const more = done && !done.died ? festive(done.game, act, now, random) : null
   return more ? { ...done, ...more } : done
 }

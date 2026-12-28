@@ -13,9 +13,16 @@ export const EVENTS = {
   megalodon: { label: 'Megalodón', join: 'Pescar', icon: 'dorado', from: { trabajar: 0.05 }, job: 'pescar' },
   caja: { label: 'Caja misteriosa', join: 'Abrir', icon: 'caja2', from: { cazar: 0.012 }, job: '' },
   jefe: { label: 'Jefe legendario', join: 'Pelear', icon: 'dragon', from: { aventura: 0.12 }, job: '' },
+  dios: { label: 'Un dios de paso', join: 'Decir', icon: 'dios', from: { cazar: 0.006, trabajar: 0.01 }, job: '' },
   minijefe: { label: 'Minijefe', join: 'Pelear', icon: 'minijefe', from: {}, job: '' },
   arena: { label: 'Arena', join: 'Entrar', icon: 'copa', from: {}, job: '' },
 } as const
+/** Lo que hay que escribirle al dios: la misma frase para todos los del evento. */
+const PHRASES = ['Que nunca falte el mate', 'El build pasa a la primera', 'Hoy no se rompe producción', 'Gracias por tanta moneda', 'Un cangrejo vale por dos', 'Los viernes no se despliega', 'Que llueva pan y pociones', 'Mi espada corta hasta los lunes'] as const
+export const phraseOf = (id: number) => PHRASES[id % PHRASES.length]!
+const plain = (text: unknown) => (typeof text === 'string' ? text.normalize('NFD').replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase() : '')
+/** Sin mirar mayúsculas, tildes ni signos. */
+export const saidRight = (id: number, text: unknown) => plain(text) === plain(phraseOf(id))
 /** Los que se convocan a mano, cada uno con su espera. */
 export const CALLED = ['minijefe', 'arena'] as const
 export type Called = (typeof CALLED)[number]
@@ -47,6 +54,8 @@ export function eventPrize(kind: EventKind, people: number, area: number, luck: 
   const got = (coins: number, items: Partial<Record<Item, number>> = {}, levels = 0, won = true): Prize => ({ won, coins: Math.round(coins), items: items as Items, levels })
   switch (kind) {
     case 'lluvia': return got(60 * area ** 3 * more * (0.8 + 0.4 * luck))
+    // el primer amigo que la escribe cobra el doble
+    case 'dios': return got(90 * area ** 3 * more * (place === 2 ? 2 : 1))
     case 'arbol': return got(0, { tronco: Math.round(12 * more * (1 + luck)), epico: n + 1 })
     case 'megalodon': return got(0, { pez: Math.round(12 * more * (1 + luck)), dorado: n })
     case 'caja': return got(0, { [BOXES[Math.min(BOXES.length - 1, n - 1 + (luck > 0.8 ? 1 : 0))]!]: 1 })

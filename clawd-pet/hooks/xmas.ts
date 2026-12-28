@@ -3,9 +3,14 @@
  * pocos amigos: regalos que se juntan jugando, copos para gastar, el calendario, la estrella y el árbol.
  * Corre también en el servidor. No importa nada de game.ts, que lo usa a él.
  */
+import { weekOf } from './guild.ts'
+/** Lo hecho hoy y esta semana, y las tareas ya cobradas. */
+export type Chores = { day: number; week: number; d: Record<string, number>; w: Record<string, number>; paid: string[] }
 export type Xmas = {
   season: number; copos: number; gifts: number[]; adornos: number; opened: number; joined: number; babas: number
   days: number; day: number; tree: { adornos: number; troncos: number }; prize: boolean; key: boolean
+  /** El último Santevil cobrado. */
+  boss: number; chores: Chores
 }
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -37,13 +42,63 @@ export const XMAS_SHOP = [
 ] as const
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
-const fresh = (season: number): Xmas => ({ season, copos: 0, gifts: [0, 0, 0, 0], adornos: 0, opened: 0, joined: 0, babas: 0, days: 0, day: 0, tree: { adornos: 0, troncos: 0 }, prize: false, key: false })
+const counts = (raw: any) => Object.fromEntries(Object.entries(raw && typeof raw === 'object' ? raw : {}).filter(([, n]) => count(n)).map(([id, n]) => [id, count(n)])) as Record<string, number>
+const asChores = (raw: any): Chores => ({ day: count(raw?.day), week: count(raw?.week), d: counts(raw?.d), w: counts(raw?.w), paid: (Array.isArray(raw?.paid) ? raw.paid : []).filter((id: unknown) => typeof id === 'string' && Object.hasOwn(CHORES, id)) })
+/** Las tareas de Navidad: `span` dice si se renuevan cada día o cada semana. */
+export const CHORES: Record<string, { span: 'd' | 'w'; act: string; n: number; text: string; copos: number; gift: number | null }> = {
+  cazarHoy: { span: 'd', act: 'cazar', n: 10, text: 'Cazar 10 veces', copos: 8, gift: null },
+  trabajarHoy: { span: 'd', act: 'trabajar', n: 6, text: 'Trabajar 6 veces', copos: 8, gift: null },
+  entrenarHoy: { span: 'd', act: 'contestar', n: 3, text: 'Entrenar y acertar 3 veces', copos: 8, gift: 0 },
+  cazarSemana: { span: 'w', act: 'cazar', n: 60, text: 'Cazar 60 veces', copos: 25, gift: 1 },
+  aventuraSemana: { span: 'w', act: 'aventura', n: 10, text: 'Salir 10 veces de aventura', copos: 25, gift: 1 },
+  misionSemana: { span: 'w', act: 'cobrarMision', n: 4, text: 'Cumplir 4 misiones', copos: 25, gift: 1 },
+  santevilSemana: { span: 'w', act: 'santevil', n: 8, text: 'Pegarle 8 veces a Santevil', copos: 30, gift: 2 },
+}
+/** Las tareas al día de hoy: lo de ayer o de la semana pasada ya no cuenta. */
+export function choresOf(x: Xmas, now: number): Chores {
+  const [day, week] = [dayOf(now), weekOf(now)]
+  const { chores: c } = x
+  const live = { d: c.day === day, w: c.week === week }
+  return { day, week, d: live.d ? c.d : {}, w: live.w ? c.w : {}, paid: c.paid.filter(id => live[CHORES[id]!.span]) }
+}
+export function countChore(x: Xmas, act: string, now: number): Xmas {
+  if (!Object.values(CHORES).some(c => c.act === act)) return x
+  const c = choresOf(x, now)
+  const more = (n: Record<string, number>) => ({ ...n, [act]: (n[act] ?? 0) + 1 })
+  return { ...x, chores: { ...c, d: more(c.d), w: more(c.w) } }
+}
+export const choreAt = (c: Chores, id: string) => Math.min(CHORES[id]!.n, c[CHORES[id]!.span][CHORES[id]!.act] ?? 0)
+export const choresReady = (x: Xmas, now: number) => { const c = choresOf(x, now); return Object.keys(CHORES).filter(id => !c.paid.includes(id) && choreAt(c, id) >= CHORES[id]!.n) }
+/** Cobra todas las que estén listas. */
+export function cashChores(x: Xmas, now: number): { xmas: Xmas; copos: number; gifts: number[] } | null {
+  const ready = choresReady(x, now)
+  if (!ready.length) return null
+  const c = choresOf(x, now)
+  const copos = ready.reduce((sum, id) => sum + CHORES[id]!.copos, 0)
+  const gifts = ready.map(id => CHORES[id]!.gift).filter(g => g !== null) as number[]
+  return { copos, gifts, xmas: { ...x, chores: { ...c, paid: [...c.paid, ...ready] }, copos: x.copos + copos, gifts: gifts.reduce((all, tier) => oneMore(all, tier), x.gifts) } }
+}
+// --- Santevil, el jefe de todos: una sola vida que bajan entre todos los que juegan ---
+export const BOSS = { back: HOUR, coins: 500 } as const
+/** Cada uno que cae vuelve con más vida, hasta cierto punto. */
+export const bossLife = (n: number) => 500 + 150 * Math.min(12, n)
+/** Pega parecido cualquiera, sea del nivel que sea. */
+export const bossHit = (random: () => number) => between(60, 140, random)
+/** `mine` es lo que sacó uno; `back`, cuánto falta para que vuelva si está vencido. */
+export type BossView = { n: number; hp: number; max: number; mine: number; people: number; back: number }
+/** Lo que se lleva cada uno de los que le pegaron. `share`: qué parte de la vida le sacó. */
+export const beatBoss = (x: Xmas, id: number, share: number): { xmas: Xmas; copos: number } => {
+  const copos = 30 + Math.round(40 * Math.min(1, share))
+  return { copos, xmas: { ...x, boss: id, copos: x.copos + copos, gifts: oneMore(x.gifts, 2) } }
+}
+const fresh = (season: number): Xmas => ({ season, copos: 0, gifts: [0, 0, 0, 0], adornos: 0, opened: 0, joined: 0, babas: 0, days: 0, day: 0, tree: { adornos: 0, troncos: 0 }, prize: false, key: false, boss: 0, chores: asChores(null) })
 export function asXmas(raw: any): Xmas | null {
   if (!raw || typeof raw !== 'object' || !count(raw.season)) return null
   return {
     season: count(raw.season), copos: count(raw.copos), gifts: PRESENTS.map((_, i) => count(raw.gifts?.[i])), adornos: count(raw.adornos),
     opened: count(raw.opened), joined: count(raw.joined), babas: count(raw.babas), days: count(raw.days), day: count(raw.day),
     tree: { adornos: Math.min(TREE.adornos, count(raw.tree?.adornos)), troncos: Math.min(TREE.troncos, count(raw.tree?.troncos)) }, prize: raw.prize === true, key: raw.key === true,
+    boss: count(raw.boss), chores: asChores(raw.chores),
   }
 }
 /** La Navidad de esta partida, o null fuera de fecha. La de otro año no cuenta. */

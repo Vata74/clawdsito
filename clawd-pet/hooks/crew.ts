@@ -8,6 +8,8 @@ import { isColor, isHat } from './looks.ts'
 import type { Weapon } from './duel.ts'
 import { type EventKind, isEvent } from './events.ts'
 import type { GuildView } from './guild.ts'
+import type { LotteryView } from './lottery.ts'
+import type { BossView } from './xmas.ts'
 export const CREW_URL = 'https://roufiqhgiugmurwuxtqy.supabase.co/functions/v1/clawd'
 /** `friend` es falso para quien solo comparte una pelea: el amigo de un amigo. */
 export type Friend = { id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; candy: boolean; title: string; travels: number; pet: string; petTier: number; horse: number; horseLevel: number; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
@@ -31,6 +33,7 @@ export type Crew = { me: number; nick: string; name: string; players: Friend[]; 
   duel: OpenDuel | null; duels: PastDuel[]; gifts: { id: number; giver: number; what: string; n: number }[]
   events: OpenEvent[]; eventsOver: EndedEvent[]
   guild: GuildView | null; guildAsks: { id: number; name: string }[]
+  lottery: LotteryView | null; boss: BossView | null; bossOver: { id: number; n: number; copos: number; coins: number }[]
 }
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0)
 const text = (s: unknown, max: number) => (typeof s === 'string' ? s.replace(/[<>\n\r]/g, '').slice(0, max) : '')
@@ -60,11 +63,14 @@ export function asCrew(raw: any): Crew | null {
     duels: list(raw.duels).map((p: any) => ({ id: count(p?.id), other: count(p?.other), hit: count(p?.hit), back: count(p?.back), weapon: weapon(p?.weapon), against: weapon(p?.against), xp: count(p?.xp), coins: count(p?.coins) })),
     gifts: list(raw.gifts).map((p: any) => ({ id: count(p?.id), giver: count(p?.giver), what: text(p?.what, 20), n: count(p?.n) })).filter(p => p.n > 0),
     guild: count(raw.guild?.id) ? {
-      id: count(raw.guild.id), name: text(raw.guild.name, 20), owner: raw.guild.owner === true, points: count(raw.guild.points), total: count(raw.guild.total), invited: list(raw.guild.invited).map(count),
+      id: count(raw.guild.id), name: text(raw.guild.name, 20), owner: raw.guild.owner === true, points: count(raw.guild.points), total: count(raw.guild.total), sigil: count(raw.guild.sigil), invited: list(raw.guild.invited).map(count),
       members: list(raw.guild.members).map((p: any) => ({ id: count(p?.id), nick: text(p?.nick, 20), points: count(p?.points) })),
       rivals: list(raw.guild.rivals).map((p: any) => ({ name: text(p?.name, 20), points: count(p?.points), mine: p?.mine === true })),
     } : null,
     guildAsks: list(raw.guildAsks).map((p: any) => ({ id: count(p?.id), name: text(p?.name, 20) })),
+    lottery: raw.lottery ? { pot: count(raw.lottery.pot), people: count(raw.lottery.people), last: raw.lottery.last ? { round: count(raw.lottery.last.round), pot: count(raw.lottery.last.pot), people: count(raw.lottery.last.people), nick: text(raw.lottery.last.nick, 20), mine: raw.lottery.last.mine === true } : null } : null,
+    boss: count(raw.boss?.max) ? { n: count(raw.boss.n), hp: count(raw.boss.hp), max: count(raw.boss.max), mine: count(raw.boss.mine), people: count(raw.boss.people), back: count(raw.boss.back) } : null,
+    bossOver: list(raw.bossOver).map((p: any) => ({ id: count(p?.id), n: count(p?.n), copos: count(p?.copos), coins: count(p?.coins) })),
     events: list(raw.events).filter((p: any) => isEvent(p?.kind)).map((p: any) => ({ id: count(p.id), kind: p.kind, host: count(p.host), people: count(p.people), joined: p.joined === true, left: count(p.left) })),
     eventsOver: list(raw.eventsOver).filter((p: any) => isEvent(p?.kind)).map((p: any) => ({
       id: count(p.id), kind: p.kind, people: count(p.people), won: p.won === true, coins: count(p.coins), levels: count(p.levels), place: count(p.place),

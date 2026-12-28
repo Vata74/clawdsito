@@ -4,13 +4,14 @@ import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, dungeonOf, ENCHANTS, G
 import { DUO } from './duo.ts'
 import { CANDY, clash } from './dragons.ts'
 import { isColor, isHat } from './looks.ts'
-import { asXmas, beatCandy, dress, findXmas, joinPresents, openDay, treeOf, unwrap, XMAS_SHOP, xmasOf } from './xmas.ts'
+import { asXmas, beatBoss, beatCandy, BOSS, bossHit, cashChores, countChore, dress, findXmas, joinPresents, openDay, treeOf, unwrap, XMAS_SHOP, xmasOf } from './xmas.ts'
 import type { Found, Xmas } from './xmas.ts'
 import { asHorse, breedHorse, type Horse, HORSE, horseBoost, levelCap, newHorse, otherKind, RACE_PRIZE, type Runner, runRace, trainCost } from './horse.ts'
 import { perkOf } from './careers.ts'
 import { asPets, asStray, befriendChance, contest, fuseChance, newStray, PET, type Pet, petHaul, rollSkill, soothe, type Stray } from './pets.ts'
-import { cardBoost, hasArtifact } from './finds.ts'
-import { GOALS, guildLevel } from './guild.ts'
+import { addCard, cardBoost, hasArtifact, SETS } from './finds.ts'
+import { asLotto, type Draw, LOTTERY, type Lotto, roundOf, ticketsOf } from './lottery.ts'
+import { GOALS, guildLevel, RING_SHOP, RINGS } from './guild.ts'
 import { asTable, type Table } from './bets.ts'
 import { titleText } from './cups.ts'
 import { type Called, type EventKind, eventPrize, type Prize } from './events.ts'
@@ -23,7 +24,7 @@ export const WAITS = {
   cazar: MIN, aventura: HOUR, trabajo: 5 * MIN, cultivar: 10 * MIN, entrenar: 15 * MIN,
   caja: 3 * HOUR, calabozo: 12 * HOUR, diario: 24 * HOUR - 10 * MIN, semanal: 7 * 24 * HOUR, mision: 3 * HOUR,
   criar: 12 * HOUR, carrera: 2 * HOUR, minijefe: 12 * HOUR, arena: 24 * HOUR - 10 * MIN, galleta: 2 * HOUR, apuesta: 20_000,
-  torneo: 12 * HOUR, asalto: 2 * HOUR,
+  torneo: 12 * HOUR, asalto: 2 * HOUR, trueque: 3 * HOUR, santevil: HOUR,
 } as const
 export type Wait = keyof typeof WAITS
 
@@ -54,11 +55,16 @@ export type Game = {
   pets: Pet[]; stray: Stray | null; guild: { week: number; met: number }
   /** Las cartas y las piezas de artefactos que encontró, y cuántas veces viajó en el tiempo. */
   cards: Record<string, number>; parts: Record<string, number>; travels: number
+  /** Los anillos del gremio, los boletos de la lotería y lo que ofrece el mercader. */
+  rings: number; lotto: Lotto; offer: Offer | null
 }
+/** Un trueque que vale hasta `until`. */
+export type Offer = { give: Item; n: number; get: Item; m: number; until: number }
 export const newGame = (): Game => ({
   v: 2, coins: 250, level: 1, xp: 0, life: 100, area: 1, here: 1, potions: 0, key: false, items: {}, gear: { espada: '', armadura: '' },
   enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0, horse: null,
   jobs: {}, epic: 0, won: {}, title: '', mega: 0, table: null, pets: [], stray: null, guild: { week: 0, met: 0 }, cards: {}, parts: {}, travels: 0,
+  rings: 0, lotto: asLotto(null), offer: null,
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -89,10 +95,13 @@ export function asGame(raw: unknown): Game {
     xmas: asXmas(g.xmas), quest: asQuest(g.quest), streak: count(g.streak), event: count(g.event), horse: asHorse(g.horse),
     jobs: counts(g.jobs), epic: count(g.epic), won: counts(g.won), title: titleText(g.title) ? g.title : '', mega: count(g.mega), table: asTable(g.table),
     pets: asPets(g.pets), stray: asStray(g.stray), guild: { week: count(g.guild?.week), met: count(g.guild?.met) }, cards: counts(g.cards), parts: counts(g.parts), travels: count(g.travels),
+    rings: count(g.rings), lotto: asLotto(g.lotto), offer: asOffer(g.offer),
   }
   if (made.hat !== '' && !isHat(made.hat)) delete made.hat
   return { ...made, life: Math.max(1, count(g.life) || (g.life === undefined ? maxLife(made) : 1)) }
 }
+
+const asOffer = (o: any): Offer | null => (o && ITEMS.includes(o.give) && ITEMS.includes(o.get) && count(o.n) && count(o.m) && count(o.until) ? { give: o.give, n: count(o.n), get: o.get, m: count(o.m), until: count(o.until) } : null)
 
 // lo que juntó en la primera versión del juego: lo que ya no existe se vende a lo que valía
 const OLD_ITEMS: Record<string, Item> = { madera: 'tronco', manzana: 'manzana', sardina: 'pez', trucha: 'pez', dorado: 'dorado', gema: 'rubi' }
@@ -494,23 +503,81 @@ export const TRAVEL_AREA = 11
 export function timeTravel(game: Game): Game | null {
   if (game.area < TRAVEL_AREA || game.fight) return null
   const fresh = newGame()
-  const again: Game = { ...game, level: 1, xp: 0, area: 1, here: 1, potions: 0, key: false, items: {}, gear: fresh.gear, enchant: fresh.enchant, juice: 0, quest: null, quiz: null, travels: game.travels + 1, epic: game.epic + 10 }
+  const again: Game = { ...game, level: 1, xp: 0, area: 1, here: 1, potions: 0, key: false, items: {}, gear: fresh.gear, enchant: fresh.enchant, juice: 0, quest: null, quiz: null, offer: null, travels: game.travels + 1, epic: game.epic + 10 }
   return tally({ ...again, life: maxLife(again) }, 'viaje')
 }
 
 // --- gremio ---
 export function raid(game: Game, now: number, random: () => number): { game: Game; points: number } | null {
   if (waitOf(game, 'asalto', now) > 0) return null
-  return { points: between([8, 20], random), game: rest(tally(game, 'asalto'), 'asalto', now) }
+  return { points: between([8, 20], random), game: rest(tally({ ...game, rings: game.rings + 1 }, 'asalto'), 'asalto', now) }
+}
+/** Reforzar el sigilo gasta la misma espera que asaltar. */
+export const fortify = (game: Game, now: number): Game | null =>
+  waitOf(game, 'asalto', now) > 0 ? null : rest(tally({ ...game, rings: game.rings + 1 }, 'refuerzo'), 'asalto', now)
+export function buyRing(game: Game, id: unknown, now: number, random: () => number): { game: Game; card?: string; epic?: number } | null {
+  const it = RING_SHOP.find(x => x.id === id)
+  if (!it || game.rings < it.price) return null
+  const paid = { ...game, rings: game.rings - it.price }
+  if (it.id === 'pociones') return { game: { ...paid, potions: game.potions + 5 } }
+  if (it.id === 'cria') return game.horse && waitOf(game, 'criar', now) > 0 ? { game: { ...paid, next: { ...game.next, criar: 0 } } } : null
+  if (it.id !== 'carta') return { game: { ...paid, items: add(game.items, { [it.id]: 1 }) } }
+  const missing = SETS.slice(0, game.area).flat().filter(foe => !game.cards[foe])
+  if (!missing.length) return null
+  const card = pick(missing, random)
+  return { card, ...addCard(paid, card) }
+}
+
+// --- lotería ---
+export function buyTickets(game: Game, n: number, now: number): Game | null {
+  const { lotto } = game
+  // los de un sorteo anterior se resuelven antes
+  if (n < 1 || (lotto.n > 0 && lotto.round !== roundOf(now)) || ticketsOf(lotto, now) + n > LOTTERY.most) return null
+  const paid = spend(game, n * LOTTERY.price)
+  return paid && tally({ ...paid, lotto: { ...lotto, round: roundOf(now), n: ticketsOf(lotto, now) + n } }, 'boleto')
+}
+/** Cierra los boletos de un sorteo que ya salió. Si jugó una sola persona, recupera lo suyo. */
+export function cashLotto(game: Game, draw: Draw, me: number): Game | null {
+  const { lotto } = game
+  if (!lotto.n || lotto.round !== draw.round) return null
+  const won = draw.winner === me
+  const prize = won ? draw.pot : 0
+  const after = { ...game, lotto: { ...lotto, n: 0, last: draw.round, prize }, coins: game.coins + prize, epic: game.epic + (won && draw.people > 1 ? LOTTERY.epic : 0) }
+  return won && draw.people > 1 ? tally(after, 'loteria') : after
+}
+
+// --- el mercader de paso ---
+const OFFER_CHANCE = 0.03
+/** A veces aparece mientras trabaja o pelea, y ofrece algo por más de lo que vale lo que pide. */
+export function meetMerchant(game: Game, now: number, random: () => number): Game | null {
+  if ((game.offer && game.offer.until > now) || waitOf(game, 'trueque', now) > 0 || random() >= OFFER_CHANCE) return null
+  const goods = ITEMS.filter(item => priceOf(item) > 0 && item !== 'semilla' && !BOXES.includes(item as BoxId))
+  const cap = 150 * game.area ** 3
+  const mine = goods.filter(item => (game.items[item] ?? 0) > 0 && priceOf(item) <= cap)
+  if (!mine.length) return null
+  const give = pick(mine, random)
+  const n = Math.max(1, Math.min(Math.ceil(game.items[give]! / 2), Math.floor(cap / priceOf(give))))
+  const worth = 1.6 * n * priceOf(give)
+  const theirs = goods.filter(item => item !== give && areaOf(item) <= game.area && priceOf(item) <= worth)
+  if (!theirs.length) return null
+  const get = pick(theirs, random)
+  return rest({ ...game, offer: { give, n, get, m: Math.min(999, Math.floor(worth / priceOf(get))), until: now + HOUR } }, 'trueque', now)
+}
+export const offerOf = (game: Game, now: number) => (game.offer && game.offer.until > now ? game.offer : null)
+export function takeOffer(game: Game, now: number): { game: Game; items: Items } | null {
+  const o = offerOf(game, now)
+  if (!o || !has(game, { [o.give]: o.n })) return null
+  return { items: { [o.get]: o.m }, game: tally({ ...game, offer: null, items: add(game.items, { [o.give]: -o.n, [o.get]: o.m }) }, 'trueque') }
 }
 /** Los premios de la semana que todavía no cobró. `met` y `total` los pone el servidor. */
-export function cashGuild(game: Game, week: number, met: number, total: number): { game: Game; coins: number; epic: number } | null {
+export function cashGuild(game: Game, week: number, met: number, total: number): { game: Game; coins: number; epic: number; rings: number } | null {
   const from = game.guild.week === week ? game.guild.met : 0
   if (met <= from) return null
   const steps = GOALS.slice(from, met)
   const coins = Math.round(steps.length * 300 * game.area ** 3 * (1 + 0.05 * guildLevel(total)))
   const epic = steps.reduce((sum, g) => sum + g.epic, 0)
-  return { coins, epic, game: { ...game, guild: { week, met }, coins: game.coins + coins, epic: game.epic + epic } }
+  const rings = RINGS.slice(from, met).reduce((a, b) => a + b, 0)
+  return { coins, epic, rings, game: { ...game, rings: game.rings + rings, guild: { week, met }, coins: game.coins + coins, epic: game.epic + epic } }
 }
 /** Puede ir a un dragón 1 a 9, solo o en grupo: con la llave y sin esperas. */
 export const partyReady = (game: Game, now: number) => !!dungeonOf(game.area - 1) && game.key && !game.fight && waitOf(game, 'calabozo', now) === 0
@@ -678,6 +745,31 @@ export function openXmas(game: Game, tier: number, n: number, now: number, rando
     else if (tier === 3) got.items = add(got.items, { caja3: 1 })
   }
   return { ...got, game: { ...game, xmas: x, coins: game.coins + got.coins, items: add(game.items, got.items) } }
+}
+/** Cuenta la jugada para las tareas del día y de la semana. */
+export function chored(game: Game, act: string, now: number): Game {
+  const x = xmasOf(game, now)
+  const xmas = x && countChore(x, act, now)
+  return xmas && xmas !== x ? { ...game, xmas } : game
+}
+export function claimChores(game: Game, now: number): { game: Game; copos: number; gifts: number[] } | null {
+  const x = xmasOf(game, now)
+  const out = x && cashChores(x, now)
+  return out && { copos: out.copos, gifts: out.gifts, game: { ...game, xmas: out.xmas } }
+}
+/** Un golpe a Santevil; la vida que le queda la lleva el servidor. */
+export function hitBoss(game: Game, now: number, random: () => number): { game: Game; damage: number } | null {
+  if (!xmasOf(game, now) || game.fight || waitOf(game, 'santevil', now) > 0) return null
+  return { damage: bossHit(random), game: chored(rest(tally(game, 'santevil'), 'santevil', now), 'santevil', now) }
+}
+export type PastBoss = { id: number; share: number }
+/** Cobra un Santevil vencido, una sola vez. */
+export function cashBoss(game: Game, past: PastBoss, now: number): { game: Game; copos: number; coins: number } | null {
+  const x = xmasOf(game, now)
+  if (!x || past.id <= x.boss) return null
+  const { xmas, copos } = beatBoss(x, past.id, past.share)
+  const coins = BOSS.coins * game.area ** 3
+  return { copos, coins, game: tally({ ...game, xmas, coins: game.coins + coins }, 'santevilVencido') }
 }
 export function joinXmas(game: Game, tier: number, now: number): Game | null {
   const x = xmasOf(game, now)

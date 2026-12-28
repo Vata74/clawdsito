@@ -160,6 +160,12 @@ const ICONS = {
   lupa: { art: ['..mmmm...', '.mbbbbm..', 'mbwbbbbm.', 'mbbbbbbm.', 'mbbbbbbm.', '.mbbbbm..', '..mmmmkk.', '......kkk', '.......kk'], key: { m: 'metalDark', b: 'sky', w: 'gemLight', k: 'wood' } },
   herradura: { art: ['.mm...mm.', 'mkm...mkm', 'mmm...mmm', 'mkm...mkm', 'mmm...mmm', 'mkmm.mmkm', '.mmmmmmm.', '..mMkMm..', '...MMM...'], key: { m: 'metal', M: 'metalDark', k: 'eye' } },
   engranaje: { art: ['...mm...', 'm.mmmm.m', '.mmmmmm.', 'mmm..mMm', 'mmm..mMm', '.mmmMMm.', 'm.mMMm.m', '...MM...'], key: { m: 'metal', M: 'metalDark' } },
+  dios: { art: ['..yyyyy..', '.y.....y.', '..yyyyy..', '..wwwww..', '.wwkwkww.', '.wwwwwww.', 'wwwwwwwww', 'gwwwwwwwg', '.ggggggg.'], key: { y: 'spark', w: 'gemLight', k: 'eye', g: 'metal' } },
+  boleto: { art: ['.yyyyyyyyy', 'yyyyGyyyyy', 'yyrryGyyyG', '.yrryyyyG.', 'yyyyyGyyyG', 'GyyyGyyyGG', '.GGGGGGGG.'], key: { y: 'spark', G: 'goldDark', r: 'red' } },
+  anillo: { art: ['...bb...', '..bwbB..', '...BB...', '..gggg..', '.gw..gG.', '.g....G.', '.g....G.', '.gg..GG.', '..gGGG..'], key: { b: 'gem', w: 'gemLight', B: 'gemDark', g: 'spark', G: 'goldDark' } },
+  escudo: { art: ['mmmmmmmm', 'mbbbbBBM', 'mbbwwBBM', 'mbbwwBBM', 'mbbbbBBM', '.mbbBBM.', '..mbBM..', '...MM...'], key: { m: 'metal', M: 'metalDark', b: 'water', B: 'waterDark', w: 'gemLight' } },
+  mercader: { art: ['...rrrr..', '..rrrrRR.', '.wwwwwww.', '..skssk..', '..ssssss.', '..wwwww..', '.rrwwwRR.', 'brrrwrRRb', 'bbrrrRRbb', '.b.R.R.b.'], key: { r: 'plum', R: 'plumDark', w: 'gemLight', s: 'skin', k: 'eye', b: 'wood' } },
+  santevil: { art: ['....rrr..', '...rrrrw.', '..rrrrR.w', '.wwwwwww.', '.gkggkgd.', '.ggggggd.', '.gwkwkwd.', '..wwwww..', '...www...'], key: { r: 'red', R: 'redDark', w: 'gemLight', g: 'leaf', d: 'leafDark', k: 'eye' } },
   dado: { art: ['.wwwwwwww.', 'wlllllllld', 'wlkllllkld', 'wlllllllld', 'wllllkllld', 'wlllllllld', 'wlkllllkld', 'wlllllllld', '.dddddddd.'], key: { w: 'gemLight', l: 'gemLight', d: 'metal', k: 'eye' } },
   vaso: { art: ['..wwwwww..', '..gggggG..', '.gggggggG.', '.rrrrrrrR.', '.gggggggG.', 'ggggggggGG', 'kkkkkkkkkk'], key: { w: 'plumLight', g: 'plum', G: 'plumDark', r: 'spark', R: 'goldDark', k: 'plumDark' } },
   cereza: { art: ['.....kll..', '....k.kl..', '...k...k..', '..k....k..', '.gg...gg..', 'gwgG.gwgG.', 'gggG.gggG.', '.GG...GG..'], key: { k: 'leafDark', l: 'leafLight', g: 'red', G: 'redDark', w: 'redLight' } },
@@ -573,6 +579,7 @@ const BEASTS = {
   mamut3: O('bestia', ['gemLight', 'waterLight', 'water'], true, null), arana3: O('arana', ['gemLight', 'waterLight', 'water', 'plum']),
   golem5: O('golem', ['sparkLight', 'spark', 'goldDark', 'water', 'waterDark']), hidra4: O('hidra', ['sparkLight', 'trout', 'troutDark']),
   ogro6: O('ogro', ['spark', 'red', 'redDark', 'coal', 'coalDark']), bestia3: O('bestia', ['orange', 'coal', 'coalDark'], false, C.red),
+  santevil: O('ogro', ['leafLight', 'leaf', 'leafDark', 'red', 'redDark']),
   kraken3: O('kraken', ['plumLight', 'plumDark', 'coalDark']), ogro7: O('ogro', ['gemLight', 'metal', 'metalDark', 'plum', 'plumDark'], true),
 }
 const DRAGONS = [

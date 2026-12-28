@@ -24,15 +24,21 @@ export const setsOf = (game: Pick<Kept, 'cards'>) => SETS.filter(set => set.ever
 export const cardBoost = (game: Pick<Kept, 'cards'>) => 0.02 * setsOf(game)
 export const FIND = { cazar: 0.04, aventura: 0.2, piece: { aventura: 0.05, mision: 0.08, dragon: 0.3 } } as const
 export type Found = { card?: string; piece?: Artifact; built?: boolean; epic?: number }
-/** Lo que se encuentra en una jugada que salió bien. Una carta que completa un área trae 2 monedas épicas. */
+/** Guarda una carta. La que completa un área trae 2 monedas épicas. */
+export function addCard<G extends Kept & { epic: number }>(game: G, foe: string): { game: G; epic: number } {
+  const next = { ...game, cards: { ...game.cards, [foe]: (game.cards[foe] ?? 0) + 1 } }
+  const epic = 2 * (setsOf(next) - setsOf(game))
+  return { epic, game: epic ? { ...next, epic: next.epic + epic } : next }
+}
+/** Lo que se encuentra en una jugada que salió bien. */
 export function findThings<G extends Kept & { epic: number }>(game: G, from: 'cazar' | 'aventura' | 'mision' | 'dragon', foe: string, random: () => number): { game: G; finds: Found } | null {
   const finds: Found = {}
   let next = game
   if ((from === 'cazar' || from === 'aventura') && NAMES.has(foe) && random() < FIND[from]) {
-    const before = setsOf(next)
-    next = { ...next, cards: { ...next.cards, [foe]: (next.cards[foe] ?? 0) + 1 } }
+    const got = addCard(next, foe)
+    next = got.game
     finds.card = foe
-    if (setsOf(next) > before) { finds.epic = 2 * (setsOf(next) - before); next = { ...next, epic: next.epic + finds.epic } }
+    if (got.epic) finds.epic = got.epic
   }
   const open = ARTIFACT_NAMES.filter(id => !hasArtifact(next, id))
   if (from !== 'cazar' && open.length && random() < FIND.piece[from]) {

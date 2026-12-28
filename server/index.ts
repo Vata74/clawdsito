@@ -6,11 +6,12 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { DUEL_PICK, DUEL_WAIT, drawWeapons, duelHit, duelPrize, giftCap, type Weapon } from '../clawd-pet/hooks/duel.ts'
 import { CANDY, dungeonOf, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
-import { drawEvent, EVENT, isCalled, placeIn, type EventKind } from '../clawd-pet/hooks/events.ts'
-import { asGame, bestPet, cashGuild, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
-import { type GuildView, goalsMet, GUILD, weekOf } from '../clawd-pet/hooks/guild.ts'
+import { drawEvent, EVENT, isCalled, phraseOf, placeIn, saidRight, type EventKind } from '../clawd-pet/hooks/events.ts'
+import { asGame, bestPet, cashBoss, cashGuild, cashLotto, fortify, hitBoss, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
+import { type GuildView, goalsMet, GUILD, raidLoss, sigilGain, weekOf } from '../clawd-pet/hooks/guild.ts'
 import { play } from '../clawd-pet/hooks/play.ts'
-import { seasonOf } from '../clawd-pet/hooks/xmas.ts'
+import { type Draw, drawWinner, type LotteryView, potOf, roundOf } from '../clawd-pet/hooks/lottery.ts'
+import { BOSS, bossLife, type BossView, seasonOf } from '../clawd-pet/hooks/xmas.ts'
 import { BUILD, OLDEST } from '../clawd-pet/hooks/version.ts'
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
@@ -145,7 +146,7 @@ async function rivalsOf(me: Me, best: (game: Game) => { tier: number; level?: nu
   const all = ids.length ? ok(await db.from('players').select('nick,accounts(game)').in('id', ids)) as any[] : []
   return all.flatMap(p => { const it = best(asGame(one(p.accounts).game)); return it ? [{ name: p.nick, tier: it.tier, level: it.level ?? 0 }] : [] }).sort(() => Math.random() - 0.5).slice(0, 4)
 }
-type Guild = { id: number; name: string; owner: number; members: number[]; invited: number[]; week: number; points: Record<string, number>; total: number; version: number }
+type Guild = { id: number; name: string; owner: number; members: number[]; invited: number[]; week: number; points: Record<string, number>; total: number; sigil: number; version: number }
 const guildOf = async (id: number) => (ok(await db.from('guilds').select('*').contains('members', [id]).order('id').limit(1)) as Guild[])[0] ?? null
 const saveGuild = async (g: Guild, change: Partial<Guild>) => ok(await db.from('guilds').update({ ...change, version: g.version + 1 }).match({ id: g.id, version: g.version }).select('id'))!.length > 0
 /** Los puntos de esta semana; los de una anterior ya no cuentan. */
@@ -164,14 +165,14 @@ async function guildView(id: number, friends: number[], now: number): Promise<{ 
   return {
     guildAsks: [],
     guild: {
-      id: mine.id, name: mine.name, owner: mine.owner === id, points: sumOf(points), total: mine.total, invited: mine.invited,
+      id: mine.id, name: mine.name, owner: mine.owner === id, points: sumOf(points), total: mine.total, sigil: mine.sigil, invited: mine.invited,
       members: nicks.map(p => ({ id: p.id, nick: p.nick, points: points[p.id] ?? 0 })).sort((a, b) => b.points - a.points),
       rivals: (near as Guild[]).map(g => ({ name: g.name, points: sumOf(pointsOf(g, now)), mine: g === mine })).sort((a, b) => b.points - a.points),
     },
   }
 }
 type Happening = { id: number; host: number; kind: EventKind; players: number[]; version: number; ends_at: string }
-const pastEvent = (x: Happening, who: number) => ({ id: x.id, kind: x.kind, people: x.players.length, luck: luck(x.id, 0)(), place: placeIn(who, x.players, id => luck(x.id, id)()) })
+const pastEvent = (x: Happening, who: number) => ({ id: x.id, kind: x.kind, people: x.players.length, luck: luck(x.id, 0)(), place: x.kind === 'dios' ? x.players.indexOf(who) + 1 : placeIn(who, x.players, id => luck(x.id, id)()) })
 /** Cada tanto una jugada trae un evento, si esa persona tiene amigos y no trajo otro hace poco. */
 async function happen(me: Me, act: string, args: any): Promise<EventKind | null> {
   const called = act === 'convocar' && isCalled(args?.kind) ? args.kind : null
@@ -186,6 +187,48 @@ async function happen(me: Me, act: string, args: any): Promise<EventKind | null>
   ok(await db.from('events').insert({ group_id, host: id, kind, players: [id], ends_at: new Date(Date.now() + EVENT.ms).toISOString() }).select('id'))
   return kind
 }
+
+/** El sorteo `round`, que se hace la primera vez que alguien lo pregunta después de la hora. Uno solo queda guardado. */
+async function drawOf(round: number): Promise<Draw | null> {
+  const find = async () => ok(await db.from('draws').select('round,winner,pot,people').eq('round', round).maybeSingle()) as Draw | null
+  const old = await find()
+  if (old) return old
+  const entries = await ticketsIn(round)
+  if (!entries.length) return null
+  const pot = potOf(entries.reduce((sum, e) => sum + e.n, 0), entries.length)
+  ok(await db.from('draws').upsert({ round, winner: drawWinner(entries, secretLuck), pot, people: entries.length }, { onConflict: 'round', ignoreDuplicates: true }))
+  return find()
+}
+/** Un azar que no se puede calcular desde afuera, para lo que se reparte entre varios. */
+const secretLuck = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32
+async function ticketsIn(round: number): Promise<{ id: number; n: number }[]> {
+  const all = ok(await db.from('accounts').select('lotto:game->lotto,players(id)').eq('game->lotto->>round', String(round))) as any[]
+  return all.flatMap(a => { const [id, n] = [one(a.players)?.id, count(a.lotto?.n, 10)]; return id && n ? [{ id, n }] : [] })
+}
+/** El pozo de hoy y el último sorteo. De quien no es amigo no se dice el nombre. */
+async function lotteryView(id: number, nickOf: (id: number) => string, now: number): Promise<LotteryView> {
+  const [entries, last] = await Promise.all([
+    ticketsIn(roundOf(now)),
+    db.from('draws').select('round,winner,pot,people').order('round', { ascending: false }).limit(1).maybeSingle().then(ok) as Promise<Draw | null>,
+  ])
+  return { pot: potOf(entries.reduce((sum, e) => sum + e.n, 0), entries.length), people: entries.length, last: last && { round: last.round, pot: last.pot, people: last.people, nick: nickOf(last.winner), mine: last.winner === id } }
+}
+type Boss = { id: number; season: number; n: number; hp: number; max: number; players: number[]; hits: Record<string, number>; version: number; beaten_at: string | null }
+const bossBack = (b: Boss, now: number) => (b.beaten_at ? Math.max(0, Date.parse(b.beaten_at) + BOSS.back - now) : 0)
+/** El Santevil de ahora; si el anterior cayó hace rato, aparece otro. Fuera de Navidad no hay. */
+async function bossNow(now: number): Promise<Boss | null> {
+  const season = seasonOf(now)
+  if (!season) return null
+  const find = async () => ok(await db.from('bosses').select('*').eq('season', season).order('n', { ascending: false }).limit(1).maybeSingle()) as Boss | null
+  const old = await find()
+  if (old && (!old.beaten_at || bossBack(old, now) > 0)) return old
+  const n = (old?.n ?? 0) + 1
+  ok(await db.from('bosses').upsert({ season, n, hp: bossLife(n), max: bossLife(n) }, { onConflict: 'season,n', ignoreDuplicates: true }))
+  return find()
+}
+const pastBoss = (b: Boss, id: number) => ({ id: b.id, share: (b.hits[id] ?? 0) / b.max })
+const bossView = (b: Boss | null, id: number, now: number): BossView | null => b && { n: b.n, hp: b.hp, max: b.max, mine: b.hits[id] ?? 0, people: b.players.length, back: bossBack(b, now) }
+const beatenBosses = async (id: number, after: number) => ok(await db.from('bosses').select('*').contains('players', [id]).not('beaten_at', 'is', null).gt('id', after).eq('season', seasonOf(Date.now())).order('id').limit(10)) as Boss[]
 
 async function quitParty(id: number) {
   for (let i = 0; i < 4; i++) {
@@ -206,18 +249,23 @@ async function settle(me: Me) {
   const age = f ? Date.now() - Date.parse(f.updated_at) : 0
   if (f?.status === 'espera' && age > 3_600_000) await saveFight(f, { status: 'cancelada' })
   if (f?.status === 'pelea' && age > 86_400_000) await saveFight(f, { status: 'pierde', state: { ...f.state, end: 'pierde', text: 'Quedó sin terminar por un día.' } })
-  const [fights, parties, duels, gifts, events] = await Promise.all([
+  const { lotto } = me.game
+  const [fights, parties, duels, gifts, events, draw, bosses] = await Promise.all([
     db.from('fights').select('id,status').or(mine(id)).in('status', ['gana', 'pierde']).gt('id', me.game.duo).order('id').limit(20).then(ok),
     db.from('parties').select('*').contains('players', [id]).in('status', ['gana', 'pierde']).gt('id', me.game.party).order('id').limit(20).then(ok),
     db.from('duels').select('*').or(inDuel(id)).eq('status', 'fin').gt('id', me.game.dueled).order('id').limit(20).then(ok),
     db.from('gifts').select('id,giver,what,n').eq('taker', id).gt('id', me.game.gifted).order('id').limit(50).then(ok),
     db.from('events').select('*').contains('players', [id]).lte('ends_at', new Date().toISOString()).gt('id', me.game.event).order('id').limit(20).then(ok),
+    lotto.n > 0 && lotto.round < roundOf(Date.now()) ? drawOf(lotto.round) : null,
+    seasonOf(Date.now()) ? beatenBosses(id, me.game.xmas?.boss ?? 0) : [],
   ])
-  if (fights!.length + parties!.length + duels!.length + gifts!.length + events!.length) await change(me, game => {
+  if (fights!.length + parties!.length + duels!.length + gifts!.length + events!.length + bosses.length || draw) await change(me, game => {
     const now = Date.now()
     for (const x of fights as any[]) game = cashDuo(game, x.id, x.status === 'gana', now, luck(x.id, id))?.game ?? game
     for (const x of parties as Group[]) game = cashParty(game, pastParty(x, id), now, luck(x.id, id))?.game ?? game
     for (const x of events as Happening[]) game = cashEvent(game, pastEvent(x, id))?.game ?? game
+    for (const b of bosses) game = cashBoss(game, pastBoss(b, id), now)?.game ?? game
+    if (draw) game = cashLotto(game, draw, id) ?? game
     game = cashDuels(game, (duels as Duel[]).map(d => pastDuel(d, id))) ?? game
     return { game: takeGifts(game, gifts as any[], me.closed) ?? game }
   })
@@ -258,10 +306,13 @@ async function view(me: Me, body: any = {}) {
     db.from('players').select('id,nick').in('id', bonds.filter(b => !b.accepted).map(otherIn)).then(ok),
     db.from('duels').select('host,guest,updated_at').or(`host.in.(${ids}),guest.in.(${ids})`).eq('status', 'fin').gt('updated_at', recent).then(ok),
   ])
-  const [guilds, events, eventsOver] = await Promise.all([
+  const [guilds, events, eventsOver, lottery, boss, bossOver] = await Promise.all([
     guildView(id, [...friends].filter(x => x !== id), Date.now()),
     db.from('events').select('*').in('host', [...friends]).gt('ends_at', new Date().toISOString()).order('id').limit(10).then(ok),
     db.from('events').select('*').contains('players', [id]).lte('ends_at', new Date().toISOString()).gt('id', seen('event')).order('id', { ascending: false }).limit(3).then(ok),
+    lotteryView(id, who => (friends.has(who) ? (people as any[]).find(p => p.id === who)?.nick ?? '' : ''), Date.now()),
+    bossNow(Date.now()),
+    beatenBosses(id, seen('boss')),
   ])
   const now = Date.now()
   const waitOf = (who: number) => Math.max(0, ...late!.filter((d: any) => d.host === who || d.guest === who).map((d: any) => Date.parse(d.updated_at) + DUEL_WAIT - now))
@@ -269,7 +320,8 @@ async function view(me: Me, body: any = {}) {
   const last = ended![0] as Fight | undefined
   const role = f && roleOf(f, id)
   return {
-    ...shown(me), ...guilds, me: id, nick, group: { name: 'Amigos' },
+    ...shown(me), ...guilds, lottery, boss: bossView(boss, id, now),
+    bossOver: bossOver.map(b => ({ id: b.id, n: b.n, ...cashBoss({ ...newGame(), area: me.game.area }, pastBoss(b, id), now), game: undefined })), me: id, nick, group: { name: 'Amigos' },
     asks: bonds.filter(b => !b.accepted).map(b => ({ id: otherIn(b), nick: (asking as any[]).find(p => p.id === otherIn(b))?.nick ?? '', mine: b.asked_by === id })),
     players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, friend: friends.has(p.id), nick: p.nick, doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
     ended: last ? { id: last.id, won: last.status === 'gana', other: last.attacker === id ? last.defender : last.attacker, text: last.state.text, coins: last.status === 'gana' ? cashDuo(newGame(), last.id, true, now, luck(last.id, id))!.coins : 0 } : null,
@@ -407,7 +459,25 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     const event = out && !out.died ? await happen(me, String(body.act), body.args) : null
     return { ...shown(me), out: out && { ...out, game: undefined, ...(event ? { event } : {}) } }
   },
-  /** Todo lo del gremio: crear, invitar, aceptar, rechazar, irse, asaltar y cobrar. */
+  /** Un golpe a Santevil, el jefe que comparten todos en Navidad. */
+  async santevil(body) {
+    const me = await meOf(body.secret, body.build)
+    const my = inGroup(me)
+    await settle(me)
+    let boss = (await bossNow(Date.now())) ?? refuse('Santevil vuelve en Navidad.')
+    if (boss.beaten_at) refuse('Santevil ya cayó. En un rato vuelve.')
+    const hit = await change(me, game => hitBoss(game, Date.now(), Math.random)) ?? refuse('Todavía no podés pegarle de nuevo.')
+    let beaten = false
+    for (let i = 0; i < 8; i++) {
+      const hp = Math.max(0, boss.hp - hit.damage)
+      const beaten_at = boss.beaten_at ?? (hp ? null : new Date().toISOString())
+      const next = { hp, beaten_at, players: [...new Set([...boss.players, my.id])], hits: { ...boss.hits, [my.id]: (boss.hits[my.id] ?? 0) + hit.damage }, version: boss.version + 1 }
+      if (ok(await db.from('bosses').update(next).match({ id: boss.id, version: boss.version }).select('id'))!.length) { beaten = !boss.beaten_at && !hp; break }
+      boss = ok(await db.from('bosses').select('*').eq('id', boss.id).single()) as Boss
+    }
+    return { ...(await view(me, body)), out: { damage: hit.damage, beaten } }
+  },
+  /** Todo lo del gremio: crear, invitar, aceptar, rechazar, irse, asaltar, reforzar y cobrar. */
   async gremio(body) {
     const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
@@ -439,11 +509,28 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
       if (other && (await guildOf(other.id))) refuse(`${other.nick} ya está en un gremio.`)
       if (body.what === 'asaltar') {
         const hit = await change(me, game => raid(game, now, Math.random)) ?? refuse('Todavía no podés asaltar de nuevo.')
-        out = { points: hit.points }
+        // los puntos salen de asaltar a otro gremio conocido; si no hay ninguno, a uno de la casa
+        const bonds = (await bondsOf(my.id)).filter(b => b.accepted).map(b => (b.low === my.id ? b.high : b.low))
+        const near = (bonds.length ? ok(await db.from('guilds').select('*').overlaps('members', bonds).neq('id', mine.id).limit(20)) : []) as Guild[]
+        const rival = near[Math.floor(Math.random() * near.length)]
+        let loss = 0
+        if (rival) {
+          const points = pointsOf(rival, now)
+          loss = raidLoss(hit.points, sumOf(points), rival.members.length, rival.sigil)
+          // se descuenta de quienes más sumaron
+          let left = loss
+          const after = Object.fromEntries(Object.entries(points).sort((a, b) => b[1] - a[1]).map(([id, n]) => { const less = Math.min(n, left); left -= less; return [id, n - less] }))
+          if (!(await saveGuild(rival, { week: weekOf(now), points: after, sigil: Math.max(0, rival.sigil - 1) }))) loss = 0
+        }
+        out = { points: hit.points, rival: rival?.name ?? '', loss }
+      }
+      if (body.what === 'reforzar') {
+        if (!(await change(me, game => { const after = fortify(game, now); return after && { game: after } }))) refuse('Todavía no podés reforzar de nuevo.')
+        out = { gain: Math.random() }
       }
       if (body.what === 'cobrar') {
         const got = await change(me, game => cashGuild(game, weekOf(now), goalsMet(sumOf(pointsOf(mine!, now)), mine!.members.length), mine!.total)) ?? refuse('Todavía no hay nada para cobrar.')
-        out = { coins: got.coins, epic: got.epic }
+        out = { coins: got.coins, epic: got.epic, rings: got.rings }
       }
       for (let i = 0; mine && i < 6 && body.what !== 'cobrar'; i++) {
         const members = mine.members.filter(x => x !== my.id)
@@ -453,6 +540,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
         const next: Partial<Guild> = other ? { invited: [...new Set([...mine.invited, other.id])] }
           : body.what === 'irse' ? { members, owner: mine.owner === my.id ? members[0]! : mine.owner }
             : body.what === 'asaltar' ? { week: weekOf(now), points: { ...points, [my.id]: (points[my.id] ?? 0) + Number(out!.points) }, total: mine.total + Number(out!.points) } : {}
+        if (body.what === 'reforzar') { const luck = Number(out!.luck ?? out!.gain); out = { luck, gain: sigilGain(mine.sigil, () => luck) }; next.sigil = mine.sigil + Number(out.gain) }
         if (await saveGuild(mine, next)) break
         mine = await guildOf(my.id)
       }
@@ -601,6 +689,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
       if (x.players.includes(my.id)) break
       await friendOf(me, x.host)
       if (x.players.length >= EVENT.most) refuse('Ya no entra nadie más.')
+      if (x.kind === 'dios' && !saidRight(x.id, body.phrase)) refuse(`Hay que escribir: ${phraseOf(x.id)}`)
       if (ok(await db.from('events').update({ players: [...x.players, my.id], version: x.version + 1 }).eq('id', x.id).eq('version', x.version).gt('ends_at', new Date().toISOString()).select('id'))!.length) break
     }
     return view(me, body)

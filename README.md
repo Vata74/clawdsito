@@ -37,6 +37,8 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/apuestas` | Dados, vasos, tragamonedas y veintiuno, con monedas del juego |
 | `/mascotas` | Las mascotas: pasearlas, fusionarlas y competir |
 | `/gremio` | El gremio: asaltar juntos y cobrar cada semana |
+| `/loteria`, `/loteria 3` | El pozo del día, y comprar boletos |
+| `/santevil` | Pegarle al jefe que comparten todos en Navidad |
 | `/coleccion` | Las cartas de los monstruos y los artefactos |
 | `/minijefe`, `/arena` | Llaman a los amigos a pelear juntos |
 | `/mision` | Pide una misión, muestra cómo va o la cobra |

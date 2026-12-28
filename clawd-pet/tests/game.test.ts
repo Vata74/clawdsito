@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { addTale, asTales } from '../hooks/diary.ts'
 import {
   asGame, attackOf, buyBoost, buyBox, buyKey, buyPotions, collect, cook, craft, daily, dealsOf, defenseOf, duoReady, enchant, enter, farm, fromFirst, heal, JOB_NAMES, JOBS, join, JUICE,
   learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuels, cashDuo, cashParty, profileOf, takeGifts, giveAway, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
@@ -935,6 +936,29 @@ test('scrolleado, el menú no cambia solo; con una jugada sí, y arriba sigue', 
   await bag.unmount()
 })
 
+test('scrolleado en Amigos después de un clic, las consultas no redibujan el menú; una novedad sí', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(3, { coins: 500 }))
+  let late = 0
+  s.now = () => w.clock.now() + 3_600_000 - (late++ % 7) * 13 // la respuesta nunca tarda lo mismo
+  on('ui.scroll', async () => ({ value: {} }))
+  await boot($)
+  await run($, 'talar') // deja una espera corriendo
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
+  await bag.press({ key: 'ver-amigos' })
+  await w.clock.advance(100)
+  await ($ as any).ui.scroll({ component: 'Pane', requestId: BAG.requestId, offset: 6, by: 6, bodyRows: 30, contentRows: 80, origin: { kind: 'person' } })
+  const drawn = async () => JSON.stringify(await bag.drawn())
+  const first = await drawn()
+  const asked = s.asked.length
+  for (let i = 0; i < 20; i++) { s.beto.level++; await w.clock.advance(1000); expect(await drawn()).toBe(first) }
+  expect(s.asked.length - asked).toBeGreaterThan(2)
+  s.asks = [{ id: 5, nick: 'Dani', mine: false }]
+  await w.clock.advance(6000)
+  expect(await bag.find({ type: 'Text', text: /^Dani quiere ser tu amigo/ })).toBeDefined()
+  await bag.unmount()
+})
+
 test('una animación de una vez termina en un solo cuadro, sin otro encima', async ($, on) => {
   const w = world(on, { game: at(1) })
   await boot($)
@@ -1015,10 +1039,10 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 54
+  let build = 55
   const commands: string[] = []
   w.programs.code = 1
-  on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return { text: '' } })
+  on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
   on('http.fetch', async () => ({ value: { status: 409, ok: false, headers: {}, text: JSON.stringify({ build, error: 'Tu Clawd quedó viejo.' }) } }))
   w.store.set('cuenta', { secret: KEY })
   await boot($)
@@ -1154,11 +1178,27 @@ test('regalos: salen una sola vez aunque se corte, no salen si no se puede, y se
   s.refuse = ''
   s.gifts = [{ id: 4, giver: 2, what: 'monedas', n: 250 }, { id: 5, giver: 2, what: 'tronco', n: 3 }, { id: 6, giver: 2, what: 'constructor', n: 3 }]
   await w.clock.advance(11 * 60_000)
-  expect(w.game()).toMatchObject({ coins: 3750, gifted: 6, items: { tronco: 13 } })
+  // llegan cerrados, una sola vez; lo que no existe no se ofrece
+  expect(w.game()).toMatchObject({ coins: 3500, gifted: 6, items: { tronco: 10 }, boxes: [{ id: 4, giver: 2 }, { id: 5, giver: 2 }] })
   await w.clock.advance(30 * 60_000)
-  expect(w.game().coins).toBe(3750)
-  // un objeto, desde el menú
+  expect(w.game().boxes.length).toBe(2)
   const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
+  await bag.press({ key: 'ver-amigos' })
+  expect(await bag.find({ type: 'Text', text: /^Beto te mandó 2 regalos$/ })).toBeDefined()
+  await bag.press({ key: 'abrir-regalo-4' })
+  await w.clock.advance(100)
+  expect(w.game()).toMatchObject({ coins: 3750, boxes: [{ id: 5 }] })
+  expect(await bag.find({ type: 'Text', text: /^250 monedas$/ })).toBeDefined()
+  await bag.press({ key: 'cerrar-regalo' })
+  await bag.press({ key: 'abrir-regalo-5' })
+  await w.clock.advance(100)
+  expect(w.game()).toMatchObject({ items: { tronco: 13 }, boxes: [] })
+  await bag.press({ key: 'cerrar-regalo' })
+  // queda anotado, lo último primero
+  await bag.press({ key: 'ver-historial' })
+  await w.clock.advance(100)
+  expect((await bag.findAll({ type: 'Text', text: /^(Beto te regaló|Le regalaste a Beto|\+3 troncos|\+250 monedas|−500 monedas)$/ })).map((t: any) => t.text)).toEqual(['Beto te regaló', '+3 troncos', 'Beto te regaló', '+250 monedas', 'Le regalaste a Beto', '−500 monedas', 'Le regalaste a Beto'])
+  // un objeto, desde el menú
   await bag.press({ key: 'ver-amigos' })
   await bag.press({ key: 'amigo-2' })
   await bag.press({ key: 'regalar-2' })
@@ -1206,7 +1246,7 @@ test('el aviso se ve en la línea de Clawd y se va solo', async ($, on) => {
   await w.clock.advance(100)
   s.gifts = [{ id: 4, giver: 2, what: 'monedas', n: 250 }]
   await w.clock.advance(60_500)
-  expect(await band.find({ type: 'Text', text: /^Beto te mandó un regalo: 250 monedas\.$/ })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: /^Beto te mandó un regalo\. Abrilo en Amigos/ })).toBeDefined()
   await w.clock.advance(8000)
   expect(await band.find({ type: 'Text', text: /Beto te mandó/ })).toBeUndefined()
   expect(w.toasts).toEqual([])
@@ -1251,6 +1291,26 @@ test('duelos: las armas y el golpe', () => {
 
 const SONG = 'firefox.1\tPaused\t\tUn video\nspotify\tPlaying\tNicky Jam\tEl Perdón (with Enrique Iglesias)\n'
 
+test('regalos cerrados: se abren una vez, y a una versión vieja le llegan abiertos', () => {
+  const gifts = [{ id: 7, giver: 2, what: 'dorado', n: 1 }]
+  const got = takeGifts(at(3), gifts)!
+  expect(takeGifts(got, gifts)).toBe(null)
+  expect(asGame(JSON.parse(JSON.stringify(got))).boxes).toEqual([{ id: 7, giver: 2, what: 'dorado', n: 1 }])
+  expect(asGame({ boxes: [{ id: 1, what: 'nada', n: 5 }, { id: 2, what: 'pez', n: -1 }, null] }).boxes).toEqual([])
+  const open1 = play(got, 'abrirRegalo', { id: 7 }, NOW)!
+  expect(open1.game).toMatchObject({ boxes: [], items: { dorado: 1 } })
+  expect(play(open1.game, 'abrirRegalo', { id: 7 }, NOW)).toBe(null)
+  expect(takeGifts(at(3), gifts, false)).toMatchObject({ boxes: [], items: { dorado: 1 } })
+})
+test('historial: guarda lo último, no repite lo que anotó otra sesión y descarta lo roto', () => {
+  const tale = (id: string, n = 0) => ({ at: NOW + n, id, kind: 'batalla' as const, text: `t${n}`, icon: '', bits: [] })
+  let all = addTale([], tale('duelo-1'))
+  expect(addTale(all, tale('duelo-1', 5)).length).toBe(1)
+  for (let i = 0; i < 100; i++) all = addTale(all, tale('', i))
+  expect([all.length, all.at(-1)!.text]).toEqual([80, 't99'])
+  expect(asTales([{ at: 1, kind: 'constructor', text: 'x' }, null, 3, { at: 1, kind: 'duelo', text: 'x', bits: [['a', 'mal'], ['b', 'vida']] }])).toEqual([{ at: 1, id: '', kind: 'duelo', text: 'x', icon: '', bits: [['b', 'vida']] }])
+  expect(asTales('roto')).toEqual([])
+})
 test('la canción: elige lo que suena, limpia el título y se acorta', async () => {
   const song = parseSong(SONG)!
   expect(song).toEqual({ player: 'spotify', title: 'El Perdón (with Enrique Iglesias)', artist: 'Nicky Jam', playing: true })

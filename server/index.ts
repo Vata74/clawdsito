@@ -28,17 +28,17 @@ const clean = (raw: unknown, max: number) => (typeof raw === 'string' ? raw.norm
 const count = (raw: unknown, max: number) => (typeof raw === 'number' && Number.isFinite(raw) ? Math.min(max, Math.max(0, Math.floor(raw))) : 0)
 
 type Player = { id: number; group_id: number; nick: string }
-type Me = { account: number; device: number; version: number; game: Game; player: Player | null }
+type Me = { account: number; device: number; version: number; game: Game; player: Player | null; closed: boolean }
 type Fight = { id: number; group_id: number; attacker: number; defender: number; host: number; status: string; state: Duo; version: number; updated_at: string }
 const PLAYER = 'id,group_id,nick'
 const one = (x: any) => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null))
 
 /** Quién pide, por la clave de su computadora. */
-async function meOf(secret: unknown): Promise<Me> {
+async function meOf(secret: unknown, build: unknown): Promise<Me> {
   if (typeof secret !== 'string' || secret.length < 20 || secret.length > 100) return refuse('Falta entrar con tu cuenta.')
   const it: any = ok(await db.from('devices').select(`id,accounts(id,version,game,players(${PLAYER}))`).eq('secret_hash', await hash(secret)).maybeSingle()) ?? refuse('Esta computadora ya no está vinculada.')
   const account = one(it.accounts)
-  return { account: account.id, device: it.id, version: account.version, game: asGame(account.game), player: one(account.players) }
+  return { account: account.id, device: it.id, version: account.version, game: asGame(account.game), player: one(account.players), closed: Number(build) >= 55 }
 }
 const inGroup = (me: Me): Player => me.player ?? refuse('Primero elegí tu apodo.')
 /** Cambia la partida sobre su última versión; null si no se puede. Con `gift`, el regalo sale en el mismo paso. */
@@ -157,14 +157,14 @@ async function settle(me: Me) {
     db.from('fights').select('id,status').or(mine(id)).in('status', ['gana', 'pierde']).gt('id', me.game.duo).order('id').limit(20).then(ok),
     db.from('parties').select('*').contains('players', [id]).in('status', ['gana', 'pierde']).gt('id', me.game.party).order('id').limit(20).then(ok),
     db.from('duels').select('*').or(inDuel(id)).eq('status', 'fin').gt('id', me.game.dueled).order('id').limit(20).then(ok),
-    db.from('gifts').select('id,what,n').eq('taker', id).gt('id', me.game.gifted).order('id').limit(50).then(ok),
+    db.from('gifts').select('id,giver,what,n').eq('taker', id).gt('id', me.game.gifted).order('id').limit(50).then(ok),
   ])
   if (fights!.length + parties!.length + duels!.length + gifts!.length) await change(me, game => {
     const now = Date.now()
     for (const x of fights as any[]) game = cashDuo(game, x.id, x.status === 'gana', now, luck(x.id, id))?.game ?? game
     for (const x of parties as Group[]) game = cashParty(game, pastParty(x, id), now, luck(x.id, id))?.game ?? game
     game = cashDuels(game, (duels as Duel[]).map(d => pastDuel(d, id))) ?? game
-    return { game: takeGifts(game, gifts as any[]) ?? game }
+    return { game: takeGifts(game, gifts as any[], me.closed) ?? game }
   })
   return { party, fighting: party?.status === 'pelea' || (f?.status === 'pelea' && age <= 86_400_000) }
 }
@@ -251,7 +251,7 @@ async function accountOf(who: string, body: any): Promise<number> {
   const { count: n, error } = await db.from('accounts').select('id', { count: 'exact', head: true })
   if (error) throw error
   if ((n ?? 0) >= MAX_PLAYERS) refuse('No entra nadie más: ya están todos los lugares ocupados.')
-  const game = n === 0 && body.game ? { ...asGame(body.game), duo: 0, party: 0, dueled: 0, gifted: 0 } : newGame()
+  const game = n === 0 && body.game ? { ...asGame(body.game), duo: 0, party: 0, dueled: 0, gifted: 0, boxes: [] } : newGame()
   const made = await db.from('accounts').insert({ google_hash: who, game }).select('id').single()
   if (made.error?.code === '23505') return (await find())!.id // la misma persona, a la vez en dos computadoras
   return ok(made)!.id
@@ -275,15 +275,15 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     ok(await db.from('devices').insert({ account_id: account, secret_hash: await hash(secret) }).select('id'))
     const all = ok(await db.from('devices').select('id').eq('account_id', account).order('seen_at', { ascending: false }).order('id', { ascending: false }))!
     if (all.length > MAX_DEVICES) await db.from('devices').delete().in('id', all.slice(MAX_DEVICES).map((d: any) => d.id))
-    return { secret, ...(await view(await meOf(secret), body)) }
+    return { secret, ...(await view(await meOf(secret, body.build), body)) }
   },
   async cerrar(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     await db.from('devices').delete().eq('id', me.device)
     return { left: true }
   },
   async entrar(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     if (me.player) refuse('Ya tenés apodo.')
     const nick = clean(body.nick, 20) || refuse('Falta tu apodo.')
     me.player = await join(me.account, await everyone(), nick)
@@ -291,7 +291,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
   },
   /** Pide amistad por apodo. Si la otra persona ya la había pedido, quedan amigos. */
   async agregar(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     const nick = clean(body.nick, 20) || refuse('Falta el apodo de tu amigo.')
     const it = ok(await db.from('players').select('id,nick').ilike('nick', nick.replace(/[\\%_]/g, x => `\\${x}`)).limit(5))!.find((p: any) => p.nick.toLowerCase() === nick.toLowerCase())
@@ -312,7 +312,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     return view(me, body)
   },
   async aceptarAmigo(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     const done = ok(await db.from('friends').update({ accepted: true }).match({ ...between(my.id, count(body.other, 1e15)), accepted: false }).neq('asked_by', my.id).select('low'))!
     if (!done.length) refuse('Ese pedido ya no está.')
@@ -320,26 +320,26 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
   },
   /** Rechaza un pedido, cancela uno propio o deja de ser amigo. */
   async quitarAmigo(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     ok(await db.from('friends').delete().match(between(my.id, count(body.other, 1e15))).select('low'))
     return view(me, body)
   },
   async ver(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const seen_at = new Date().toISOString()
     await Promise.all([db.from('devices').update({ seen_at }).eq('id', me.device), me.player && db.from('players').update({ seen_at, doing: clean(body.doing, 40) }).eq('id', me.player.id)])
     return view(me, body)
   },
   async jugada(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const busy = await settle(me)
     if (body.act === 'entrar' && busy?.fighting) refuse('Ya estás peleando con un dragón.')
     const out = await change(me, game => play(game, String(body.act), body.args && typeof body.args === 'object' ? body.args : {}, Date.now()))
     return { ...shown(me), out: out && { ...out, game: undefined } }
   },
   async retar(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     await settle(me)
     const other = await friendOf(me, body.other)
@@ -353,7 +353,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     return view(me, body)
   },
   async aceptar(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     const f = await openFight(my.id)
     if (f?.status !== 'espera' || f.host === my.id) return refuse('No hay ninguna invitación para aceptar.')
@@ -365,7 +365,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     return view(me, body)
   },
   async irse(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     const f = await openFight(my.id)
     if (f?.status === 'espera') await saveFight(f, { status: 'cancelada' })
@@ -373,7 +373,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     return view(me, body)
   },
   async jugar(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     // si los dos eligen en el mismo instante, el segundo vuelve a leer
     for (let i = 0; i < 4; i++) {
@@ -385,7 +385,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     return view(me, body)
   },
   async invitar(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     await settle(me)
     const dungeon = me.game.area - 1
@@ -408,7 +408,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     return view(me, body)
   },
   async sumarse(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     await settle(me)
     if (await openParty(my.id)) refuse('Ya estás en un grupo. Primero salí de ese.')
@@ -422,7 +422,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     return view(me, body)
   },
   async declinar(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     for (let i = 0; i < 4; i++) {
       const p = ok(await db.from('parties').select('*').eq('id', count(body.party, 1e15)).contains('invited', [my.id]).eq('status', 'espera').maybeSingle()) as Group | null
@@ -431,7 +431,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     return view(me, body)
   },
   async empezar(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     await settle(me)
     const p = await openParty(my.id)
@@ -452,7 +452,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     return view(me, body)
   },
   async golpe(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     for (let i = 0; i < 4; i++) {
       const p = await openParty(my.id)
@@ -463,13 +463,13 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     return view(me, body)
   },
   async dejar(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     await quitParty(my.id)
     return view(me, body)
   },
   async duelo(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     const other = await friendOf(me, body.other)
     if (await lateDuel(await openDuel(my.id))) refuse('Ya tenés un duelo abierto.')
@@ -481,7 +481,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     return view(me, body)
   },
   async batirse(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     const d = await lateDuel(await openDuel(my.id))
     if (d?.status !== 'espera' || d.host === my.id) return refuse('No hay ningún duelo para aceptar.')
@@ -489,14 +489,14 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     return view(me, body)
   },
   async rechazar(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     const d = await openDuel(my.id)
     if (d?.status === 'espera') await saveDuel(d, { status: 'cancelada' })
     return view(me, body)
   },
   async arma(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     for (let i = 0; i < 4; i++) {
       const d = await lateDuel(await openDuel(my.id))
@@ -511,7 +511,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     return view(me, body)
   },
   async regalar(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     const nonce = clean(body.nonce, 60)
     const [what, n] = [body.what, count(body.n, 1e12)]
@@ -530,10 +530,10 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
         if ((err as { code?: string }).code !== '23505') throw err // el mismo pedido llegó dos veces a la vez: ya salió
       }
     }
-    return { sent: true, ...(await view(await meOf(body.secret), body)) }
+    return { sent: true, ...(await view(await meOf(body.secret, body.build), body)) }
   },
   async salir(body) {
-    const me = await meOf(body.secret)
+    const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     if ((await settle(me))?.fighting) refuse('Primero hay que terminar la pelea.')
     await quitParty(my.id)

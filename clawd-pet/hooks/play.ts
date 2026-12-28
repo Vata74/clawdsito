@@ -3,7 +3,7 @@
  * esta computadora. Lo que llega en `args` puede venir de cualquiera: se revisa todo.
  */
 import {
-  buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, quiz, sell, spend, split, strike,
+  buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
   swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
 } from './game.ts'
 import type { Game, Job } from './game.ts'
@@ -62,6 +62,7 @@ const ACTS: Record<string, Act> = {
   },
   vender: (game, { item, n }) => (isItem(item) && amount(n) ? some(sell(game, item, amount(n))) : null),
   abrir: (game, { box }, _, random) => (isBox(box) ? open(game, box, random) : null),
+  abrirRegalo: (game, { id }) => openPresent(game, id),
   pociones: (game, { n }) => (amount(n) ? some(buyPotions(game, amount(n))) : null),
   llave: game => some(buyKey(game)),
   semilla: game => some(buySeed(game)),

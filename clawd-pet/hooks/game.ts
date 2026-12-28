@@ -28,15 +28,17 @@ export const tierOf = (job: Job, area: number) => JOBS[job].tiers.filter(from =>
 
 export type Fight = { dungeon: number; hp: number; max: number; at: number; second: boolean; text: string }
 /** `area`: la última abierta; `here`: donde caza. `life` puede pasar el máximo por un refuerzo. `next`: cuándo se puede volver a cada cosa. `juice`: los jugos que tomó. `duo`, `party`, `dueled` y `gifted`: lo último ya cobrado. `heard`: la última respuesta de Claude que sumó. `dyed`: cuántas veces cambió de color. `hat` sin definir: el que tenía antes de que se guardara acá. */
+/** Un regalo que llegó y todavía no se abrió. */
+export type Present = { id: number; giver: number; what: GiftKind; n: number }
 export type Game = {
   v: 2; coins: number; level: number; xp: number; life: number; area: number; here: number; potions: number; key: boolean
   items: Items; gear: Record<Slot, string>; enchant: Record<Slot, number>; next: Partial<Record<Wait, number>>
   done: Record<string, number>; juice: number; duo: number; party: number; dueled: number; gifted: number; fight: Fight | null
-  quiz: Quiz | null; heard: number; name: string; color: string; hat?: string; hats: string[]; dyed: number
+  quiz: Quiz | null; heard: number; name: string; color: string; hat?: string; hats: string[]; dyed: number; boxes: Present[]
 }
 export const newGame = (): Game => ({
   v: 2, coins: 250, level: 1, xp: 0, life: 100, area: 1, here: 1, potions: 0, key: false, items: {}, gear: { espada: '', armadura: '' },
-  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0,
+  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [],
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -63,6 +65,7 @@ export function asGame(raw: unknown): Game {
     fight: f && count(f.hp) && DUNGEONS[count(f.dungeon)] ? { dungeon: count(f.dungeon), hp: count(f.hp), max: Math.max(count(f.hp), count(f.max)), at: count(f.at), second: f.second === true, text: typeof f.text === 'string' ? f.text : '' } : null,
     quiz: g.quiz && typeof g.quiz.ask === 'string' && Array.isArray(g.quiz.options) && typeof g.quiz.answer === 'string' ? { ask: g.quiz.ask, options: g.quiz.options.map(String), answer: g.quiz.answer } : null,
     heard: count(g.heard), name: typeof g.name === 'string' ? [...g.name].slice(0, 12).join('') : '', color: isColor(g.color) ? g.color : '', hats: Array.isArray(g.hats) ? g.hats.filter(isHat) : [], dyed: count(g.dyed),
+    boxes: Array.isArray(g.boxes) ? g.boxes.filter((b: any) => count(b?.id) && count(b.n) && isGift(b.what)).map((b: any) => ({ id: count(b.id), giver: count(b.giver), what: b.what, n: count(b.n) })) : [],
   }
   if (made.hat !== '' && !isHat(made.hat)) delete made.hat
   return { ...made, life: Math.max(1, count(g.life) || (g.life === undefined ? maxLife(made) : 1)) }
@@ -340,10 +343,15 @@ export const profileOf = (game: Game, now: number) => ({
   enchant: (['espada', 'armadura'] as const).reduce((sum, slot) => sum + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0), 0),
   ready: duoReady(game, now), can: partyReady(game, now), key: game.key, name: game.name, color: game.color, hat: game.hat ?? '',
 })
-export function takeGifts(game: Game, gifts: readonly { id: number; what: string; n: number }[]): Game | null {
+/** Los regalos nuevos quedan cerrados hasta que los abre. Las versiones viejas del plugin no saben abrirlos: con `closed` en falso van derecho a la mochila. */
+export function takeGifts(game: Game, gifts: readonly { id: number; giver?: number; what: string; n: number }[], closed = true): Game | null {
   const fresh = gifts.filter(g => g.id > game.gifted)
   if (!fresh.length) return null
-  return fresh.reduce((g, gift) => ({ ...(isGift(gift.what) ? hand(g, gift.what, gift.n) : g), gifted: Math.max(g.gifted, gift.id) }), game)
+  return fresh.reduce((g, gift) => ({ ...(!isGift(gift.what) ? g : closed && g.boxes.length < 100 ? { ...g, boxes: [...g.boxes, { id: gift.id, giver: gift.giver ?? 0, what: gift.what, n: gift.n }] } : hand(g, gift.what, gift.n)), gifted: Math.max(g.gifted, gift.id) }), game)
+}
+export function openPresent(game: Game, id: unknown): { game: Game; present: Present } | null {
+  const present = game.boxes.find(b => b.id === id)
+  return present ? { game: hand({ ...game, boxes: game.boxes.filter(b => b !== present) }, present.what, present.n), present } : null
 }
 /** Lo que sale la llave del calabozo del área. */
 export const keyOf = (game: Game) => DUNGEONS[game.area - 1]?.key ?? DUO.key

@@ -138,7 +138,7 @@ const ICONS = {
   llave: { art: ['.www....', 'wg.gG...', 'wg.gGggg', '.ggG.G.G'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark' } },
   jugo: { art: ['.....rr', '....r..', 'llllrll', 'lwggrgl', 'lgggGGl', 'lgggGGl', '.lGGGl.'], key: { r: 'red', l: 'fishLight', w: 'sparkLight', g: 'orange', G: 'orangeDark' } },
   cueva: { art: ['..wwww..', '.wggggG.', 'wggkkggG', 'wgkkkkgG', 'ggkkkkGG', 'ggkkkkGG'], key: { w: 'rockLight', g: 'rock', G: 'rockDark', k: 'eye' } },
-  regalo: { art: ['.rr.rr..', '..rrr...', 'wggrggGG', 'rrrrrrrr', 'gggrggG.', 'gggrggG.', 'GGGrGGG.'], key: { r: 'spark', w: 'redLight', g: 'red', G: 'redDark' } },  ...THINGS,
+  regalo: { art: ['..rr.rr..', '...rrr...', 'wgggrggGG', 'rrrrrrrrr', '.gggrggG.', '.gggrggG.', '.GGGrGGG.'], key: { r: 'spark', w: 'redLight', g: 'red', G: 'redDark' } },  ...THINGS,
   espada: { art: ['.......ww', '......wmM', '.....wmM.', '....wmM..', 'y..wmM...', '.ywmM....', '..yM.....', '.kkyy....', 'kk...y...'], key: { w: 'gemLight', m: 'metal', M: 'metalDark', y: 'spark', k: 'woodDark' } },
   armadura: { art: ['mm.....mM', 'mmmwwmmMM', 'mmwmmmmMM', '..wmmmM..', '..mmymM..', '..mmmmM..', '..mmmMM..', '..MMMMM..'], key: { w: 'gemLight', m: 'metal', M: 'metalDark', y: 'spark' } },
   pocion: { art: ['..kkk..', '..lgl..', '..l.l..', '.lwggG.', 'lwggggG', 'lggggGG', '.lGGGG.'], key: { k: 'woodDark', l: 'fishLight', w: 'redLight', g: 'red', G: 'redDark' } },
@@ -159,8 +159,9 @@ const ICONS = {
   aventura: { art: ['.....krr....', '.....krrrr..', '.....krr....', '.....k......', '....www.....', '...wwwgG....', '...wggGG....', '..wggggGG...', '..gggGgGGg..', '.wggGGggGGG.', '.ggggGgggGG.', 'gggGGGgggGGG'], key: { r: 'red', k: 'woodDark', w: 'gemLight', g: 'rock', G: 'rockDark' } },
   dragon: { art: ['.y.....y....', '.yy...yy....', '..ggggg.....', '.gwgggggg...', '.gggkygggg..', 'GggggggggggG', 'GgggggggggkG', 'GggggwgwgwG.', 'GgggGrrrr...', '.gggggwgwg..', '.GgggggggG..', '..GGGGGGG...'], key: { g: 'gem', G: 'gemDark', w: 'gemLight', y: 'spark', k: 'eye', r: 'red' } },
   taller: { art: ['..kkkk......', '.mmmmmw.....', '.MMMMMm.....', '...kk.......', '...kk.......', 'wwwwwwwwwwww', '.mmmmmmmmmM.', '...mmmmmM...', '....mmmM....', '....mmmM....', '..wmmmmmmM..', '..MMMMMMMM..'], key: { w: 'gemLight', m: 'metal', M: 'metalDark', k: 'wood' } },
-  tienda: { art: ['rrwwrrwwrrww', 'rrwwrrwwrrww', 'rrwwrrwwrrww', 'RRmmRRmmRRmm', '.R.m.R.m.R..', '.kbbbbbbbbk.', '.kblllbkkbk.', '.kblllbkkbk.', '.kblllbkybk.', '.kbbbbbkkbk.', '.kkkkkkkkkk.'], key: { r: 'red', R: 'redDark', w: 'gemLight', m: 'metal', k: 'woodDark', b: 'wood', l: 'fishLight' } },
+  tienda: { art: ['rrwwrrwwrrww', 'rrwwrrwwrrww', 'rrwwrrwwrrww', 'RRmmRRmmRRmm', '.R.m.R.m.R..', '.kbbbbbbbbk.', '.kblllbkkbk.', '.kblllbkkbk.', '.kblllbkybk.', '.kbbbbbkkbk.', '.kkkkkkkkkk.'], key: { r: 'red', R: 'redDark', w: 'gemLight', m: 'metal', k: 'woodDark', b: 'wood', l: 'fishLight', y: 'spark' } },
   amigos: { art: ['......bbbbbb', '......bkbbkb', '.....bbbbbbb', 'gggggg.bbbbb', 'gkggkg.bbbbb', 'ggggggg.b..b', 'gggggg......', 'gggggg......', 'g.gg.g......'], key: { g: 'skin', b: 'water', k: 'eye' } },
+  historial: { art: ['.wwwwwwwwg..', 'wGwwwwwwwwg.', 'wGwkkkkkwwg.', '.wwwwwwwwwg.', '..wrrrkkwwg.', '..wwwwwwwwg.', '..wyykkkwwg.', '..wwwwwwwwg.', '..wbbbbkwwg.', '..wwwwwwwwgg', '.GGGGGGGGwGg', '..gggggggggg'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark', k: 'woodDark', r: 'red', y: 'orange', b: 'water' } },
   reloj: { art: ['...wwwww...', '..wlllllM..', '.wlllkllLM.', '.mlllkllLM.', '.mlllkllLM.', '.mlllkkkLM.', '.mllllllLM.', '.mlllllLLM.', '..MlLLLLM..', '...MMMMM...'], key: { w: 'sparkLight', m: 'spark', M: 'goldDark', l: 'gemLight', L: 'metal', k: 'eye' } },
   daga: { art: ['.......ww', '......wmM', '.....wmM.', '....wmM..', '.y.wmM...', '..ymM....', '..kyy....', '.kk..y...', 'kk.......'], key: { w: 'gemLight', m: 'metal', M: 'metalDark', y: 'red', k: 'woodDark' } },
   escudo: { art: ['wwwwwwwww', 'wmmmymmmM', 'wmmmymmmM', 'wmyyyyymM', 'wmmmymmmM', '.mmmymmM.', '.mmmymmM.', '..mmmmM..', '...mMM...', '....M....'], key: { w: 'gemLight', m: 'water', M: 'waterDark', y: 'spark' } },
@@ -585,7 +586,9 @@ function hunt(name) {
 const BACK = 6 // contra un jefe, Clawd pelea más atrás para que entre entero
 function round(draw, kind) {
   const out = []
-  const add = (t, boss, pose, back = BACK, after) => { const g = blank(); if (boss) foe(g, draw, t, boss); const head = hero(g, back, pose); after?.(g); out.push({ g, head }) }
+  // dónde queda la cabeza del rival, para ponerle el sombrero de cada amigo: la misma cuenta que en `rival`
+  const headOf = (t, { dx = 0, dy = 0 }) => [80 + 2 * dx, 24 + Math.floor(t / 4) % 2 + dy]
+  const add = (t, boss, pose, back = BACK, after) => { const g = blank(); if (boss) foe(g, draw, t, boss); const head = hero(g, back, pose); after?.(g); out.push({ g, head, foe: boss && headOf(t, boss) }) }
   const guard = kind === 'Guard'
   for (let i = 0; i < 3; i++) add(i, { dx: [14, 6, 0][i] }, { shield: guard }, 2 * i + 2)
   if (!guard) SLASH.forEach((k, i) => {
@@ -779,6 +782,8 @@ import type { Sprite } from './sprites'
 type Kin = { of: string; palette: string[] }
 const DRAWN: Record<string, Sprite | Kin> = ${JSON.stringify(sprites)}
 export const GAME_HEADS: Record<string, ([number, number] | null)[]> = ${JSON.stringify(heads)}
+/** La cabeza del rival en cada cuadro de los duelos, como en GAME_HEADS. */
+export const RIVAL_HEADS: Record<string, ([number, number] | null)[]> = ${JSON.stringify(Object.fromEntries(['Fight', 'Guard', 'Win'].map(kind => [`${kind}_rival`, CLIPS[`${kind}_rival`].frames.map(f => f.foe)])))}
 /** Las que comparten forma apuntan a la primera y traen sus colores. */
 export const GAME_SPRITES: Record<string, Sprite> = Object.fromEntries(Object.entries(DRAWN).map(([name, s]) => {
   if (!('of' in s)) return [name, s]

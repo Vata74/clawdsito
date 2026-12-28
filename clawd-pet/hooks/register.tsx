@@ -7,11 +7,13 @@ import {
 import type { Game, GiftKind, Job, Wait } from './game.ts'
 import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, DUNGEONS, ENCHANTS, GEAR, KINDS, MOVES, nameOfItem, PARTS, priceOf } from './world.ts'
 import type { Item, Move, Slot } from './world.ts'
-import { GAME_HEADS, GAME_SPRITES, ICONS, PICTURED } from './game-sprites.ts'
+import { GAME_HEADS, GAME_SPRITES, ICONS, PICTURED, RIVAL_HEADS } from './game-sprites.ts'
 import { HEADS } from './hats.ts'
 import { WARDROBE as HATS } from './wardrobe.ts'
 import type { Hat } from './wardrobe.ts'
 import { dyeCost, HAT_LIST, isColor, isHat, mixed, ownsHat, progressOf, shadeOf, SKIN, SWATCHES } from './looks.ts'
+import { addTale, asTales, dayLabel, hourOf, TALES } from './diary.ts'
+import type { Bit, Tale } from './diary.ts'
 import { play } from './play.ts'
 import type { Done } from './play.ts'
 import { BUILD } from './version.ts'
@@ -82,8 +84,14 @@ const decoded: Record<string, Anim> = {}
 function anim(name: string): Anim {
   return dressed(name, hatOn(), colorOn())
 }
+/** The friend of the last duel, as they look: their colour and hat go on the rival. */
+let foeLook: { hat: string; color: string } | null = null
+const foeOf = (name: string) => (RIVAL_HEADS[name] ? foeLook : null)
+const foeKey = (name: string) => { const foe = foeOf(name); return foe ? `|${foe.hat}${foe.color}` : '' }
+const RIVAL_TONES: Record<string, 'skin' | 'shade'> = { '#699acb': 'skin', '#4a76a3': 'shade' }
 function dressed(name: string, hat: string | undefined, color: string): Anim {
-  const key = `${name}|${hat ?? ''}${color}`
+  const foe = foeOf(name)
+  const key = `${name}|${hat ?? ''}${color}${foeKey(name)}`
   const hit = decoded[key]
   if (hit) return hit
   const t = (GAME_SPRITES[name] ?? SPRITES[name])!
@@ -115,10 +123,12 @@ function dressed(name: string, hat: string | undefined, color: string): Anim {
       }
     frames.push(place(raw))
   }
-  const colors = t.palette.map(c => parseInt((color && SKIN_TONES[c] ? (SKIN_TONES[c] === 'skin' ? color : shadeOf(color)) : c).slice(1), 16))
+  const theirs = foe && (foe.color || SKIN)
+  const colors = t.palette.map(c => parseInt((theirs && RIVAL_TONES[c] ? (RIVAL_TONES[c] === 'skin' ? theirs : shadeOf(theirs)) : color && SKIN_TONES[c] ? (SKIN_TONES[c] === 'skin' ? color : shadeOf(color)) : c).slice(1), 16))
   const dark = new Set(colors.map((c, i) => (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) < 120 ? i : -1)).filter(i => i >= 0))
   if (hat) wear(frames, colors, HATS[hat]!, GAME_HEADS[name] ?? HEADS[name] ?? [])
-  if (hat && HATS[hat]!.more) same.forEach((_, i) => { same[i] = i }) // a hat that moves leaves no two frames alike
+  if (foe && HATS[foe.hat]) wear(frames, colors, HATS[foe.hat]!, RIVAL_HEADS[name]!)
+  if ((hat && HATS[hat]!.more) || (foe && HATS[foe.hat]?.more)) same.forEach((_, i) => { same[i] = i }) // a hat that moves leaves no two frames alike
   const made = { name, fps: t.fps, colors, dark, frames, same }
   decoded[key] = made
   return made
@@ -214,7 +224,7 @@ const subs: Record<string, Sub> = {}
  * so the body's left edge and the feet fall on cell boundaries.
  */
 function sub(name: string, size: number): Sub {
-  const key = `${name}|${hatOn() ?? ''}${colorOn()}@${size}`
+  const key = `${name}|${hatOn() ?? ''}${colorOn()}${foeKey(name)}@${size}`
   const hit = subs[key]
   if (hit) return hit
   const a = anim(name)
@@ -493,7 +503,7 @@ function svgOf(name: string, flip: boolean, step: number): string {
 }
 
 function svg(name: string, flip: boolean): string {
-  const key = `${name}|${hatOn() ?? ''}${colorOn()}:${flip}`
+  const key = `${name}|${hatOn() ?? ''}${colorOn()}${foeKey(name)}:${flip}`
   const hit = svgCache[key]
   if (hit) return hit
   let step = 1
@@ -1664,9 +1674,11 @@ async function rename($: Dollar, raw: string): Promise<string> {
 
 // --- the game: the save, mining, and the backpack's pane ---
 const BAG = 'clawd'
-const BAG_CELLS = 14 // the room the backpack's button takes at the band's right end
+const BAG_CELLS = 16 // the room the backpack's button takes at the band's right end
 /** The last button of the panel pressed there, and how many so far. */
 let pressed = { key: '', n: 0 }
+/** The key each button took when pressed. It never goes back to the old one: the app would find it, focus it and scroll to it. */
+const pressedAs: Record<string, number> = {}
 let bagTimer: Timer | undefined
 /**
  * The desktop app swaps the whole menu for each new drawing, and one that is scrolled down jumps back up. So while
@@ -1674,7 +1686,9 @@ let bagTimer: Timer | undefined
  */
 let bagRow = 0
 let bagDrawn: { sign: string; tree: RenderElement } | null = null
-const RESTLESS = new Set(['xp', 'ago', 'left', 'duelWait', 'doing'])
+const RESTLESS = new Set(['xp', 'ago', 'left', 'duelWait', 'doing', 'next', 'heard'])
+/** Of the friends, what is worth redrawing a scrolled menu for: who they are and what waits, not how they are doing. */
+const crewSign = () => crew && { ...crew, players: crew.players.map(p => [p.id, p.friend]) }
 const COMMANDS = [
   ['cazar', 'Clawd sale a cazar (cada minuto)'], ['aventura', 'Clawd pelea con algo grande (cada hora)'], ['curar', 'Clawd toma una poción'],
   ['talar', 'Clawd trae madera (un trabajo cada 5 minutos)'], ['pescar', 'Clawd trae peces (un trabajo cada 5 minutos)'],
@@ -1687,7 +1701,7 @@ const COMMANDS = [
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
-  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'],
+  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'],
 ] as const
 
 // 'partida' and 'game' are where the first version of the game kept its save: read once, then left
@@ -1791,8 +1805,30 @@ async function trade($: Dollar, act: string, args: Record<string, unknown> = {})
   return out
 }
 
+// --- what happened lately, for the menu ---
+const DIARY = 'historial'
+let diary: Tale[] = []
+async function loadDiary($: Dollar) {
+  diary = asTales(await $.store.get(DIARY).catch(() => []))
+  $.ui.invalidate('ui.render')
+}
+/** Writes one thing down. `id` names what another open session may write too. */
+function jot($: Dollar, kind: Tale['kind'], text: string, bits: (Bit | false)[] = [], icon = '', id = '') {
+  const tale = { at: clockNow(), id, kind, text, icon, bits: bits.filter(b => b !== false) as Bit[] }
+  return serialized(async () => {
+    diary = addTale(asTales(await $.store.get(DIARY)), tale)
+    await $.store.set(DIARY, diary)
+    $.ui.invalidate('ui.render')
+  }).catch(err => $.ui.log(`clawdsito: diary not kept: ${err}`))
+}
+const coinsBit = (n: number): Bit | false => n > 0 && [`+${num(n)} monedas`, 'monedas']
+const xpBit = (n: number): Bit | false => n > 0 && [`+${num(n)} XP`, 'xp']
+const itemBits = (items: Record<string, number>, sign = '+'): Bit[] => (Object.entries(items) as [Item, number][]).map(([item, n]) => [`${sign}${countOf(item, n, num(n))}`, 'cosa'])
+const giftBit = (what: GiftKind, n: number, sign: string): Bit => [`${sign}${giftText(what, n)}`, what === 'monedas' ? 'monedas' : 'cosa']
+
 function leveled($: Dollar, before: number) {
   if (game.level <= before) return
+  void jot($, 'nivel', `Llegó a nivel ${game.level}`)
   react($, or('sparkCine', 'startHop'))
   tell($, `${nameOf()} llegó a nivel ${game.level}`)
 }
@@ -1841,6 +1877,9 @@ async function goTrip($: Dollar, kind: 'cazar' | 'aventura'): Promise<string> {
   const { foe, died, lost, coins, xp, items } = out
   const drop = listItems(items)
   const found = Object.keys(items)[0]
+  void jot($, kind === 'cazar' ? 'batalla' : 'aventura', died ? `Cayó contra ${foe.name}` : `Venció a ${foe.name}`, [
+    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), ...itemBits(items)]),
+  ])
   act($, `${kind === 'cazar' ? 'Hunt' : 'Win'}_${foe.id}`, died ? 'Dizzy' : found ? `Loot_${found}` : 'startHop', kind === 'cazar' ? 'cazando…' : 'de aventura…', () => {
     say($, died ? 'uf, me ganó' : `+${num(coins)} monedas${drop ? ` +${drop}` : ''}`, died ? '#e06c5a' : '#77c3ab', 5000)
     leveled($, out.was)
@@ -1866,6 +1905,7 @@ async function goStrike($: Dollar, move: Move) {
   const { end, text, coins } = turn
   const dungeon = DUNGEONS[turn.dungeon]!
   const id = `dragon${turn.dungeon + 1}`
+  if (end !== 'sigue') void jot($, 'dragon', end === 'gana' ? `Venció a ${dungeon.name}` : `Cayó contra ${dungeon.name}`, end === 'gana' ? [coinsBit(coins), [`Área ${game.area}`, 'cosa']] : [['Quedó con 1 de vida', 'vida']])
   const clip = end === 'gana' ? `Win_${id}` : move === 'cura' || move === 'esquiva' ? `Guard_${id}` : `Fight_${id}`
   act($, clip, end === 'gana' ? or('confettiCine', 'startHop') : end === 'pierde' ? 'Dizzy' : undefined, 'peleando…', () => {
     if (end === 'sigue') return
@@ -1892,6 +1932,7 @@ async function goWork($: Dollar, job: Job): Promise<string> {
     return playError || (game.fight ? busy() : tierOf(job, game.area) < 0 ? `${label} se abre en el área ${tiers[0]}. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `${nameOf()} está descansando. Puede volver a trabajar en ${clockText(wait)}.` : FULL)
   }
   const got = listItems(haul.items) || `${num(haul.coins)} monedas`
+  void jot($, 'trabajo', label, [coinsBit(haul.coins ?? 0), ...itemBits(haul.items ?? {})], haul.best)
   act($, clip, `Loot_${haul.best}`, doing, () => say($, `+${got}`, '#77c3ab', 6000))
   return `${nameOf()} trajo ${got}.`
 }
@@ -1903,6 +1944,7 @@ async function goFarm($: Dollar): Promise<string> {
     const wait = waitOf(game, 'cultivar', clockNow())
     return playError || (game.fight ? busy() : game.area < 4 ? `La huerta se abre en el área 4. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `La tierra descansa. Se puede plantar en ${clockText(wait)}.` : `Hace falta una semilla. En la tienda sale ${num(SEED)} monedas.`)
   }
+  void jot($, 'trabajo', 'Cosechar', [...itemBits(crop.items), xpBit(crop.xp ?? 0)], crop.best)
   act($, 'Planting', `Loot_${crop.best}`, 'en la huerta…', () => {
     say($, `+${listItems(crop.items)}`, '#77c3ab', 6000)
     leveled($, crop.was)
@@ -1918,6 +1960,7 @@ async function goTrain($: Dollar): Promise<string> {
 async function answer($: Dollar, option: string) {
   const out = await trade($, 'contestar', { option })
   if (!out) return
+  if (out.won) void jot($, 'premio', 'Entrenamiento', [xpBit(out.xp)], 'cafe')
   react($, out.won ? 'startHop' : 'facepalm')
   say($, out.won ? `¡bien! +${num(out.xp)} de experiencia` : `era ${out.answer}`, out.won ? '#77c3ab' : '#e06c5a', 5000)
   leveled($, out.was)
@@ -1930,6 +1973,7 @@ async function claim($: Dollar, what: 'diario' | 'semanal'): Promise<string> {
   const day = dailyOf(game.area)
   const week = weeklyOf(game.area)
   const text = what === 'diario' ? `+${num(day.coins)} monedas y ${day.potions} pociones` : `+${num(week.coins)} monedas y 1 ${nameOfItem(week.box).toLowerCase()}`
+  void jot($, 'premio', what === 'diario' ? 'Premio diario' : 'Premio semanal', [[text, 'monedas']])
   react($, or('confettiCine', 'startHop'))
   say($, text, '#efb154', 5000)
   kick($)
@@ -1962,7 +2006,7 @@ async function celebrate($: Dollar, done: Promise<unknown>, text: () => string) 
   kick($)
 }
 
-type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos'
+type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial'
 let bagTab: Tab = 'jugar'
 let selling = false // the backpack sells instead of counting
 /** Puts something on Clawd to see how it looks; nothing is bought, and it comes off by itself. */
@@ -2009,7 +2053,7 @@ const giftStep = (what: GiftKind, n: number) => (what === 'monedas' ? Math.max(1
 let dropFor = 0
 const myTurn = () => crew?.party?.status === 'pelea' && crew.party.turn === crew.me
 /** What waits for this player's answer. */
-const calls = () => Number(crew?.fight?.status === 'espera' && !crew.fight.mine) + Number(!!crew?.duel && (crew.duel.status === 'espera' ? !crew.duel.mine : !crew.duel.picked)) + Number(myTurn()) + Number(!crew?.party && !!crew?.lobbies.length) + (crew?.asks.filter(a => !a.mine).length ?? 0)
+const calls = () => Number(crew?.fight?.status === 'espera' && !crew.fight.mine) + Number(!!crew?.duel && (crew.duel.status === 'espera' ? !crew.duel.mine : !crew.duel.picked)) + Number(myTurn()) + Number(!crew?.party && !!crew?.lobbies.length) + (crew?.asks.filter(a => !a.mine).length ?? 0) + (account ? game.boxes.length : 0)
 const friendOf = (id: number) => crew?.players.find(p => p.id === id)?.nick ?? 'tu amigo'
 
 /** One request about the friends; what came back is kept and drawn. Resolves to an error to tell, or ''. */
@@ -2053,6 +2097,7 @@ function fightEnded($: Dollar, old: Seen) {
   const f = crew?.ended
   if (!f || f.id <= old.duo) return
   const { won, coins } = f
+  void jot($, 'dragon', won ? `Con ${friendOf(f.other)}, venció a ${DUO.name}` : `Con ${friendOf(f.other)}, cayó contra ${DUO.name}`, won ? [coinsBit(coins)] : [], '', `duo-${f.id}`)
   act($, won ? 'Win_dragon10' : 'Dizzy', won ? or('confettiCine', 'startHop') : undefined, 'peleando de a dos…', () => say($, won ? `¡vencimos a ${DUO.name}!` : 'uf, nos ganó', won ? '#77c3ab' : '#e06c5a', 6000))
   tell($, won ? `¡${nameOf()} y ${friendOf(f.other)} vencieron a ${DUO.name}! +${num(coins)} monedas.` : `${DUO.name} les ganó. ${f.text}`)
 }
@@ -2079,6 +2124,7 @@ function partyMoved($: Dollar, before: Crew | null, seenBefore: Seen) {
     if (past.id <= seenBefore.party) continue
     const { coins } = past
     const { name } = DUNGEONS[past.dungeon]!
+    void jot($, 'dragon', past.won ? `En grupo, venció a ${name}` : `En grupo, cayó contra ${name}`, past.won ? [coinsBit(coins)] : [['Quedó con 1 de vida', 'vida']], '', `grupo-${past.id}`)
     act($, past.won ? `Win_dragon${past.dungeon + 1}` : 'Dizzy', past.won ? or('confettiCine', 'startHop') : undefined, 'peleando en grupo…', () => say($, past.won ? `¡vencimos a ${name}!` : 'uf, nos ganó', past.won ? '#77c3ab' : '#e06c5a', 6000))
     tell($, past.won ? `¡Vencieron a ${name}! +${num(coins)} monedas. Se abrió el área ${game.area}.` : `${name} les ganó. ${past.text} ${nameOf()} quedó con 1 de vida y perdió la llave.`)
   }
@@ -2088,14 +2134,22 @@ function partyMoved($: Dollar, before: Crew | null, seenBefore: Seen) {
 function takeNews($: Dollar, before: Crew | null, old: Seen, level: number) {
   const { duel, duels, gifts, asks } = crew!
   for (const a of asks) if (!a.mine && !before?.asks.some(b => b.id === a.id)) tell($, `${a.nick} quiere ser tu amigo. Se acepta desde Amigos, en el menú.`)
-  for (const a of before?.asks ?? []) if (a.mine && crew!.players.some(p => p.id === a.id && p.friend)) tell($, `${a.nick} aceptó: ya son amigos.`)
+  for (const a of before?.asks ?? []) if (a.mine && crew!.players.some(p => p.id === a.id && p.friend)) { tell($, `${a.nick} aceptó: ya son amigos.`); void jot($, 'amigo', `${a.nick} es tu amigo`, [], '', `amigo-${a.id}`) }
   if (duel && duel.status === 'espera' && !duel.mine && before?.duel?.id !== duel.id) tell($, `${friendOf(duel.other)} te invitó a un duelo. Se acepta desde Amigos, en el menú.`)
   if (duel && duel.status === 'pelea' && duel.mine && before?.duel?.status === 'espera') tell($, `${friendOf(duel.other)} aceptó el duelo. Elegí tu arma desde Amigos, en el menú.`)
   const fresh = duels.filter(d => d.id > old.dueled)
   if (fresh.length) {
-    for (const d of fresh) tell($, duelText(d))
+    for (const d of fresh) {
+      tell($, duelText(d))
+      const nick = friendOf(d.other)
+      void jot($, 'duelo', d.hit > d.back ? `Le ganaste a ${nick}` : d.hit < d.back ? `Te ganó ${nick}` : `Empate con ${nick}`, [[`${d.hit} contra ${d.back}`, d.hit < d.back ? 'vida' : 'cosa'], coinsBit(d.coins), xpBit(d.xp)], '', `duelo-${d.id}`)
+    }
     const d = fresh.at(-1)
-    if (d) duelOver = d
+    if (d) {
+      duelOver = d
+      const p = crew!.players.find(p => p.id === d.other)
+      foeLook = p ? { hat: p.hat, color: p.color } : null
+    }
     if (d) act($, d.hit > d.back ? 'Win_rival' : d.hit < d.back ? 'Fight_rival' : 'Guard_rival', d.hit > d.back ? or('confettiCine', 'startHop') : d.hit < d.back ? 'Dizzy' : undefined, 'en duelo…', () => {
       say($, d.hit > d.back ? `¡gané! +${num(d.coins)} monedas` : d.hit < d.back ? 'uf, me ganó' : 'empatamos', d.hit < d.back ? '#e06c5a' : '#77c3ab', 5000)
       leveled($, level)
@@ -2103,11 +2157,22 @@ function takeNews($: Dollar, before: Crew | null, old: Seen, level: number) {
   }
   const news = gifts.filter(g => g.id > old.gifted)
   if (news.length) {
-    for (const g of news) if (isGift(g.what)) tell($, `${friendOf(g.giver)} te mandó un regalo: ${giftText(g.what, g.n)}.`)
+    for (const g of news) if (isGift(g.what)) tell($, `${giverOf(g.giver)} te mandó un regalo. Abrilo en Amigos, en el menú.`)
     react($, or('sparkCine', 'startHop'))
     kick($)
   }
 }
+const giverOf = (id: number) => crew?.players.find(p => p.id === id)?.nick ?? 'Un amigo'
+/** The gift just opened, shown until it is closed. */
+let opened: { id: number; giver: number; what: GiftKind; n: number } | null = null
+async function openGift($: Dollar, id: number) {
+  const out = await trade($, 'abrirRegalo', { id })
+  if (!out) return
+  const { giver, what, n } = opened = out.present
+  void jot($, 'regalo', `${giverOf(giver)} te regaló`, [giftBit(what, n, '+')], what === 'monedas' ? 'moneda' : what, `regalo-${id}`)
+  act($, lootOf(what), undefined, 'abriendo un regalo…', () => say($, `+${giftText(what, n)}`, '#77c3ab', 5000))
+}
+const lootOf = (what: GiftKind) => { const clip = `Loot_${what === 'monedas' ? 'moneda' : what}`; return GAME_SPRITES[clip] ? clip : 'Loot_caja0' }
 const giftText = (what: GiftKind, n: number) => (what === 'monedas' ? `${num(n)} monedas` : countOf(what, n, num(n)))
 const duelText = (d: Crew['duels'][number]) => {
   const arm = (w: Weapon | '') => (w ? WEAPONS[w].label.toLowerCase() : 'sin arma')
@@ -2122,6 +2187,7 @@ async function goGift($: Dollar, other: number, what: GiftKind, n: number): Prom
   let error = await readCrew($, 'regalar', { other, what, n, nonce })
   if (error === NO_LINK) error = await readCrew($, 'regalar', { other, what, n, nonce })
   if (error) return error
+  void jot($, 'regalo', `Le regalaste a ${to}`, [giftBit(what, n, '−')], what === 'monedas' ? 'moneda' : what)
   react($, 'excitedPick')
   say($, `regalo para ${to}`, '#efb154', 4000)
   kick($)
@@ -2222,12 +2288,13 @@ async function updateSelf($: Dollar) {
     break
   }
   updating = false
+  fetched = done
   if (!done) updateError = UPDATE_BY_HAND
   $.ui.invalidate('ui.render')
   if (!done) return
+  // not awaited: while Claude is answering, that call waits for the turn to end
   // where Claude Code lets a plugin load itself, this module ends here; the desktop app leaves that to the person
-  await $.command.run({ command: 'reload-plugins' }).catch(() => null)
-  fetched = true
+  void $.command.run({ command: 'reload-plugins' }).catch(() => null)
   typed = await $.ui.copy({ text: '/reload-plugins' }).then(it => it.isCopied, () => false)
   $.ui.invalidate('ui.render')
 }
@@ -2664,7 +2731,8 @@ export const register: Register = on => {
     await openBag($, 'look')
     return { text: 'Abierto en el panel.' }
   })
-  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda'] }, async ($, e) => {
+  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial'] }, async ($, e) => {
+    if (e.command === 'historial') await loadDiary($)
     await openBag($, e.command === 'menu' ? 'jugar' : (e.command as Tab))
     return { text: `Abierto en el panel. Tenés ${num(game.coins)} monedas.` }
   })
@@ -2877,7 +2945,7 @@ export const register: Register = on => {
                 {tail()}
               </Text>
             </Box>
-            <Button key="menu" label="Menú" onPress={() => openBag($)} />
+            <Button key="menu" label={calls() ? `Menú (${calls()})` : 'Menú'} onPress={() => openBag($)} />
           </Box>
           {below}
         </Box>
@@ -2920,6 +2988,7 @@ export const register: Register = on => {
             <Box flexDirection="row" columnGap={1} alignItems="center">
               <Svg source={menuIcon()} alt="" width={14} height={14} />
               <Text>Menú</Text>
+              {calls() > 0 && <Text size="footnote" weight="bold" color={tint()}>{String(calls())}</Text>}
             </Box>
           </Button>
         </Box>
@@ -3059,7 +3128,7 @@ export const register: Register = on => {
           </Box>
           {cols < fullCols && (
             <Box position="absolute" bottom={0} left={cols + 2}>
-              <Button key="menu" label="menú" onPress={() => openBag($)} />
+              <Button key="menu" label={calls() ? `menú (${calls()})` : 'menú'} onPress={() => openBag($)} />
             </Box>
           )}
         </Box>
@@ -3090,14 +3159,15 @@ export const register: Register = on => {
     bagTimer?.cancel()
     // while something counts down, a redraw a second only as long as the pane is on screen
     bagTimer = waits.length && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
-    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, crewError, playError, login?.code, copied, account !== null, waits.length, game, crew], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
     if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign) return bagDrawn.tree
     const { Box, Text, Button, Input, Link, Progress } = $.ui.resolve(e)
     // The app gives the pressed button its focus back at every redraw, and that breaks the wheel. Under
     // another key it is not found, so the focus goes to the panel itself, as when its scroll bar is held.
-    const liveKey = (key: string) => (e.surface !== 'terminal' && pressed.key === key ? `${key}~${pressed.n}` : key)
+    const liveKey = (key: string) => (e.surface !== 'terminal' && pressedAs[key] ? `${key}~${pressedAs[key]}` : key)
     const touch = (key: string, onPress: () => unknown) => async () => {
       pressed = { key, n: pressed.n + 1 }
+      pressedAs[key] = pressed.n
       if (bagTab === 'amigos') crewMovedAt = clockNow()
       $.ui.invalidate('ui.render')
       await onPress()
@@ -3162,7 +3232,7 @@ export const register: Register = on => {
       const told = news ? `${label} (${news})` : label
       if (e.surface !== 'desktop') return button(`ver-${name}`, told, () => { if (draft || trying) tryOn($, { color: '', hat: '' }); return onPress() }, bagTab === name)
       return (
-        <Box width="20%" flexDirection="column" alignItems="center">
+        <Box width={0} flexGrow={1} flexDirection="column" alignItems="center">
           <Button key={liveKey(`ver-${name}`)} plain label={told} onPress={touch(`ver-${name}`, () => { if (draft || trying) tryOn($, { color: '', hat: '' }); return onPress() })}>
             {pick(bagTab === name, news ? <Box flexDirection="row" columnGap={0.5} alignItems="center">{icon(picture, 22)}<Text size="caption" weight="bold" color={tint()}>{String(news)}</Text></Box> : icon(picture, 22), <Text size="caption" weight={bagTab === name ? 'semibold' : 'regular'} dimColor={bagTab !== name}>{label}</Text>)}
           </Button>
@@ -3513,6 +3583,7 @@ export const register: Register = on => {
                 const out = await trade($, 'abrir', { box })
                 const got = out ? listItems(out.items) : ''
                 await celebrate($, Promise.resolve(out), () => `+${got}`)
+                if (out && got) void jot($, 'premio', nameOfItem(item), [coinsBit(out.coins ?? 0), ...itemBits(out.items)], item)
                 if (got) tell($, `En la ${nameOfItem(item).toLowerCase()} había ${got}.`)
               }, true), boxText(box))
             }))}
@@ -3599,6 +3670,39 @@ export const register: Register = on => {
         {card(...BOOSTS.map(([name, extra, price], i) => row('corazon', `Refuerzo ${name}`, buy(`refuerzo-${name}`, price, () => trade($, 'refuerzo', { i }), game.life >= max + extra ? 'Activo' : ''), `Deja la vida en ${max + extra}`)))}
       </Box>
     )
+    /** What happened, the latest first, a card for each day. */
+    const history = () => {
+      const tone = { vida: 'error', xp: '#5b9bd5', monedas: '#d9a13b', cosa: 'success' }
+      const days: [string, Tale[]][] = []
+      for (const t of [...diary].reverse()) {
+        const day = dayLabel(t.at, now)
+        if (days.at(-1)?.[0] === day) days.at(-1)![1].push(t)
+        else days.push([day, [t]])
+      }
+      return (
+        <Box flexDirection="column" rowGap={1}>
+          {days.length === 0 && dim(`Todavía no hay nada. Acá queda anotado lo que hace ${nameOf()}: batallas, duelos, regalos y premios.`)}
+          {days.map(([day, tales]) => (
+            <Box flexDirection="column" rowGap={0.5}>
+              {title(day)}
+              {card(...tales.map(t => (
+                <Box flexDirection="row" columnGap={1} alignItems="flex-start">
+                  <Box flexShrink={0}>{icon(t.icon || TALES[t.kind].icon, 24)}</Box>
+                  <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+                    <Box flexDirection="row" justifyContent="space-between" columnGap={1}>
+                      <Text size="caption" weight="semibold" color={TALES[t.kind].color}>{TALES[t.kind].label}</Text>
+                      <Text size="caption" dimColor tabular>{hourOf(t.at)}</Text>
+                    </Box>
+                    <Text size="footnote" weight="medium">{t.text}</Text>
+                    {t.bits.length > 0 && <Box flexDirection="row" flexWrap="wrap" columnGap={1}>{t.bits.map(([text, kind]) => <Text size="caption" weight="medium" color={tone[kind]}>{text}</Text>)}</Box>}
+                  </Box>
+                </Box>
+              )))}
+            </Box>
+          ))}
+        </Box>
+      )
+    }
     const openFriends = () => { bagTab = 'amigos'; friendOn = giftFor = dropFor = 0; crewSeenAt = crewMovedAt = clockNow(); $.ui.invalidate('ui.render'); void readCrew($) }
     const friends = () => {
       crewSeenAt = now
@@ -3669,12 +3773,38 @@ export const register: Register = on => {
       const me = crew.players.find(p => p.id === crew!.me)
       const corner = (p: Crew['players'][number] | undefined, name: string, under: string, color?: string, hit?: number) => (
         <Box flexDirection="column" alignItems="center" width={e.surface === 'terminal' ? 20 : '40%'}>
-          {p && face(p.hat, p.color, 64)}
+          {p && hit === undefined && face(p.hat, p.color, 64)}
           <Text size="footnote" weight="semibold" wrap="truncate">{name}</Text>
           {hit !== undefined && <Text size="title" weight="bold" color={color}>{String(hit)}</Text>}
           <Text size="caption" color={color} dimColor={!color} wrap="truncate">{under}</Text>
         </Box>
       )
+      const myName = crew.nick
+      /** One of Clawd's clips, large, played once; only its lowest `rows`, for the sky is empty. */
+      const scene = (clip: string, key: string, width: number, rows: number) => {
+        if (e.surface === 'terminal') return null
+        const { Svg } = $.ui.resolve(e)
+        return <Box flexDirection="row" justifyContent="center"><Svg key={key} source={svg(clip, false).replace(/width="\d+" height="\d+" viewBox="[^"]*"/, `width="${CW}" height="${rows}" viewBox="0 ${CH - rows} ${CW} ${rows}"`)} alt="" width={width} height={Math.round((width * rows) / CW)} /></Box>
+      }
+      /** The gifts still closed, one card for each friend who sent some, and the one just opened. */
+      const presents = (from = 0) => {
+        const closed = game.boxes.filter(b => !from || b.giver === from)
+        const it = opened && (!from || opened.giver === from) ? opened : null
+        return [
+          it && card(
+            <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+              <Text weight="semibold">{`${giverOf(it.giver)} te regaló`}</Text>
+              {closer('cerrar-regalo', () => { opened = null; redraw() })}
+            </Box>,
+            scene(lootOf(it.what), `regalo-${it.id}`, 150, 32),
+            <Box flexDirection="row" justifyContent="center" alignItems="center" columnGap={1}>{icon(it.what === 'monedas' ? 'moneda' : it.what, 24)}<Text weight="bold">{giftText(it.what, it.n)}</Text></Box>,
+          ),
+          ...[...new Set(closed.map(b => b.giver))].map(giver => {
+            const theirs = closed.filter(b => b.giver === giver)
+            return callCard(row('regalo', `${giverOf(giver)} te mandó ${theirs.length > 1 ? `${theirs.length} regalos` : 'un regalo'}`, button(`abrir-regalo-${theirs[0]!.id}`, 'Abrir', () => openGift($, theirs[0]!.id), true)))
+          }),
+        ]
+      }
       const versus = (a: unknown, b: unknown) => (
         <Box flexDirection="row" justifyContent="space-between" alignItems="center">{a}<Text weight="bold" dimColor>VS</Text>{b}</Box>
       )
@@ -3692,18 +3822,19 @@ export const register: Register = on => {
               <Text weight="bold" color={won ? 'success' : lost ? 'error' : undefined}>{won ? 'Ganaste el duelo' : lost ? 'Perdiste el duelo' : 'Empate'}</Text>
               {closer('cerrar-duelo', () => { duelOver = null; redraw() })}
             </Box>,
-            versus(corner(me, 'Vos', arm(over.weapon), won ? 'success' : undefined, over.hit), corner(rivalOf(over.other), friendOf(over.other), arm(over.against), lost ? 'success' : undefined, over.back)),
+            scene(won ? 'Win_rival' : lost ? 'Fight_rival' : 'Guard_rival', `duelo-${over.id}`, 240, 30),
+            versus(corner(me, myName, arm(over.weapon), won ? 'success' : undefined, over.hit), corner(rivalOf(over.other), friendOf(over.other), arm(over.against), lost ? 'success' : undefined, over.back)),
             won && <Box flexDirection="row" justifyContent="center" alignItems="center" columnGap={1}>{icon('moneda', 18)}<Text size="footnote" weight="semibold">{`+${num(over.coins)}`}</Text><Text size="footnote" weight="semibold">{`+${num(over.xp)} XP`}</Text></Box>,
           )
         }
         const rival = friendOf(d.other)
         const stats = profileOf(game, now)
         if (d.status === 'espera') return d.mine
-          ? card(title('Duelo'), versus(corner(me, 'Vos', 'Listo', 'success'), corner(rivalOf(d.other), rival, 'Falta que acepte')), line(button('rechazar', 'Cancelar', () => readCrew($, 'rechazar'))))
+          ? card(title('Duelo'), versus(corner(me, myName, 'Listo', 'success'), corner(rivalOf(d.other), rival, 'Falta que acepte')), line(button('rechazar', 'Cancelar', () => readCrew($, 'rechazar'))))
           : callCard(row(friendFace(d.other, 34), `${rival} te desafía a un duelo`, null, 'Gana el golpe más fuerte'), line(button('batirse', 'Aceptar', () => readCrew($, 'batirse'), true), button('rechazar', 'Rechazar', () => readCrew($, 'rechazar'))))
         return card(
           title('Duelo', clockText(d.left)),
-          versus(corner(me, 'Vos', d.picked ? 'Listo' : 'Elegí un arma', d.picked ? 'success' : undefined), corner(rivalOf(d.other), rival, d.chosen ? 'Listo' : 'Está eligiendo', d.chosen ? 'success' : undefined)),
+          versus(corner(me, myName, d.picked ? 'Listo' : 'Elegí un arma', d.picked ? 'success' : undefined), corner(rivalOf(d.other), rival, d.chosen ? 'Listo' : 'Está eligiendo', d.chosen ? 'success' : undefined)),
           d.picked
             ? row(d.picked, WEAPONS[d.picked].label, null, `Falta que elija ${rival}`)
             : grid(3, d.weapons.map(w => {
@@ -3754,6 +3885,7 @@ export const register: Register = on => {
       const near = (p: Crew['players'][number]) => p.ago < 15 * 60_000
       const status = (p: Crew['players'][number]) => (
         <Box flexDirection="row" columnGap={1} alignItems="center">
+          {game.boxes.some(b => b.giver === p.id) && icon('regalo', 18)}
           {near(p) && <Text size="caption" color="success">●</Text>}
           <Text size="caption" dimColor>{near(p) ? p.doing || 'Conectado' : agoText(p.ago).replace('h', 'H')}</Text>
         </Box>
@@ -3781,12 +3913,13 @@ export const register: Register = on => {
               {status(p)}
             </Box>
             {giftFor !== p.id && crew!.duel && duelCard()}
+            {giftFor !== p.id && presents(p.id)}
             {crewError !== '' && <Text color="warning">{crewError}</Text>}
             {giftFor === p.id ? giftCard(p) : [
               <Box flexDirection="column" alignItems="center">
                 {face(p.hat, p.color, 88)}
                 <Text size="heading" weight="bold">{p.nick}</Text>
-                <Text size="footnote" dimColor>{`Con ${p.name || 'Clawd'}, nivel ${p.level}, área ${p.area}`}</Text>
+                <Text size="footnote" dimColor>{`Nivel ${p.level}, área ${p.area}`}</Text>
               </Box>,
               e.surface === 'terminal' ? dim(`Vida ${p.max}, ataque ${p.attack}, defensa ${p.defense}`) : card(<Box flexDirection="row">{[stat('corazon', p.max, 'Vida'), stat('espada', p.attack, 'Ataque'), stat('armadura', p.defense, 'Defensa')].map(it => <Box width={0} flexGrow={1} flexDirection="column">{it}</Box>)}</Box>),
               grid(3, deeds),
@@ -3807,6 +3940,7 @@ export const register: Register = on => {
       ))
       return (
         <Box flexDirection="column" rowGap={1}>
+          {presents()}
           {duelCard()}
           {fightCard()}
           {crew.party ? partyCard(crew.party) : lobbyCards()}
@@ -3846,6 +3980,7 @@ export const register: Register = on => {
           {tab('taller', 'Taller', 'taller')}
           {tab('tienda', 'Tienda', 'tienda')}
           {tab('amigos', 'Amigos', 'amigos', openFriends, calls())}
+          {tab('historial', 'Historial', 'historial', () => { bagTab = 'historial'; void loadDiary($) })}
         </Box>
         {newBuild && (
           <Box flexDirection="column" rowGap="sm" paddingX="sm" paddingY="sm" borderStyle="round" borderColor="#efb154" backgroundColor={e.surface === 'terminal' ? undefined : '#efb15433'}>
@@ -3857,7 +3992,7 @@ export const register: Register = on => {
             {updateError !== '' && <Text size="footnote">{updateError}</Text>}
           </Box>
         )}
-        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends }[bagTab]()}
+        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history }[bagTab]()}
       </Box>
     )
     bagDrawn = { sign, tree }

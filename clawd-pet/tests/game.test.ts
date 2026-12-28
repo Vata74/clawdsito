@@ -628,12 +628,12 @@ test('sin cuenta no se manda nada; entrar con Google, elegir apodo y salir', { t
   s.signed = true
   await w.clock.advance(6_000)
   expect(w.store.get('cuenta')).toEqual({ secret: KEY })
-  expect(await bag.find({ type: 'Text', text: /1\. Beto/ })).toBeUndefined()
+  expect(await bag.find({ type: 'Text', text: /^Beto$/ })).toBeUndefined()
   expect(await say($, 'cuenta')).toMatch(/Falta tu apodo/)
   await bag.input({ key: 'apodo', text: 'beto' })
   expect(await bag.find({ type: 'Text', text: /Ya hay alguien con ese apodo/ })).toBeDefined()
   await bag.input({ key: 'apodo', text: 'Vale' })
-  expect(await bag.find({ type: 'Text', text: /1\. Beto/ })).toBeDefined()
+  expect(await bag.find({ type: 'Text', text: /^Beto$/ })).toBeDefined()
   expect(w.game()).toMatchObject({ coins: 250, area: 1 }) // la partida de la cuenta, no la de esta computadora
   await bag.unmount()
   expect(await say($, 'cuenta')).toMatch(/usa tu cuenta, y tus amigos te ven como Vale/)
@@ -797,8 +797,11 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const shows = async (text: RegExp) => expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
     await bag.press({ key: 'ver-amigos' })
     await w.clock.advance(100)
-    await shows(/1\. Beto/)
+    expect(JSON.stringify(await bag.drawn())).toMatch(/Beto/)
+    await bag.press({ key: 'amigo-2' })
+    await bag.press({ key: 'volver-amigos' })
     await shows(/Estás listo/)
+    await bag.press({ key: 'amigo-2' })
     await bag.press({ key: 'retar-ataca-2' })
     await shows(/Esperando a Beto/)
     s.fight.status = 'pelea' // Beto acepta
@@ -857,6 +860,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await bag.press({ key: 'juntar' })
     await shows(/Invitá a tus amigos del área 1/)
     expect((await bag.findAll({ type: 'Button' })).some((b: any) => b.key === 'empezar' || b.key === 'entrar')).toBe(false)
+    await bag.press({ key: 'amigo-2' })
     await bag.press({ key: 'invitar-2' })
     await shows(/Todavía no contestó/)
     s.group = { ...s.group, in: [1, 2], invited: [] } // Beto acepta
@@ -958,7 +962,8 @@ test('amigos: se piden por apodo, se aceptan, se quitan con un sí, y el amigo d
   const list = async () => JSON.stringify(await bag.drawn())
   expect(await list()).not.toMatch(/Extra/)
   await bag.press({ key: 'aceptar-amigo-4' })
-  expect(await list()).toMatch(/\d\. Dani/)
+  expect(await list()).toMatch(/Dani, nivel/)
+  await bag.press({ key: 'amigo-4' })
   await bag.press({ key: 'quitar-4' })
   expect(s.asked.at(-1).op).not.toBe('quitarAmigo')
   await bag.press({ key: 'quitar-no-4' })
@@ -1010,7 +1015,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 53
+  let build = 54
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return { text: '' } })
@@ -1083,7 +1088,7 @@ test('una invitación avisa, y una pelea quieta deja de preguntar seguido', asyn
   await bag.press({ key: 'ver-tienda' })
   const n = s.asked.length
   await w.clock.advance(60_000)
-  expect(s.asked.length - n > 15 && s.asked.length - n < 25).toBe(true)
+  expect(s.asked.length - n > 25 && s.asked.length - n < 35).toBe(true)
   await w.clock.advance(10 * 60_000)
   const m = s.asked.length
   await w.clock.advance(30 * 60_000)
@@ -1100,20 +1105,26 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const shows = async (text: RegExp) => expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
     await bag.press({ key: 'ver-amigos' })
     await w.clock.advance(100)
-    // con la pestaña abierta, un desafío ajeno llega en 20 segundos
+    // con la pestaña abierta, un desafío ajeno llega en segundos
     s.duel = { id: 30, status: 'espera', mine: false, other: 2, weapons: [], picked: '', left: 600_000 }
-    await w.clock.advance(21_000)
-    await shows(/Beto te invitó a un duelo/)
+    await w.clock.advance(5_100)
+    await shows(/Beto te desafía a un duelo/)
     await bag.press({ key: 'rechazar' })
+    await bag.press({ key: 'amigo-2' })
     await bag.press({ key: 'duelo-2' })
-    await shows(/Esperando que Beto acepte/)
+    await shows(/Falta que acepte/)
     s.duel = { ...s.duel, status: 'pelea', weapons: ['daga', 'regla', 'iman'] }
-    await w.clock.advance(21_000)
-    await shows(/Duelo con Beto/)
-    await shows(/Usa tu nivel/)
+    await w.clock.advance(2_100) // y lo que hace el otro, en dos
+    await shows(/Está eligiendo/)
+    s.duel = { ...s.duel, chosen: true }
+    await w.clock.advance(2_100)
+    await shows(/^Listo$/)
     await bag.press({ key: 'arma-regla' })
     expect(s.asked.find(b => b.op === 'arma')).toMatchObject({ duel: 31, weapon: 'regla' })
     expect(w.game()).toMatchObject({ coins: 800, dueled: 31, done: { duelo: 1, dueloGanado: 1 } })
+    await shows(/Ganaste el duelo/)
+    await bag.press({ key: 'cerrar-duelo' })
+    expect(JSON.stringify(await bag.drawn())).not.toMatch(/Ganaste el duelo/)
     s.duels = [{ ...s.duels[0] }] // llega de nuevo
     await w.clock.advance(60_000)
     expect(w.game().coins).toBe(800)
@@ -1149,9 +1160,20 @@ test('regalos: salen una sola vez aunque se corte, no salen si no se puede, y se
   // un objeto, desde el menú
   const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
   await bag.press({ key: 'ver-amigos' })
+  await bag.press({ key: 'amigo-2' })
   await bag.press({ key: 'regalar-2' })
   await bag.press({ key: 'dar-tronco' })
-  expect(w.game().items.tronco).toBe(12)
+  expect(w.game().items.tronco).toBe(13) // elegir no manda nada
+  await bag.press({ key: 'dar-mas' })
+  await bag.press({ key: 'dar-si' })
+  expect(w.game().items.tronco).toBe(11)
+  await bag.press({ key: 'regalar-2' })
+  await bag.press({ key: 'dar-monedas' })
+  await bag.press({ key: 'dar-todo' })
+  await bag.press({ key: 'dar-menos' })
+  expect(JSON.stringify(await bag.drawn())).toMatch(/Regalar 2\.750 monedas/)
+  await bag.press({ key: 'regalar-cerrar' })
+  expect(w.game().coins).toBe(3750)
   await bag.unmount()
 })
 

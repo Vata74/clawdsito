@@ -218,7 +218,7 @@ async function view(me: Me, body: any = {}) {
     parties: (parties as Group[]).map(p => { const past = pastParty(p, id); return { ...past, coins: cashParty(newGame(), past, now, luck(p.id, id))?.coins ?? 0 } }),
     duel: duel ? {
       id: duel.id, status: duel.status, mine: duel.host === id, other: duel.host === id ? duel.guest : duel.host, weapons: duel.status === 'pelea' ? duel.state.weapons : [],
-      picked: duel.state.picks[id] ?? '', left: Math.max(0, Date.parse(duel.updated_at) + DUEL_PICK - now),
+      picked: duel.state.picks[id] ?? '', chosen: !!duel.state.picks[duel.host === id ? duel.guest : duel.host], left: Math.max(0, Date.parse(duel.updated_at) + DUEL_PICK - now),
     } : null,
     duels: (duels as Duel[]).map(d => pastDuel(d, id)),
     gifts,

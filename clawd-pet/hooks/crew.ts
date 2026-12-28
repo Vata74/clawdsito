@@ -8,7 +8,7 @@ import type { Weapon } from './duel.ts'
 export const CREW_URL = 'https://roufiqhgiugmurwuxtqy.supabase.co/functions/v1/clawd'
 /** `friend` es falso para quien solo comparte una pelea: el amigo de un amigo. */
 export type Friend = { id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
-export type OpenDuel = { id: number; status: 'espera' | 'pelea'; mine: boolean; other: number; weapons: Weapon[]; picked: Weapon | ''; left: number }
+export type OpenDuel = { id: number; status: 'espera' | 'pelea'; mine: boolean; other: number; weapons: Weapon[]; picked: Weapon | ''; chosen: boolean; left: number }
 export type PastDuel = { id: number; other: number; hit: number; back: number; weapon: Weapon | ''; against: Weapon | ''; xp: number; coins: number }
 export type DuoFight = {
   id: number; status: 'espera' | 'pelea' | 'gana' | 'pierde'; role: Role; mine: boolean; other: number
@@ -48,7 +48,7 @@ export function asCrew(raw: any): Crew | null {
     ended: raw.ended ? { id: count(raw.ended.id), won: raw.ended.won === true, other: count(raw.ended.other), text: text(raw.ended.text, 300), coins: count(raw.ended.coins) } : null,
     party: party(raw.party), lobbies: list(raw.lobbies).map(party).filter(p => p !== null) as PartyView[],
     parties: list(raw.parties).map((p: any) => ({ id: count(p?.id), dungeon: count(p?.dungeon), won: p?.won === true, life: count(p?.life), text: text(p?.text, 300), coins: count(p?.coins) })),
-    duel: d && ['espera', 'pelea'].includes(d.status) ? { id: count(d.id), status: d.status, mine: d.mine === true, other: count(d.other), weapons: list(d.weapons).map(weapon).filter(w => w !== '') as Weapon[], picked: weapon(d.picked), left: count(d.left) } : null,
+    duel: d && ['espera', 'pelea'].includes(d.status) ? { id: count(d.id), status: d.status, mine: d.mine === true, other: count(d.other), weapons: list(d.weapons).map(weapon).filter(w => w !== '') as Weapon[], picked: weapon(d.picked), chosen: d.chosen === true, left: count(d.left) } : null,
     duels: list(raw.duels).map((p: any) => ({ id: count(p?.id), other: count(p?.other), hit: count(p?.hit), back: count(p?.back), weapon: weapon(p?.weapon), against: weapon(p?.against), xp: count(p?.xp), coins: count(p?.coins) })),
     gifts: list(raw.gifts).map((p: any) => ({ id: count(p?.id), giver: count(p?.giver), what: text(p?.what, 20), n: count(p?.n) })).filter(p => p.n > 0),
     fight: f && ['espera', 'pelea', 'gana', 'pierde'].includes(f.status) && ['ataca', 'defiende'].includes(f.role) ? {

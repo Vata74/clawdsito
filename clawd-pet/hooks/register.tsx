@@ -1999,7 +1999,12 @@ let copied = false // Google's code is on the clipboard
 type Seen = { duo: number; party: number; dueled: number; gifted: number }
 let seen: Seen = { duo: 0, party: 0, dueled: 0, gifted: 0 }
 const seenIn = (g: Game): Seen => ({ duo: g.duo, party: g.party, dueled: g.dueled, gifted: g.gifted })
-let giftFor = 0 // the friend whose gifts are open in the menu
+let friendOn = 0 // the friend whose page is open in the menu
+let giftFor = 0 // the friend a gift is being picked for
+let gift: { what: GiftKind; n: number } | null = null
+let duelOver: Crew['duels'][number] | null = null // the last duel's result, until it is closed
+/** How far − and + move a gift: items one by one, coins by their own size. */
+const giftStep = (what: GiftKind, n: number) => (what === 'monedas' ? Math.max(100, 10 ** Math.floor(Math.log10(Math.max(1, n)))) : 1)
 /** The friend about to be removed, waiting for a yes. */
 let dropFor = 0
 const myTurn = () => crew?.party?.status === 'pelea' && crew.party.turn === crew.me
@@ -2090,6 +2095,7 @@ function takeNews($: Dollar, before: Crew | null, old: Seen, level: number) {
   if (fresh.length) {
     for (const d of fresh) tell($, duelText(d))
     const d = fresh.at(-1)
+    if (d) duelOver = d
     if (d) act($, d.hit > d.back ? 'Win_rival' : d.hit < d.back ? 'Fight_rival' : 'Guard_rival', d.hit > d.back ? or('confettiCine', 'startHop') : d.hit < d.back ? 'Dizzy' : undefined, 'en duelo…', () => {
       say($, d.hit > d.back ? `¡gané! +${num(d.coins)} monedas` : d.hit < d.back ? 'uf, me ganó' : 'empatamos', d.hit < d.back ? '#e06c5a' : '#77c3ab', 5000)
       leveled($, level)
@@ -2146,7 +2152,9 @@ function readCrew($: Dollar, op = 'ver', body: Record<string, unknown> = {}): Pr
     crewError = error
     const still = clockNow() - crewMovedAt
     const looking = bagTab === 'amigos' && clockNow() - crewSeenAt < 60_000
-    const wait = (crew?.fight?.status === 'pelea' || crew?.party?.status === 'pelea') && still < 600_000 ? 3000 : crew?.party && still < 600_000 ? 5000 : crew?.duel?.status === 'pelea' ? 5000 : crew?.fight?.status === 'espera' || crew?.duel || crew?.party || crew?.lobbies.length || looking ? 20_000 : clockNow() - lastActive < 600_000 ? 60_000 : 300_000
+    // whoever is at it hears of the other within a couple of seconds; an open menu left alone, every 20
+    const live = !!crew?.fight || !!crew?.duel || !!crew?.party
+    const wait = live && still < 600_000 ? (looking || crew?.fight?.status === 'pelea' || crew?.party?.status === 'pelea' ? 2000 : 5000) : looking && still < 120_000 ? 5000 : (live && crew?.fight?.status !== 'pelea') || crew?.lobbies.length || looking ? 20_000 : clockNow() - lastActive < 600_000 ? 60_000 : 300_000
     crewTimer?.cancel()
     crewTimer = $.clock.after(wait, () => void readCrew($))
     $.ui.invalidate('ui.render')
@@ -3076,12 +3084,13 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: BAG }, async ($, e) => {
     await syncClock($)
     const now = clockNow()
+    if (bagTab === 'amigos') crewSeenAt = now // also when what is drawn is the same
     const waits = TIMED.map(([what]) => waitOf(game, what, now)).filter(ms => ms > 0)
     const soon = Math.min(...waits)
     bagTimer?.cancel()
     // while something counts down, a redraw a second only as long as the pane is on screen
     bagTimer = waits.length && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
-    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, giftFor, dropFor, crewError, playError, login?.code, copied, account !== null, waits.length, game, crew], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, crewError, playError, login?.code, copied, account !== null, waits.length, game, crew], (key, value) => (RESTLESS.has(key) ? undefined : value))
     if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign) return bagDrawn.tree
     const { Box, Text, Button, Input, Link, Progress } = $.ui.resolve(e)
     // The app gives the pressed button its focus back at every redraw, and that breaks the wheel. Under
@@ -3089,6 +3098,7 @@ export const register: Register = on => {
     const liveKey = (key: string) => (e.surface !== 'terminal' && pressed.key === key ? `${key}~${pressed.n}` : key)
     const touch = (key: string, onPress: () => unknown) => async () => {
       pressed = { key, n: pressed.n + 1 }
+      if (bagTab === 'amigos') crewMovedAt = clockNow()
       $.ui.invalidate('ui.render')
       await onPress()
     }
@@ -3140,18 +3150,21 @@ export const register: Register = on => {
     const card = (...children: unknown[]) => e.surface === 'terminal'
       ? <Box flexDirection="column">{children}</Box>
       : <Box flexDirection="column" rowGap="sm" paddingX="sm" paddingY="sm" borderStyle="round" borderColor="promptBorder">{children}</Box>
+    /** The one that waits for an answer. */
+    const callCard = (...children: unknown[]) => e.surface === 'terminal' ? card(...children) : <Box flexDirection="column" rowGap="sm" paddingX="sm" paddingY="sm" borderStyle="round" borderColor={tint()}>{children}</Box>
     const line = (...children: unknown[]) => <Box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={0.5}>{children}</Box>
     const button = (key: string, label: string, onPress: () => unknown, main = false) => <Button key={liveKey(key)} label={label} variant={main ? 'primary' : undefined} onPress={touch(key, onPress)} />
     /** What can be picked: the picked one wears the same rounded shape the pointer lights. */
     const pick = (lit: boolean, ...children: unknown[]) => (
       <Box flexDirection="column" alignItems="center" paddingX="xs" paddingY="xs" borderStyle="round" borderColor={lit ? tint() : '#00000000'} backgroundColor={lit ? 'userMessageBackgroundHover' : undefined}>{children}</Box>
     )
-    const tab = (name: Tab, label: string, picture: string, onPress: () => unknown = () => { bagTab = name; $.ui.invalidate('ui.render') }) => {
-      if (e.surface !== 'desktop') return button(`ver-${name}`, label, () => { if (draft || trying) tryOn($, { color: '', hat: '' }); return onPress() }, bagTab === name)
+    const tab = (name: Tab, label: string, picture: string, onPress: () => unknown = () => { bagTab = name; $.ui.invalidate('ui.render') }, news = 0) => {
+      const told = news ? `${label} (${news})` : label
+      if (e.surface !== 'desktop') return button(`ver-${name}`, told, () => { if (draft || trying) tryOn($, { color: '', hat: '' }); return onPress() }, bagTab === name)
       return (
         <Box width="20%" flexDirection="column" alignItems="center">
-          <Button key={liveKey(`ver-${name}`)} plain label={label} onPress={touch(`ver-${name}`, () => { if (draft || trying) tryOn($, { color: '', hat: '' }); return onPress() })}>
-            {pick(bagTab === name, icon(picture, 22), <Text size="caption" weight={bagTab === name ? 'semibold' : 'regular'} dimColor={bagTab !== name}>{label}</Text>)}
+          <Button key={liveKey(`ver-${name}`)} plain label={told} onPress={touch(`ver-${name}`, () => { if (draft || trying) tryOn($, { color: '', hat: '' }); return onPress() })}>
+            {pick(bagTab === name, news ? <Box flexDirection="row" columnGap={0.5} alignItems="center">{icon(picture, 22)}<Text size="caption" weight="bold" color={tint()}>{String(news)}</Text></Box> : icon(picture, 22), <Text size="caption" weight={bagTab === name ? 'semibold' : 'regular'} dimColor={bagTab !== name}>{label}</Text>)}
           </Button>
         </Box>
       )
@@ -3169,6 +3182,34 @@ export const register: Register = on => {
         <Box flexShrink={0}>{right}</Box>
       </Box>
     )
+    const redraw = () => $.ui.invalidate('ui.render')
+    /** A card that is pressed whole. Only the desktop app draws one: elsewhere, a button with its name. */
+    const press = (key: string, label: string, onPress: () => unknown, card: unknown) => e.surface === 'desktop'
+      ? <Button key={liveKey(key)} plain label={label} onPress={touch(key, onPress)}>{card}</Button>
+      : button(key, label, onPress)
+    /** A picture over a name and a figure; the picked one lit in Clawd's colour. */
+    const tile = (picture: string, name: string, under: string, lit = false) => (
+      <Box flexDirection="column" alignItems="center" width="100%" paddingY="xs" borderStyle="round" borderColor={lit ? tint() : 'promptBorder'} backgroundColor={lit ? 'userMessageBackgroundHover' : undefined}>
+        {icon(picture, 26)}
+        <Text size="footnote" weight="semibold" wrap="truncate">{name}</Text>
+        <Text size="caption" dimColor wrap="truncate">{under}</Text>
+      </Box>
+    )
+    /** In rows of so many, all as wide. */
+    const grid = (across: number, tiles: unknown[]) => e.surface !== 'desktop' ? line(...tiles) : (
+      <Box flexDirection="column" rowGap="sm">
+        {Array.from({ length: Math.ceil(tiles.length / across) }, (_, y) => (
+          <Box flexDirection="row" columnGap="sm">{Array.from({ length: across }, (_, x) => <Box width={0} flexGrow={1} flexDirection="column">{tiles[y * across + x] ?? null}</Box>)}</Box>
+        ))}
+      </Box>
+    )
+    const mark = (path: string) => {
+      const { Svg } = $.ui.resolve(e)
+      return <Svg source={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="${path}" fill="none" stroke="#a3a3a3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`} alt="" width={12} height={12} />
+    }
+    const closer = (key: string, onPress: () => unknown) => e.surface === 'desktop'
+      ? press(key, 'Cerrar', onPress, <Box paddingX="xs" paddingY="xs">{mark('M2 2l8 8M10 2l-8 8')}</Box>)
+      : button(key, '✕', onPress)
     /** A button for what can be done now; when it can be done again, for what cannot. */
     const action = (what: Wait, key: string, label: string, onPress: () => unknown, main = false) => {
       const wait = waitOf(game, what, now)
@@ -3558,7 +3599,7 @@ export const register: Register = on => {
         {card(...BOOSTS.map(([name, extra, price], i) => row('corazon', `Refuerzo ${name}`, buy(`refuerzo-${name}`, price, () => trade($, 'refuerzo', { i }), game.life >= max + extra ? 'Activo' : ''), `Deja la vida en ${max + extra}`)))}
       </Box>
     )
-    const openFriends = () => { bagTab = 'amigos'; crewSeenAt = clockNow(); $.ui.invalidate('ui.render'); void readCrew($) }
+    const openFriends = () => { bagTab = 'amigos'; friendOn = giftFor = dropFor = 0; crewSeenAt = crewMovedAt = clockNow(); $.ui.invalidate('ui.render'); void readCrew($) }
     const friends = () => {
       crewSeenAt = now
       const trouble = crewError !== '' && <Text color="warning">{crewError}</Text>
@@ -3625,25 +3666,51 @@ export const register: Register = on => {
           </Box>
         )
       }
+      const me = crew.players.find(p => p.id === crew!.me)
+      const corner = (p: Crew['players'][number] | undefined, name: string, under: string, color?: string, hit?: number) => (
+        <Box flexDirection="column" alignItems="center" width={e.surface === 'terminal' ? 20 : '40%'}>
+          {p && face(p.hat, p.color, 64)}
+          <Text size="footnote" weight="semibold" wrap="truncate">{name}</Text>
+          {hit !== undefined && <Text size="title" weight="bold" color={color}>{String(hit)}</Text>}
+          <Text size="caption" color={color} dimColor={!color} wrap="truncate">{under}</Text>
+        </Box>
+      )
+      const versus = (a: unknown, b: unknown) => (
+        <Box flexDirection="row" justifyContent="space-between" alignItems="center">{a}<Text weight="bold" dimColor>VS</Text>{b}</Box>
+      )
+      const rivalOf = (id: number) => crew!.players.find(p => p.id === id)
       const duelCard = () => {
         const d = crew!.duel
-        if (!d) return null
+        if (!d) {
+          const over = duelOver
+          if (!over) return null
+          const arm = (w: Weapon | '') => (w ? WEAPONS[w].label : 'No eligió arma')
+          const won = over.hit > over.back
+          const lost = over.hit < over.back
+          return card(
+            <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+              <Text weight="bold" color={won ? 'success' : lost ? 'error' : undefined}>{won ? 'Ganaste el duelo' : lost ? 'Perdiste el duelo' : 'Empate'}</Text>
+              {closer('cerrar-duelo', () => { duelOver = null; redraw() })}
+            </Box>,
+            versus(corner(me, 'Vos', arm(over.weapon), won ? 'success' : undefined, over.hit), corner(rivalOf(over.other), friendOf(over.other), arm(over.against), lost ? 'success' : undefined, over.back)),
+            won && <Box flexDirection="row" justifyContent="center" alignItems="center" columnGap={1}>{icon('moneda', 18)}<Text size="footnote" weight="semibold">{`+${num(over.coins)}`}</Text><Text size="footnote" weight="semibold">{`+${num(over.xp)} XP`}</Text></Box>,
+          )
+        }
         const rival = friendOf(d.other)
         const stats = profileOf(game, now)
-        if (d.status === 'espera') return (
-          <Box flexDirection="column" rowGap={1}>
-            {title('Duelo')}
-            <Text>{d.mine ? `Esperando que ${rival} acepte.` : `${rival} te invitó a un duelo.`}</Text>
-            {line(!d.mine && button('batirse', 'Aceptar', () => readCrew($, 'batirse'), true), button('rechazar', d.mine ? 'Cancelar' : 'Rechazar', () => readCrew($, 'rechazar')))}
-          </Box>
-        )
-        return (
-          <Box flexDirection="column" rowGap={1}>
-            {title(`Duelo con ${rival}`, `Quedan ${clockText(d.left)}`)}
-            {d.picked ? <Text color="warning">{`Elegiste ${WEAPONS[d.picked].label.toLowerCase()}. Falta que elija ${rival}.`}</Text> : dim(`Elegí un arma. ${rival} elige entre las mismas tres y gana el golpe más fuerte.`)}
-            {!d.picked && card(...d.weapons.map(w => row(w, WEAPONS[w].label, button(`arma-${w}`, 'Elegir', () => readCrew($, 'arma', { duel: d.id, weapon: w })), stack(dim(`Usa ${WEAPONS[w].about}: ${num(stats[WEAPONS[w].of])}`), dim(`Golpe de ${duelHit(w, stats, () => 0)} a ${duelHit(w, stats, () => 1)}`)))))}
-            {!d.picked && dim('Si se acaba el tiempo sin elegir, tu golpe vale 1.')}
-          </Box>
+        if (d.status === 'espera') return d.mine
+          ? card(title('Duelo'), versus(corner(me, 'Vos', 'Listo', 'success'), corner(rivalOf(d.other), rival, 'Falta que acepte')), line(button('rechazar', 'Cancelar', () => readCrew($, 'rechazar'))))
+          : callCard(row(friendFace(d.other, 34), `${rival} te desafía a un duelo`, null, 'Gana el golpe más fuerte'), line(button('batirse', 'Aceptar', () => readCrew($, 'batirse'), true), button('rechazar', 'Rechazar', () => readCrew($, 'rechazar'))))
+        return card(
+          title('Duelo', clockText(d.left)),
+          versus(corner(me, 'Vos', d.picked ? 'Listo' : 'Elegí un arma', d.picked ? 'success' : undefined), corner(rivalOf(d.other), rival, d.chosen ? 'Listo' : 'Está eligiendo', d.chosen ? 'success' : undefined)),
+          d.picked
+            ? row(d.picked, WEAPONS[d.picked].label, null, `Falta que elija ${rival}`)
+            : grid(3, d.weapons.map(w => {
+              const reach = `${duelHit(w, stats, () => 0)} a ${duelHit(w, stats, () => 1)}`
+              return press(`arma-${w}`, `${WEAPONS[w].label}: ${reach}`, () => readCrew($, 'arma', { duel: d.id, weapon: w }), tile(w, WEAPONS[w].label, reach))
+            })),
+          !d.picked && dim('Es el golpe de cada arma. Gana el más fuerte.'),
         )
       }
       /** Same area, a dragon ahead, and room in this player's own group. */
@@ -3654,63 +3721,106 @@ export const register: Register = on => {
       const myWait = crew.players.find(p => p.id === crew!.me)?.duelWait ?? 0
       const giftCard = (p: Crew['players'][number]) => {
         const cap = giftCap(p.area)
-        const coins = [100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000].filter(n => n <= game.coins && n <= cap).slice(-3)
-        const items = KINDS.flatMap(kind => kind.items).filter(item => game.items[item] && areaOf(item) <= p.area && priceOf(item) <= cap)
-        const give = async (what: GiftKind, n: number) => {
-          const text = await goGift($, p.id, what, n)
-          tell($, text)
-        }
+        const kinds: [GiftKind, string, number][] = [
+          ['monedas', 'Monedas', game.coins] as [GiftKind, string, number],
+          ...KINDS.flatMap(kind => kind.items).filter(item => areaOf(item) <= p.area).map((item): [GiftKind, string, number] => [item, nameOfItem(item), game.items[item] ?? 0]),
+        ].filter(([what, , have]) => Math.min(have, Math.floor(cap / worthOf(what, 1))) >= (what === 'monedas' ? 100 : 1))
+        const picked = kinds.find(([what]) => what === gift?.what)
+        const most = picked ? Math.min(picked[2], Math.floor(cap / worthOf(picked[0], 1))) : 0
+        const n = gift ? Math.max(1, Math.min(most, gift.n)) : 0
+        const change = (next: number) => { gift = { what: picked![0], n: Math.max(picked![0] === 'monedas' ? 100 : 1, Math.min(most, next)) }; redraw() }
+        const close = () => { giftFor = 0; gift = null; redraw() }
+        return card(
+          <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+            <Box flexDirection="row" columnGap={1} alignItems="center">{face(p.hat, p.color, 30)}<Text weight="semibold">{`Regalar a ${p.nick}`}</Text></Box>
+            {closer('regalar-cerrar', close)}
+          </Box>,
+          kinds.length ? grid(3, kinds.map(([what, name, have]) => press(`dar-${what}`, `${name} (${num(have)})`, () => { gift = { what, n: what === 'monedas' ? 100 : 1 }; redraw() }, tile(what === 'monedas' ? 'moneda' : what, num(have), name, picked?.[0] === what)))) : dim(`No tenés nada que ${p.nick} pueda recibir.`),
+          picked && (
+            <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+              <Box flexDirection="row" columnGap={1} alignItems="center">
+                {button('dar-menos', '−', () => change(n - giftStep(picked[0], n - 1)))}
+                <Text weight="bold" tabular>{num(n)}</Text>
+                {button('dar-mas', '+', () => change(n + giftStep(picked[0], n)))}
+                {button('dar-todo', 'Todo', () => change(most))}
+              </Box>
+              {picked[0] !== 'monedas' && dim(`Vale ${num(worthOf(picked[0], n))}`)}
+            </Box>
+          ),
+          picked && line(button('dar-si', `Regalar ${giftText(picked[0], n)}`, async () => { const text = await goGift($, p.id, picked[0], n); close(); tell($, text) }, true)),
+          kinds.length > 0 && dim(`Puede recibir ${num(cap)} monedas por día`),
+        )
+      }
+      const near = (p: Crew['players'][number]) => p.ago < 15 * 60_000
+      const status = (p: Crew['players'][number]) => (
+        <Box flexDirection="row" columnGap={1} alignItems="center">
+          {near(p) && <Text size="caption" color="success">●</Text>}
+          <Text size="caption" dimColor>{near(p) ? p.doing || 'Conectado' : agoText(p.ago).replace('h', 'H')}</Text>
+        </Box>
+      )
+      const mates = ranking(crew).filter(p => p.id !== crew!.me)
+      const shownFriend = mates.find(p => p.id === friendOn)
+      /** One friend: who they are and what can be done with them. */
+      const friendPage = (p: Crew['players'][number]) => {
+        const rest = Math.max(myWait, p.duelWait)
+        const both = ready && p.ready && !open
+        const deeds = [
+          !crew!.duel && (rest ? tile('pelea', 'Duelo', `En ${clockText(rest)}`) : press(`duelo-${p.id}`, 'Duelo', async () => { duelOver = null; const error = await readCrew($, 'duelo', { other: p.id }); if (!error) { friendOn = 0; redraw() } }, tile('pelea', 'Duelo', 'Desafiar'))),
+          press(`regalar-${p.id}`, 'Regalar', () => { giftFor = p.id; gift = null; redraw() }, tile('regalo', 'Regalar', 'Elegir qué')),
+          canInvite(p) && press(`invitar-${p.id}`, 'Invitar al grupo', async () => { const error = await readCrew($, 'invitar', { other: p.id }); if (!error) { friendOn = 0; redraw() } }, tile('dragon', 'Dragón', 'En grupo')),
+          both && press(`retar-ataca-${p.id}`, 'Dragón: atacar yo', () => { friendOn = 0; return readCrew($, 'retar', { other: p.id, role: 'ataca' }) }, tile('espada', 'Dragón', 'Atacar yo')),
+          both && press(`retar-defiende-${p.id}`, 'Dragón: defender yo', () => { friendOn = 0; return readCrew($, 'retar', { other: p.id, role: 'defiende' }) }, tile('escudo', 'Dragón', 'Defender yo')),
+        ].filter(Boolean)
+        const stat = (picture: string, n: number, name: string) => (
+          <Box flexDirection="column" alignItems="center" width="100%" paddingY="xs">{icon(picture, 20)}<Text size="footnote" weight="semibold">{num(n)}</Text><Text size="caption" dimColor>{name}</Text></Box>
+        )
         return (
-          <Box flexDirection="column" rowGap={0.5}>
-            {dim(`Por estar en el área ${p.area}, ${p.nick} puede recibir hasta ${num(cap)} monedas por día. Los objetos cuentan por lo que valen.`)}
-            {coins.length > 0 && row('moneda', 'Monedas', null)}
-            {coins.length > 0 && line(...coins.map(n => button(`dar-monedas-${n}`, num(n), () => give('monedas', n))))}
-            {items.map(item => {
-              const most = Math.min(game.items[item]!, Math.floor(cap / priceOf(item)))
-              return row(item, `${nameOfItem(item)} (${num(game.items[item]!)})`, line(button(`dar-${item}`, 'Dar 1', () => give(item, 1)), most > 1 && button(`dar-todo-${item}`, `×${num(most)}`, () => give(item, most))), `Vale ${num(worthOf(item, 1))} monedas`)
-            })}
-            {coins.length + items.length === 0 && dim('No tenés nada que pueda recibir.')}
+          <Box flexDirection="column" rowGap={1}>
+            <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+              {press('volver-amigos', 'Volver a Amigos', () => { friendOn = giftFor = dropFor = 0; gift = null; redraw() }, <Box flexDirection="row" columnGap={1} alignItems="center" paddingX="xs" paddingY="xs">{e.surface === 'desktop' && mark('M8 1.5L3.5 6L8 10.5')}<Text size="footnote">Amigos</Text></Box>)}
+              {status(p)}
+            </Box>
+            {giftFor !== p.id && crew!.duel && duelCard()}
+            {crewError !== '' && <Text color="warning">{crewError}</Text>}
+            {giftFor === p.id ? giftCard(p) : [
+              <Box flexDirection="column" alignItems="center">
+                {face(p.hat, p.color, 88)}
+                <Text size="heading" weight="bold">{p.nick}</Text>
+                <Text size="footnote" dimColor>{`Con ${p.name || 'Clawd'}, nivel ${p.level}, área ${p.area}`}</Text>
+              </Box>,
+              e.surface === 'terminal' ? dim(`Vida ${p.max}, ataque ${p.attack}, defensa ${p.defense}`) : card(<Box flexDirection="row">{[stat('corazon', p.max, 'Vida'), stat('espada', p.attack, 'Ataque'), stat('armadura', p.defense, 'Defensa')].map(it => <Box width={0} flexGrow={1} flexDirection="column">{it}</Box>)}</Box>),
+              grid(3, deeds),
+              <Box flexDirection="row" justifyContent="center">
+                {dropFor === p.id
+                  ? line(button(`quitar-si-${p.id}`, `Sí, quitar a ${p.nick}`, async () => { dropFor = friendOn = 0; await readCrew($, 'quitarAmigo', { other: p.id }) }), button(`quitar-no-${p.id}`, 'No', () => { dropFor = 0; redraw() }))
+                  : press(`quitar-${p.id}`, 'Quitar de mis amigos', () => { dropFor = p.id; redraw() }, <Box paddingX="xs" paddingY="xs"><Text size="caption" dimColor>Quitar de mis amigos</Text></Box>)}
+              </Box>,
+            ]}
           </Box>
         )
       }
+      if (shownFriend) return friendPage(shownFriend)
+      const friendRow = (p: Crew['players'][number]) => press(`amigo-${p.id}`, `${p.nick}, nivel ${p.level}, área ${p.area}`, () => { friendOn = p.id; giftFor = dropFor = 0; redraw() }, (
+        <Box flexDirection="column" width="100%" paddingX="sm" paddingY="xs" borderStyle="round" borderColor="promptBorder">
+          {row(face(p.hat, p.color, 40), p.nick, status(p), `Nivel ${p.level}, área ${p.area}`)}
+        </Box>
+      ))
       return (
         <Box flexDirection="column" rowGap={1}>
           {duelCard()}
           {fightCard()}
           {crew.party ? partyCard(crew.party) : lobbyCards()}
+          {crew.asks.filter(a => !a.mine).map(a => callCard(row('amigos', `${a.nick} quiere ser tu amigo`, null), line(button(`aceptar-amigo-${a.id}`, 'Aceptar', () => readCrew($, 'aceptarAmigo', { other: a.id }), true), button(`rechazar-amigo-${a.id}`, 'Rechazar', () => readCrew($, 'quitarAmigo', { other: a.id })))))}
+          {title('Amigos', `Tu apodo: ${crew.nick}`)}
           {crewError !== '' && <Text color="warning">{crewError}</Text>}
-          {crew.asks.map(a => card(a.mine
-            ? row('amigos', a.nick, button(`cancelar-pedido-${a.id}`, 'Cancelar', () => readCrew($, 'quitarAmigo', { other: a.id })), 'Falta que acepte')
-            : stack(row('amigos', a.nick, null, 'Quiere ser tu amigo'), line(button(`aceptar-amigo-${a.id}`, 'Aceptar', () => readCrew($, 'aceptarAmigo', { other: a.id }), true), button(`rechazar-amigo-${a.id}`, 'Rechazar', () => readCrew($, 'quitarAmigo', { other: a.id }))))))}
-          {title('Agregar un amigo')}
-          {card(field('agregar', 'Su apodo: ', 'Beto', 'Agregar', nick => readCrew($, 'agregar', { nick })), dim(`Tu apodo: ${crew.nick}`))}
-          {title(crew.name, String(ranking(crew).length - 1))}
-          {ranking(crew).map((p, i) => (
-            card(
-              row(face(p.hat, p.color, 48), `${i + 1}. ${p.nick}${p.id === crew!.me ? ' (vos)' : ''}`, dim(p.id === crew!.me ? '' : agoText(p.ago)), stack(
-                <Text size="caption" dimColor>{`Su Clawd: ${p.name || 'Clawd'}`.replace('Su', p.id === crew!.me ? 'Tu' : 'Su')}</Text>,
-                dim(`Nivel ${p.level}, área ${p.area}`),
-                dim(`Ataque ${p.attack}, defensa ${p.defense}`),
-                p.doing !== '' && p.ago < 15 * 60_000 && p.id !== crew!.me && dim(`Ahora: ${p.doing}`),
-              )),
-              p.id !== crew!.me && line(
-                canInvite(p) && button(`invitar-${p.id}`, 'Invitar al grupo', () => readCrew($, 'invitar', { other: p.id }), true),
-                !crew!.duel && !myWait && !p.duelWait && button(`duelo-${p.id}`, 'Duelo', () => readCrew($, 'duelo', { other: p.id })),
-                button(`regalar-${p.id}`, giftFor === p.id ? 'Cerrar' : 'Regalar', () => { giftFor = giftFor === p.id ? 0 : p.id; $.ui.invalidate('ui.render') }),
-                p.id !== crew!.me && !open && ready && p.ready && button(`retar-ataca-${p.id}`, 'Dragón: atacar yo', () => readCrew($, 'retar', { other: p.id, role: 'ataca' }), true),
-                p.id !== crew!.me && !open && ready && p.ready && button(`retar-defiende-${p.id}`, 'Dragón: defender yo', () => readCrew($, 'retar', { other: p.id, role: 'defiende' })),
-              ),
-              p.id !== crew!.me && !crew!.duel && (myWait || p.duelWait) ? dim(`Pueden batirse a duelo en ${clockText(Math.max(myWait, p.duelWait))}.`) : null,
-              giftFor === p.id && giftCard(p),
-              p.id !== crew!.me && line(dropFor === p.id
-                ? [button(`quitar-si-${p.id}`, `Sí, quitar a ${p.nick}`, async () => { dropFor = 0; await readCrew($, 'quitarAmigo', { other: p.id }) }), button(`quitar-no-${p.id}`, 'No', () => { dropFor = 0; $.ui.invalidate('ui.render') })]
-                : button(`quitar-${p.id}`, 'Quitar', () => { dropFor = p.id; $.ui.invalidate('ui.render') })),
-            )
-          ))}
-          {!open && title(DUO.name, 'De a dos')}
-          {!open && (ready ? good('Estás listo. Podés invitar a quien también lo esté.') : dim(`Se abre en el área 10. Cada uno necesita la espada y la armadura extremas y una llave de ${num(DUO.key)} monedas.`))}
-          {!open && dim('Uno carga la espada hasta 100% justo y ahí ataca. El otro lo protege.')}
-          {line(button('actualizar', 'Actualizar', () => readCrew($)))}
+          <Box flexDirection="column" rowGap="sm">
+            {mates.map(friendRow)}
+            {crew.asks.filter(a => a.mine).map(a => card(row('amigos', a.nick, button(`cancelar-pedido-${a.id}`, 'Cancelar', () => readCrew($, 'quitarAmigo', { other: a.id })), 'Falta que acepte')))}
+            {mates.length + crew.asks.length === 0 && dim('Todavía no tenés amigos acá. Pasales tu apodo o agregalos con el suyo.')}
+          </Box>
+          {field('agregar', 'Agregar: ', 'Su apodo', 'Agregar', nick => readCrew($, 'agregar', { nick }))}
+          {!open && game.area >= 10 && title(DUO.name, 'De a dos')}
+          {!open && game.area >= 10 && (ready ? good('Estás listo. Tocá a un amigo para invitarlo.') : dim(`Cada uno necesita la espada y la armadura extremas y una llave de ${num(DUO.key)} monedas.`))}
         </Box>
       )
     }
@@ -3735,7 +3845,7 @@ export const register: Register = on => {
           {tab('mochila', 'Mochila', 'mochila')}
           {tab('taller', 'Taller', 'taller')}
           {tab('tienda', 'Tienda', 'tienda')}
-          {tab('amigos', calls() ? `Amigos (${calls()})` : 'Amigos', 'amigos', openFriends)}
+          {tab('amigos', 'Amigos', 'amigos', openFriends, calls())}
         </Box>
         {newBuild && (
           <Box flexDirection="column" rowGap="sm" paddingX="sm" paddingY="sm" borderStyle="round" borderColor="#efb154" backgroundColor={e.surface === 'terminal' ? undefined : '#efb15433'}>

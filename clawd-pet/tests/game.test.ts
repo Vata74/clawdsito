@@ -9,7 +9,8 @@ import { AREAS, areaOf, BOXES, countOf, DUNGEONS, GEAR, ITEMS, KINDS, PARTS } fr
 import { parseSong, songLine } from '../hooks/music.ts'
 
 import { play } from '../hooks/play.ts'
-import { bossChance, drawEvent, EVENT, eventPrize, EVENTS } from '../hooks/events.ts'
+import { bossChance, drawEvent, EVENT, eventPrize, EVENTS, placeIn } from '../hooks/events.ts'
+import { asHorse, BREED, HORSE, HORSES, horseBoost, levelCap, trainCost } from '../hooks/horse.ts'
 import { dyeCost, HAT_LIST, ownsHat } from '../hooks/looks.ts'
 import { WARDROBE } from '../hooks/wardrobe.ts'
 import { asXmas, daysLeft, JOIN, PRESENTS, seasonOf, starOf, TASKS, TREE, treeArt, treeOf, XMAS_SHOP } from '../hooks/xmas.ts'
@@ -1042,7 +1043,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 58
+  let build = 59
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1662,5 +1663,91 @@ test('el Dragón de Caramelo en el menú: comprar la llave, armar el grupo e inv
   await bag.press({ key: 'amigo-2' })
   await bag.press({ key: 'invitar-2' })
   expect(s.asked.findLast(a => a.op === 'invitar')).toMatchObject({ other: 2, dungeon: CANDY })
+  await bag.unmount()
+})
+
+test('caballo: comprar, entrenar hasta el tope, cambiar de tipo y qué mejora cada uno', () => {
+  expect(play(at(4, { coins: 499 }), 'caballo', {}, NOW)).toBe(null)
+  let game = play(at(4, { coins: 500 }), 'caballo', {}, NOW, () => 0)!.game
+  expect([game.coins, game.horse]).toEqual([0, { tier: 1, level: 1, kind: 'dorado', tries: 0 }])
+  expect(play({ ...game, coins: 9999 }, 'caballo', {}, NOW)).toBe(null)
+  game = { ...game, coins: 1e9, items: { zanahoria: 5 } }
+  for (let i = 1; i < levelCap(1); i++) { const was = game.coins; const cost = trainCost(game.horse!); game = play(game, 'entrenarCaballo', {}, NOW)!.game; expect(was - game.coins).toBe(cost) }
+  expect(play(game, 'entrenarCaballo', {}, NOW)).toBe(null)
+  const other = play(game, 'zanahorias', {}, NOW, () => 0.5)!.game
+  expect(other.horse!.kind).not.toBe(game.horse!.kind)
+  expect(play(other, 'zanahorias', {}, NOW)).toBe(null)
+  expect(asGame(JSON.parse(JSON.stringify(other)))).toEqual(other)
+  const on = (kind: string) => at(4, { level: 50, life: 99_999, horse: { tier: 3, level: 40, kind: kind as any, tries: 0 } })
+  const plain = at(4, { level: 50, life: 99_999 })
+  expect(attackOf(on('fuerte'))).toBeGreaterThan(attackOf(plain))
+  expect(defenseOf(on('defensor'))).toBeGreaterThan(defenseOf(plain))
+  expect(maxLife(on('tanque'))).toBeGreaterThan(maxLife(plain))
+  expect(play(on('dorado'), 'cazar', {}, NOW, () => 0.5)!.coins).toBeGreaterThan(play(plain, 'cazar', {}, NOW, () => 0.5)!.coins)
+  expect(play(on('sabio'), 'cazar', {}, NOW, () => 0.5)!.xp).toBeGreaterThan(play(plain, 'cazar', {}, NOW, () => 0.5)!.xp)
+  expect(Object.keys(HORSES).length).toBe(5)
+  expect(asHorse({ tier: 99, level: 9999, kind: 'dorado' })).toEqual({ tier: HORSE.top, level: levelCap(HORSE.top), kind: 'dorado', tries: 0 })
+  expect(asHorse({ tier: 1, kind: 'raro' })).toBe(null)
+  expect(Math.round(1000 * horseBoost({ tier: 3, level: 13, kind: 'dorado', tries: 0 }, 'dorado'))).toBe(273)
+})
+
+test('cría: hace falta uno de su rango, espera 12 horas y en el último intento sale seguro', () => {
+  let game = at(3, { horse: { tier: 3, level: 9, kind: 'fuerte', tries: 0 } })
+  expect(play(game, 'criar', { mate: 2 }, NOW)).toBe(null)
+  expect(play(game, 'criar', {}, NOW)).toBe(null)
+  let now = NOW
+  let tries = 0
+  while (game.horse!.tier === 3) {
+    const out = play(game, 'criar', { mate: 3 }, now, () => 0.99)!
+    expect(play(out.game, 'criar', { mate: 3 }, now)).toBe(null)
+    game = out.game; now += WAITS.criar; tries++
+  }
+  expect([tries, game.horse!.level, game.horse!.tries]).toEqual([BREED[2]![1], 9, 0])
+  expect(play(at(3, { horse: { tier: 10, level: 9, kind: 'fuerte', tries: 0 } }), 'criar', { mate: 10 }, NOW)).toBe(null)
+})
+
+test('carrera: corren cinco, paga según el puesto y gana más seguido el mejor', () => {
+  const strong = at(3, { horse: { tier: 4, level: 40, kind: 'fuerte', tries: 0 } })
+  const rivals = [{ name: 'Beto', tier: 1, level: 5 }]
+  const out = play(strong, 'carrera', { rivals }, NOW)!
+  expect([out.order.length, out.order.some((c: any) => c.name === 'Beto'), out.game.coins - strong.coins]).toEqual([5, true, out.coins])
+  expect(play(out.game, 'carrera', {}, NOW)).toBe(null)
+  expect(play(at(3), 'carrera', {}, NOW)).toBe(null)
+  const wins = (tier: number, level: number) => Array.from({ length: 300 }, () => play({ ...strong, horse: { tier, level, kind: 'fuerte', tries: 0 } }, 'carrera', { rivals: [1, 2, 3, 4].map(n => ({ name: `R${n}`, tier: 2, level: 20 })) }, NOW)!.place).filter(p => p === 1).length
+  expect(wins(4, 40)).toBeGreaterThan(wins(1, 5))
+})
+
+test('minijefe y arena: se convocan con su espera y la arena reparte puestos distintos', () => {
+  const called = play(at(3), 'convocar', { kind: 'arena' }, NOW)!.game
+  expect([waitOf(called, 'arena', NOW), waitOf(called, 'minijefe', NOW)]).toEqual([WAITS.arena, 0])
+  expect(play(called, 'convocar', { kind: 'arena' }, NOW)).toBe(null)
+  expect(play(at(3), 'convocar', { kind: 'jefe' }, NOW)).toBe(null)
+  const people = [3, 5, 8]
+  const places = people.map(id => placeIn(id, people, who => (who * 7919 % 997) / 997))
+  expect(new Set(places).size).toBe(3)
+  expect(places.every(p => p >= 1 && p <= 5)).toBe(true)
+  expect(eventPrize('arena', 3, 3, 0.5, 1).coins).toBeGreaterThan(eventPrize('arena', 3, 3, 0.5, 4).coins)
+  expect(eventPrize('minijefe', 1, 3, 0.9).won).toBe(false)
+})
+
+test('el caballo en el menú, y llamar a un minijefe', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(4, { coins: 50_000 }))
+  ;(s.beto as any).horse = 2
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await bag.press({ key: 'ver-caballo' })
+  await bag.press({ key: 'comprar-caballo' })
+  expect(s.game.horse!.tier).toBe(1)
+  await bag.press({ key: 'entrenar-caballo' })
+  expect(s.game.horse!.level).toBe(2)
+  await bag.press({ key: 'criar-2' })
+  expect(s.asked.findLast(a => a.act === 'criar').args).toEqual({ other: 2 })
+  await bag.press({ key: 'correr' })
+  expect(await bag.find({ type: 'Text', text: /º Tu caballo$/ })).toBeDefined()
+  s.trigger = 'minijefe'
+  expect(await say($, 'minijefe')).toMatch(/15 minutos para sumarse/)
+  expect(waitOf(s.game, 'minijefe', s.now())).toBeGreaterThan(0)
   await bag.unmount()
 })

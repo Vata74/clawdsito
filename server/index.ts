@@ -6,7 +6,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { DUEL_PICK, DUEL_WAIT, drawWeapons, duelHit, duelPrize, giftCap, type Weapon } from '../clawd-pet/hooks/duel.ts'
 import { CANDY, DUNGEONS, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
-import { drawEvent, EVENT, type EventKind } from '../clawd-pet/hooks/events.ts'
+import { drawEvent, EVENT, isCalled, placeIn, type EventKind } from '../clawd-pet/hooks/events.ts'
 import { asGame, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
 import { play } from '../clawd-pet/hooks/play.ts'
 import { seasonOf } from '../clawd-pet/hooks/xmas.ts'
@@ -136,14 +136,23 @@ const partyView = (p: Group, profiles: { id: number; game: Game }[]) => ({
   members: p.state?.members.map(m => ({ id: m.id, life: m.life, max: m.max, gone: m.gone })) ?? p.players.map(id => { const game = profiles.find(x => x.id === id)?.game; return { id, life: game?.life, max: game && profileOf(game, 0).max, gone: false } }),
 })
 
+/** Los caballos de los amigos, para una carrera. */
+async function stable(me: Me) {
+  if (!me.player) return []
+  const own = me.player.id
+  const ids = (await bondsOf(own)).filter(b => b.accepted).map(b => (b.low === own ? b.high : b.low))
+  const all = ids.length ? ok(await db.from('players').select('nick,accounts(game)').in('id', ids)) as any[] : []
+  return all.flatMap(p => { const { horse } = asGame(one(p.accounts).game); return horse ? [{ name: p.nick, tier: horse.tier, level: horse.level }] : [] }).sort(() => Math.random() - 0.5).slice(0, 4)
+}
 type Happening = { id: number; host: number; kind: EventKind; players: number[]; version: number; ends_at: string }
-const pastEvent = (x: Happening) => ({ id: x.id, kind: x.kind, people: x.players.length, luck: luck(x.id, 0)() })
+const pastEvent = (x: Happening, who: number) => ({ id: x.id, kind: x.kind, people: x.players.length, luck: luck(x.id, 0)(), place: placeIn(who, x.players, id => luck(x.id, id)()) })
 /** Cada tanto una jugada trae un evento, si esa persona tiene amigos y no trajo otro hace poco. */
 async function happen(me: Me, act: string, args: any): Promise<EventKind | null> {
-  const kind = me.player && drawEvent(act, args?.job)
+  const called = act === 'convocar' && isCalled(args?.kind) ? args.kind : null
+  const kind = me.player && (called ?? drawEvent(act, args?.job))
   if (!me.player || !kind) return null
   const { id, group_id } = me.player
-  const [recent, bonds] = await Promise.all([
+  const [recent, bonds] = called ? [[], [{ accepted: true }]] : await Promise.all([
     db.from('events').select('id').eq('host', id).gt('created_at', new Date(Date.now() - EVENT.gap).toISOString()).limit(1).then(ok),
     bondsOf(id),
   ])
@@ -182,7 +191,7 @@ async function settle(me: Me) {
     const now = Date.now()
     for (const x of fights as any[]) game = cashDuo(game, x.id, x.status === 'gana', now, luck(x.id, id))?.game ?? game
     for (const x of parties as Group[]) game = cashParty(game, pastParty(x, id), now, luck(x.id, id))?.game ?? game
-    for (const x of events as Happening[]) game = cashEvent(game, pastEvent(x))?.game ?? game
+    for (const x of events as Happening[]) game = cashEvent(game, pastEvent(x, id))?.game ?? game
     game = cashDuels(game, (duels as Duel[]).map(d => pastDuel(d, id))) ?? game
     return { game: takeGifts(game, gifts as any[], me.closed) ?? game }
   })
@@ -247,7 +256,7 @@ async function view(me: Me, body: any = {}) {
     duels: (duels as Duel[]).map(d => pastDuel(d, id)),
     gifts,
     events: (events as Happening[]).map(x => ({ id: x.id, kind: x.kind, host: x.host, people: x.players.length, joined: x.players.includes(id), left: Math.max(0, Date.parse(x.ends_at) - now) })),
-    eventsOver: (eventsOver as Happening[]).reverse().map(x => ({ ...pastEvent(x), ...cashEvent({ ...me.game, event: 0 }, pastEvent(x)), game: undefined })),
+    eventsOver: (eventsOver as Happening[]).reverse().map(x => ({ ...pastEvent(x, id), ...cashEvent({ ...me.game, event: 0 }, pastEvent(x, id)), game: undefined })),
     fight: f && role ? {
       id: f.id, status: f.status, role, mine: f.host === id, other: role === 'ataca' ? f.defender : f.attacker,
       round: f.state.round, charge: f.state.charge, life: f.state.life, text: f.state.text, shielded: f.state.shielded,
@@ -361,7 +370,12 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     const me = await meOf(body.secret, body.build)
     const busy = await settle(me)
     if (body.act === 'entrar' && busy?.fighting) refuse('Ya estás peleando con un dragón.')
-    const out = await change(me, game => play(game, String(body.act), body.args && typeof body.args === 'object' ? body.args : {}, Date.now()))
+    const args = body.args && typeof body.args === 'object' ? { ...body.args } : {}
+    // lo que depende de los amigos lo pone el servidor, no quien pide
+    if (body.act === 'convocar') inGroup(me)
+    if (body.act === 'criar') args.mate = (await friendOf(me, args.other)).game.horse?.tier ?? 0
+    if (body.act === 'carrera') args.rivals = await stable(me)
+    const out = await change(me, game => play(game, String(body.act), args, Date.now()))
     const event = out && !out.died ? await happen(me, String(body.act), body.args) : null
     return { ...shown(me), out: out && { ...out, game: undefined, ...(event ? { event } : {}) } }
   },

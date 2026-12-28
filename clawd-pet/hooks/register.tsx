@@ -1,7 +1,8 @@
 import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
 import { CANDY, dungeonOf, mostIn } from './dragons.ts'
-import { bossChance, EVENT, EVENTS, isEvent } from './events.ts'
+import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent } from './events.ts'
+import { BREED, HORSE, HORSES, horseText, levelCap, trainCost } from './horse.ts'
 import {
   nextStreak, questDone, questPay, treePrize,
   asGame, attackOf, canCraft, clockText, dailyOf, dealsOf, defenseOf, candyReady, duoReady, enchantCost, FOOD, fromFirst, has, isGift, JOB_NAMES, JOBS, JUICE, keyOf, listItems, maxLife, needOf, newGame,
@@ -1706,7 +1707,7 @@ const COMMANDS = [
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
-  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
+  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
 ] as const
 
 // 'partida' and 'game' are where the first version of the game kept its save: read once, then left
@@ -1807,7 +1808,7 @@ async function trade($: Dollar, act: string, args: Record<string, unknown> = {})
   }
   if (playError && act !== 'respuesta') tell($, playError)
   if (out?.event && isEvent(out.event)) {
-    tell($, `${nameOf()} encontró: ${EVENTS[out.event].label.toLowerCase()}. Tus amigos se pueden sumar: cuantos más, mejor el premio.`)
+    tell($, `${nameOf()} ${isCalled(out.event) ? 'abrió' : 'encontró'}: ${EVENTS[out.event].label.toLowerCase()}. Tus amigos se pueden sumar: cuantos más, mejor el premio.`)
     void readCrew($)
   }
   if (out?.mission) tell($, '¡Misión cumplida! El premio está en Jugar, en el menú.')
@@ -2032,7 +2033,7 @@ async function claim($: Dollar, what: 'diario' | 'semanal'): Promise<string> {
   return `Premio ${what}: ${text}.`
 }
 
-const TIMED: readonly [Wait, string, number][] = [['cazar', 'Cazar', 1], ['aventura', 'Aventura', 1], ['trabajo', 'Trabajar', 1], ['entrenar', 'Entrenar', 2], ['cultivar', 'Cultivar', 4], ['caja', 'Comprar una caja', 1], ['mision', 'Misión', 1], ['calabozo', 'Calabozo', 1], ['diario', 'Premio diario', 1], ['semanal', 'Premio semanal', 1]]
+const TIMED: readonly [Wait, string, number][] = [['cazar', 'Cazar', 1], ['aventura', 'Aventura', 1], ['trabajo', 'Trabajar', 1], ['entrenar', 'Entrenar', 2], ['cultivar', 'Cultivar', 4], ['caja', 'Comprar una caja', 1], ['mision', 'Misión', 1], ['minijefe', 'Minijefe', 1], ['arena', 'Arena', 1], ['calabozo', 'Calabozo', 1], ['diario', 'Premio diario', 1], ['semanal', 'Premio semanal', 1]]
 const profile = () => {
   const gear = (slot: Slot) => {
     const piece = pieceOf(game, slot)
@@ -2058,7 +2059,7 @@ async function celebrate($: Dollar, done: Promise<unknown>, text: () => string) 
   kick($)
 }
 
-type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad'
+type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo'
 let bagTab: Tab = 'jugar'
 let selling = false // the backpack sells instead of counting
 /** Puts something on Clawd to see how it looks; nothing is bought, and it comes off by itself. */
@@ -2220,17 +2221,58 @@ function takeNews($: Dollar, before: Crew | null, old: Seen, level: number) {
 const openEvents = () => crew?.events.filter(x => !x.joined && x.people < EVENT.most) ?? []
 /** Events: the ones that showed up, and what the ended ones left. */
 function eventsMoved($: Dollar, before: Crew | null, old: Seen, level: number) {
-  for (const x of openEvents()) if (!before?.events.some(b => b.id === x.id)) tell($, `${friendOf(x.host)} encontró: ${EVENTS[x.kind].label.toLowerCase()}. Sumate desde el menú.`)
+  for (const x of openEvents()) if (!before?.events.some(b => b.id === x.id)) tell($, `${friendOf(x.host)} ${isCalled(x.kind) ? 'abrió' : 'encontró'}: ${EVENTS[x.kind].label.toLowerCase()}. Sumate desde el menú.`)
   for (const x of crew!.eventsOver) {
     if (x.id <= old.event) continue
     const { label, icon } = EVENTS[x.kind]
     const bits = [coinsBit(x.coins), ...itemBits(x.items), x.levels > 0 && (['+1 nivel', 'xp'] as Bit)]
     const got = bits.filter(b => b !== false).map(b => (b as Bit)[0]).join(', ')
     const many = x.people > 1 ? `, entre ${x.people}` : ''
-    void jot($, 'evento', x.won ? `${label}${many}` : `El jefe legendario escapó${many}`, bits, icon, `evento-${x.id}`)
-    tell($, x.won ? `${label}${many}: ${got}.` : `El jefe legendario escapó${many}. Con más amigos es más fácil.`)
-    act($, x.won ? or('confettiCine', 'startHop') : 'Dizzy', undefined, 'en un evento…', () => { say($, x.won ? got : 'uf, se escapó', x.won ? '#77c3ab' : '#e06c5a', 5000); leveled($, level) })
+    const good = x.won || x.coins > 0
+    const text = x.kind === 'arena' ? `Arena${many}: salió ${x.place}º` : x.won ? `${label}${many}` : `${label}${many}: se escapó`
+    void jot($, 'evento', text, bits, icon, `evento-${x.id}`)
+    tell($, good ? `${text}: ${got}.` : `${text}. Con más amigos es más fácil.`)
+    act($, good ? or('confettiCine', 'startHop') : 'Dizzy', undefined, 'en un evento…', () => { say($, good ? got : 'uf, se escapó', good ? '#77c3ab' : '#e06c5a', 5000); leveled($, level) })
   }
+}
+/** Calls the friends to a mini boss or to the arena. */
+async function goCall($: Dollar, kind: Called): Promise<string> {
+  await syncClock($)
+  if (!crew) return NO_FRIENDS
+  const { label } = EVENTS[kind]
+  if (!(await trade($, 'convocar', { kind }))) return playError || (game.fight ? busy() : `${label}: vuelve en ${clockText(waitOf(game, kind, clockNow()))}.`)
+  react($, 'excitedPick')
+  kick($)
+  return `${label}: tus amigos tienen 15 minutos para sumarse.`
+}
+/** What is done with the horse, and what there is to say. */
+async function goHorse($: Dollar, act: 'caballo' | 'entrenarCaballo' | 'zanahorias'): Promise<void> {
+  const out = await trade($, act)
+  if (!out) return
+  const { kind, level } = game.horse!
+  say($, act === 'entrenarCaballo' ? `caballo nivel ${level}` : `un caballo ${HORSES[kind].label.toLowerCase()}`, '#efb154', 4000)
+  react($, 'startHop')
+  kick($)
+}
+async function goBreed($: Dollar, other: number) {
+  const out = await trade($, 'criar', { other })
+  if (!out) return
+  const text = out.won ? `El caballo subió al rango ${game.horse!.tier}` : 'La cría no salió'
+  void jot($, 'caballo', `${text}, con el de ${friendOf(other)}`, [], '')
+  tell($, out.won ? `¡${text}!` : `${text}. La próxima está más cerca.`)
+  react($, out.won ? or('confettiCine', 'startHop') : 'Dizzy')
+  kick($)
+}
+let raced: { order: { name: string; tier: number; level: number; mine?: boolean }[]; coins: number } | null = null
+async function goRace($: Dollar) {
+  await syncClock($)
+  const out = await trade($, 'carrera')
+  if (!out) return
+  raced = { order: out.order, coins: out.coins }
+  void jot($, 'caballo', `Carrera: salió ${out.place}º`, [coinsBit(out.coins)])
+  say($, `${out.place}º: +${num(out.coins)} monedas`, out.place < 3 ? '#77c3ab' : '#efb154', 5000)
+  react($, out.place === 1 ? or('confettiCine', 'startHop') : 'startHop')
+  kick($)
 }
 async function joinEvent($: Dollar, id: number): Promise<string> {
   const x = crew?.events.find(x => x.id === id)
@@ -2756,6 +2798,10 @@ export const register: Register = on => {
 
   on('command.run', { command: ['minar', 'talar', 'pescar', 'recoger'] }, async ($, e) => ({ text: await goWork($, e.command as Job) }))
   on('command.run', { command: ['cazar', 'aventura'] }, async ($, e) => ({ text: await goTrip($, e.command as 'cazar' | 'aventura') }))
+  on('command.run', { command: ['minijefe', 'arena'] }, async ($, e) => {
+    const error = await readCrew($)
+    return { text: error || (await goCall($, e.command as Called)) }
+  })
   on('command.run', { command: 'evento' }, async $ => {
     const error = await readCrew($)
     const next = openEvents()[0]
@@ -2815,7 +2861,7 @@ export const register: Register = on => {
     await openBag($, 'look')
     return { text: 'Abierto en el panel.' }
   })
-  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad'] }, async ($, e) => {
+  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo'] }, async ($, e) => {
     if (e.command === 'historial') await loadDiary($)
     await openBag($, e.command === 'menu' ? 'jugar' : (e.command as Tab))
     return { text: `Abierto en el panel. Tenés ${num(game.coins)} monedas.` }
@@ -3534,6 +3580,10 @@ export const register: Register = on => {
           {game.area > 1 && stack(dim('Dónde pelear'), line(...AREAS.slice(0, game.area).map((_, i) => button(`area-${i + 1}`, `Área ${i + 1}`, () => trade($, 'viajar', { area: i + 1 }), game.here === i + 1))))}
           {outing('cazar', 'Cazar', 'Cazar', hunting)}
           {outing('aventura', 'Aventura', 'Aventurarse', venture)}
+          {account && crew && card(
+            row('minijefe', 'Minijefe', action('minijefe', 'minijefe', 'Llamar', () => goCall($, 'minijefe')), `Con amigos. Hasta ${num(350 * game.area ** 3)} monedas`),
+            row('copa', 'Arena', action('arena', 'arena', 'Abrir', () => goCall($, 'arena')), `El primero gana ${num(700 * game.area ** 3)} monedas`),
+          )}
           {game.quiz ? card(
             title('Entrenamiento'),
             <Text>{game.quiz.ask}</Text>,
@@ -3545,6 +3595,10 @@ export const register: Register = on => {
             game.area >= 4 && row('semilla', `Plantar (${num(game.items.semilla ?? 0)})`, game.items.semilla ? action('cultivar', 'cultivar', 'Plantar', () => goFarm($)) : null, game.items.semilla ? undefined : 'Necesita semillas de la tienda'),
           )}
           {dungeonCard()}
+          {title('Además')}
+          {grid(3, [
+            press('ver-caballo', 'Caballo', () => { bagTab = 'caballo'; redraw() }, tile('caballo', 'Caballo', game.horse ? `Nivel ${game.horse.level}` : `${HORSE.price} monedas`)),
+          ])}
           {title('Premios')}
           {card(
             row('regalo', 'Premio del día', action('diario', 'diario', 'Cobrar', () => claim($, 'diario'), true), waitOf(game, 'diario', now) > 0 ? streakText(game.streak) : streakText(nextStreak(game, now))),
@@ -3763,7 +3817,7 @@ export const register: Register = on => {
     const eventCards = () => (account ? crew?.events ?? [] : []).map(x => {
       const { label, join, icon: picture } = EVENTS[x.kind]
       const many = x.people > 1 ? `Ya son ${x.people}` : 'Cuantos más, mejor premio'
-      const about = x.kind === 'jefe' ? `Chance de ganarle: ${Math.round(100 * bossChance(x.people))}%` : many
+      const about = x.kind === 'jefe' || x.kind === 'minijefe' ? `Chance de ganarle: ${Math.round(100 * bossChance(x.people))}%` : many
       return (x.joined ? card : callCard)(row(picture, label, x.joined ? dim('Adentro') : button(`evento-${x.id}`, join, () => joinEvent($, x.id), true), x.host === crew!.me ? about : `De ${friendOf(x.host)}. ${about}`))
     })
     /** Seven in a row bring a box; a weekend does not break it. */
@@ -3775,6 +3829,42 @@ export const register: Register = on => {
       return (ready ? callCard : card)(
         row('mision', questText(), ready ? button('cobrar-mision', 'Cobrar', () => goQuest($), true) : <Text weight="semibold">{`${have}/${n}`}</Text>, questPrize()),
         !ready && line(button('dejar-mision', 'Dejarla (otra en 1 h)', () => trade($, 'dejarMision'))),
+      )
+    }
+    /** The horse: what it gives, then what can be done with it. */
+    const stable = () => {
+      const { horse } = game
+      if (!horse) return (
+        <Box flexDirection="column" rowGap={1}>
+          {title('Caballo')}
+          {card(row('caballo', 'Tu primer caballo', buy('comprar-caballo', HORSE.price, () => goHorse($, 'caballo')), 'Mejora el ataque, la defensa, la vida, las monedas o la experiencia'))}
+        </Box>
+      )
+      const cap = levelCap(horse.tier)
+      const odds = BREED[horse.tier - 1]
+      const mates = (crew ? ranking(crew) : []).filter(p => p.id !== crew!.me && p.horse >= horse.tier)
+      const carrots = game.items.zanahoria ?? 0
+      return (
+        <Box flexDirection="column" rowGap={1}>
+          {title('Caballo', `Rango ${horse.tier}`)}
+          {card(
+            row('caballo', HORSES[horse.kind].label, null, horseText(horse)),
+            meter(`Nivel ${horse.level}`, horse.level, cap, `${horse.level}/${cap}`, '#be8433'),
+            row('moneda', 'Entrenar', horse.level < cap ? buy('entrenar-caballo', trainCost(horse), () => goHorse($, 'entrenarCaballo')) : dim('Nivel máximo de su rango'), 'Sube un nivel'),
+            game.area >= 4 && row('zanahoria', 'Cambiar de tipo', carrots >= HORSE.feed ? button('zanahorias', `${HORSE.feed} zanahorias`, () => goHorse($, 'zanahorias')) : dim(`${carrots}/${HORSE.feed} zanahorias`), 'Le toca otro al azar'),
+          )}
+          {title('Carrera', 'Cada 2 horas')}
+          {card(
+            row('copa', 'Correr', action('carrera', 'correr', 'Correr', () => goRace($), true), 'Contra los caballos de tus amigos'),
+            ...(raced ? raced.order.map((c, i) => row('', `${i + 1}º ${c.mine ? 'Tu caballo' : c.name}`, dim(`Nivel ${c.level}`))) : []),
+          )}
+          {odds && title('Cría', waitOf(game, 'criar', now) > 0 ? `En ${clockText(waitOf(game, 'criar', now))}` : 'Cada 12 horas')}
+          {odds && card(
+            dim(`Con el caballo de un amigo, de rango ${horse.tier} o más, sube al ${horse.tier + 1}: ${Math.round(odds[0] * 100)}% de chance. Va ${horse.tries} de ${odds[1]}; en el último sale seguro.`),
+            ...mates.map(p => row(friendFace(p.id, 30), p.nick, waitOf(game, 'criar', now) > 0 ? null : button(`criar-${p.id}`, 'Criar', () => goBreed($, p.id)), `Rango ${p.horse}`)),
+            mates.length === 0 && dim(crew ? 'Todavía ningún amigo tiene un caballo así.' : 'Entrá con tu cuenta en Amigos para criar.'),
+          )}
+        </Box>
       )
     }
     /** Christmas: what to do is on top, what for right under it. */
@@ -4180,7 +4270,7 @@ export const register: Register = on => {
             {updateError !== '' && <Text size="footnote">{updateError}</Text>}
           </Box>
         )}
-        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas }[bagTab]()}
+        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable }[bagTab]()}
       </Box>
     )
     bagDrawn = { sign, tree }

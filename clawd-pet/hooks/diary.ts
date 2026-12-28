@@ -8,6 +8,7 @@ export const TALES = {
   regalo: { label: 'Regalo', color: '#d9a13b', icon: 'regalo' },
   trabajo: { label: 'Trabajo', color: '#7fa650', icon: 'hacha' },
   evento: { label: 'Evento', color: '#d4699b', icon: 'estrella' },
+  caballo: { label: 'Caballo', color: '#be8433', icon: 'caballo' },
   premio: { label: 'Premio', color: '#d9a13b', icon: 'moneda' },
   nivel: { label: 'Nivel', color: '#5b9bd5', icon: 'clawd' },
   navidad: { label: 'Navidad', color: '#c8503f', icon: 'regalo0' },

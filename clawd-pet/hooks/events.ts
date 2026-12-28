@@ -13,7 +13,13 @@ export const EVENTS = {
   megalodon: { label: 'Megalodón', join: 'Pescar', icon: 'dorado', from: { trabajar: 0.05 }, job: 'pescar' },
   caja: { label: 'Caja misteriosa', join: 'Abrir', icon: 'caja2', from: { cazar: 0.012 }, job: '' },
   jefe: { label: 'Jefe legendario', join: 'Pelear', icon: 'dragon', from: { aventura: 0.12 }, job: '' },
+  minijefe: { label: 'Minijefe', join: 'Pelear', icon: 'minijefe', from: {}, job: '' },
+  arena: { label: 'Arena', join: 'Entrar', icon: 'copa', from: {}, job: '' },
 } as const
+/** Los que se convocan a mano, cada uno con su espera. */
+export const CALLED = ['minijefe', 'arena'] as const
+export type Called = (typeof CALLED)[number]
+export const isCalled = (kind: unknown): kind is Called => CALLED.includes(kind as Called)
 export const EVENT = { ms: 15 * 60_000, gap: 45 * 60_000, most: 10 } as const
 export const isEvent = (kind: unknown): kind is EventKind => typeof kind === 'string' && Object.hasOwn(EVENTS, kind)
 /** El evento que trae esta jugada; casi siempre, ninguno. */
@@ -27,9 +33,15 @@ export function drawEvent(act: string, job: unknown, random: () => number = Math
 }
 /** Al jefe se le gana más seguido con más gente. */
 export const bossChance = (n: number) => Math.min(0.9, 0.25 + 0.2 * (n - 1))
+/** En la arena pelean al menos cinco: los que faltan los pone la casa. `luckOf` da la suerte de cada uno. */
+export const ARENA = { least: 5, prize: [700, 350, 180, 90, 45] } as const
+export function placeIn(id: number, players: readonly number[], luckOf: (who: number) => number): number {
+  const all = [...players, ...Array.from({ length: Math.max(0, ARENA.least - players.length) }, (_, i) => 1e9 + i)]
+  return 1 + all.map(who => ({ who, luck: luckOf(who) })).sort((a, b) => b.luck - a.luck || a.who - b.who).findIndex(p => p.who === id)
+}
 export type Prize = { won: boolean; coins: number; items: Items; levels: number }
 /** Lo que se lleva cada uno. `luck` es el mismo número para todos los del evento. */
-export function eventPrize(kind: EventKind, people: number, area: number, luck: number): Prize {
+export function eventPrize(kind: EventKind, people: number, area: number, luck: number, place = 1): Prize {
   const n = Math.max(1, Math.min(EVENT.most, people))
   const more = 1 + 0.5 * (n - 1)
   const got = (coins: number, items: Partial<Record<Item, number>> = {}, levels = 0, won = true): Prize => ({ won, coins: Math.round(coins), items: items as Items, levels })
@@ -38,6 +50,8 @@ export function eventPrize(kind: EventKind, people: number, area: number, luck: 
     case 'arbol': return got(0, { tronco: Math.round(12 * more * (1 + luck)), epico: n + 1 })
     case 'megalodon': return got(0, { pez: Math.round(12 * more * (1 + luck)), dorado: n })
     case 'caja': return got(0, { [BOXES[Math.min(BOXES.length - 1, n - 1 + (luck > 0.8 ? 1 : 0))]!]: 1 })
+    case 'minijefe': return luck < bossChance(n) ? got(350 * area ** 3, {}, luck < 0.08 ? 1 : 0) : got(0, {}, 0, false)
+    case 'arena': return got((ARENA.prize[place - 1] ?? 20) * area ** 3 * (1 + 0.1 * (n - 1)), {}, 0, place === 1)
     case 'jefe': return luck < bossChance(n) ? got(100 * area ** 3, {}, 1) : got(0, {}, 0, false)
   }
 }

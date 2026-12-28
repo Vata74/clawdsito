@@ -4,9 +4,10 @@
  */
 import {
   buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
-  advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
+  breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
 } from './game.ts'
 import type { Game, Job } from './game.ts'
+import { isCalled } from './events.ts'
 import { dyeCost, HAT_LIST, isColor, isHat, ownsHat, SKIN } from './looks.ts'
 import { BOOSTS, BOXES, ITEMS } from './world.ts'
 import type { BoxId, Item, Move, Slot } from './world.ts'
@@ -73,6 +74,12 @@ const ACTS: Record<string, Act> = {
   diario: (game, _, now) => some(daily(game, now)),
   semanal: (game, _, now) => some(weekly(game, now)),
   respuesta: (game, _, now) => (Math.abs(now - game.heard) < TURN_GAP ? null : { game: { ...learn(game, turnXp(game)), heard: now } }),
+  caballo: (game, _, __, random) => some(buyHorse(game, random)),
+  entrenarCaballo: game => some(trainHorse(game)),
+  zanahorias: (game, _, __, random) => some(feedHorse(game, random)),
+  criar: (game, { mate }, now, random) => breed(game, amount(mate), now, random),
+  carrera: (game, { rivals }, now, random) => race(game, Array.isArray(rivals) ? rivals : [], now, random),
+  convocar: (game, { kind }, now) => (isCalled(kind) ? some(callEvent(game, kind, now)) : null),
   mision: (game, _, now, random) => some(takeQuest(game, now, random)),
   dejarMision: (game, _, now) => some(dropQuest(game, now)),
   cobrarMision: (game, _, now) => cashQuest(game, now),

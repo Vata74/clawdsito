@@ -30,7 +30,7 @@ import type { DayTokens, Pet, Saved, Journal } from './storage.ts'
 import { terminalRows } from './layout.ts'
 
 /**
- * clawd-pet: Clawd strolling along the band above the prompt, drawn from the official
+ * clawdsito: Clawd strolling along the band above the prompt, drawn from the official
  * clawd-quest sprites and played by the app's own clips, scheduled the way clawd-quest does.
  * Where the terminal shows pictures (Ghostty, kitty, iTerm2) Clawd is an Image, pixel for
  * pixel; elsewhere it is the block rendering below. A Client over the band takes clicks.
@@ -39,7 +39,7 @@ import { terminalRows } from './layout.ts'
  * for the terminal into quarter-block sub-pixels (two by two per cell, the way the Claude Code
  * logo is drawn) at any size: `size` is how many columns Clawd's body spans. The band is one
  * Raster in its own lane; Clawd wanders across it, mirrored when walking left, and the
- * frames are repainted in place with $.ui.blit. Commands use /clawd-pet or the free /pet alias.
+ * frames are repainted in place with $.ui.blit. Commands use /clawdsito or the free /pet alias.
  */
 
 type Mood = 'think' | 'search' | 'edit' | 'shell' | 'agent' | 'work' | 'idle' | 'sleep' | 'hungry' | 'alarm' | 'ask' | 'watch' | 'crowded'
@@ -47,7 +47,7 @@ type Dollar = Parameters<Hook<'turn.complete'>>[0]
 
 const SLEEP_AFTER_MS = 3 * 60_000
 const TICK_MS = 83
-const RASTER_KEY = 'clawd-pet'
+const RASTER_KEY = 'clawdsito'
 // the picture's key carries its size: a keyed Image keeps the box it was mounted with, so a new
 // size has to be a new Image (a blit only swaps the source inside the old box)
 const picKey = (size: number) => `${RASTER_KEY}-${size}`
@@ -1094,7 +1094,7 @@ const routines = () => ROUTINES.filter(([lv]) => lv <= levelNow()).map(([, r]) =
 type Segment = { children: string; color?: string; bold?: boolean; dimColor?: boolean }
 type SideLine = { full: Segment[]; compact: Segment[] }
 const SIDE = { plugin: 'token-weather', key: 'line' } as const
-const HOSTS = { plugin: 'clawd-pet', key: 'hosts' } as const
+const HOSTS = { plugin: 'clawdsito', key: 'hosts' } as const
 const SIDE_GAP = 3 // a column of margin on the left, two between the line and Clawd's range
 const SIDE_SEP = ' │ ' // between the readout and Clawd's own caption on that line
 const PET_ROOM = 12 // columns Clawd keeps to stroll in, beyond its own width
@@ -1312,7 +1312,7 @@ async function writeJournal($: Dollar) {
   // chunks go to unique files that no other session rewrites. Never delete before writing.
   if (text.length < 64_000) {
     try { await $.store.set(journalKey, journal); dirty = false; return } catch (err) {
-      $.ui.log(`clawd-pet: plugin store unavailable (${err}); archiving this save instead`)
+      $.ui.log(`clawdsito: plugin store unavailable (${err}); archiving this save instead`)
     }
   }
   const dir = await claudeDir($)
@@ -1326,7 +1326,7 @@ async function writeJournal($: Dollar) {
 
 function persist($: Dollar, apply: () => void): Promise<void> {
   // Serialize mutations as well as writes, so rotating a chunk cannot strand new gains.
-  return serialized(async () => { apply(); await writeJournal($) }).catch(err => { $.ui.log(`clawd-pet: save failed: ${err}`) })
+  return serialized(async () => { apply(); await writeJournal($) }).catch(err => { $.ui.log(`clawdsito: save failed: ${err}`) })
 }
 
 /** Only changed settings and actual care gains are recorded; stale snapshots never overwrite them. */
@@ -1492,7 +1492,7 @@ function refused($: Dollar, why: string) {
   // never for good: a terminal that refused at start (a new or resumed session) often takes pictures
   // a little later, so try again after a minute, then every few minutes, with no /pet hd needed
   hdRetryAt = clockNow() + (hdRefusals < HD_TRIES ? 60_000 : HD_RETRY_LATER_MS)
-  $.ui.log(`clawd-pet: pictures refused (${why}); using blocks, trying pictures again soon`)
+  $.ui.log(`clawdsito: pictures refused (${why}); using blocks, trying pictures again soon`)
   $.ui.invalidate('ui.render')
 }
 
@@ -1696,10 +1696,14 @@ async function ask($: Dollar, op: string, body: Record<string, unknown> = {}): P
     const { text } = await $.http.fetch(CREW_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, build: BUILD, ...(account ? { secret: account } : {}), ...body }), timeoutMs: 15_000 })
     got = JSON.parse(text)
   } catch (err) {
-    $.ui.log(`clawd-pet: request failed: ${err}`)
+    $.ui.log(`clawdsito: request failed: ${err}`)
     return NO_LINK
   }
-  if (Number.isFinite(got?.build)) newBuild = got.build > BUILD
+  if (Number.isFinite(got?.build)) {
+    const was = newBuild
+    newBuild = got.build > BUILD
+    if (newBuild && !was) tell($, 'Hay una versión nueva. Se actualiza con un botón, desde el menú.')
+  }
   if (typeof got?.error !== 'string') return got ?? NO_LINK
   if (got.error === UNLINKED) await unlink($)
   return got.error.replace(/[<>\n\r]/g, '').slice(0, 200)
@@ -1722,7 +1726,7 @@ async function takeGame($: Dollar, got: any) {
   const before = game
   game = next
   lastPaint = ''
-  await $.store.set(KEPT, next).catch(err => $.ui.log(`clawd-pet: game copy not kept: ${err}`))
+  await $.store.set(KEPT, next).catch(err => $.ui.log(`clawdsito: game copy not kept: ${err}`))
   earned($, before)
 }
 /** Hats won since then are told. */
@@ -1756,7 +1760,7 @@ async function trade($: Dollar, act: string, args: Record<string, unknown> = {})
     }
   } catch (err) {
     playError = FULL
-    $.ui.log(`clawd-pet: game save failed: ${err}`)
+    $.ui.log(`clawdsito: game save failed: ${err}`)
   }
   if (playError && act !== 'respuesta') tell($, playError)
   $.ui.invalidate('ui.render')
@@ -1941,7 +1945,7 @@ function tryOn($: Dollar, look: { color?: string; hat?: string }) {
 async function openBag($: Dollar, tab: Tab = 'jugar') {
   if (draft || trying) tryOn($, { color: '', hat: '' })
   bagTab = tab
-  await loadGame($).catch(err => $.ui.log(`clawd-pet: game load failed: ${err}`))
+  await loadGame($).catch(err => $.ui.log(`clawdsito: game load failed: ${err}`))
   await $.ui.open({ id: BAG, title: 'Clawd' })
   $.ui.invalidate('ui.render')
 }
@@ -2123,6 +2127,42 @@ const GOOGLE_URL = 'https://www.google.com/device'
 type Login = { device: string; code: string; until: number; every: number }
 let login: Login | null = null
 let loginTimer: Timer | undefined
+// --- updating: the plugin asks Claude Code to fetch the new version and to load it ---
+const PLUGIN = 'clawdsito@clawdsito'
+const ALERT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11 10" shape-rendering="crispEdges"><rect x="5" y="0" width="1" height="1" fill="#efb154"/><rect x="4" y="1" width="1" height="1" fill="#efb154"/><rect x="5" y="1" width="1" height="1" fill="#efb154"/><rect x="6" y="1" width="1" height="1" fill="#efb154"/><rect x="4" y="2" width="1" height="1" fill="#efb154"/><rect x="5" y="2" width="1" height="1" fill="#efb154"/><rect x="6" y="2" width="1" height="1" fill="#efb154"/><rect x="3" y="3" width="1" height="1" fill="#efb154"/><rect x="4" y="3" width="1" height="1" fill="#efb154"/><rect x="5" y="3" width="1" height="1" fill="#141413"/><rect x="6" y="3" width="1" height="1" fill="#efb154"/><rect x="7" y="3" width="1" height="1" fill="#efb154"/><rect x="3" y="4" width="1" height="1" fill="#efb154"/><rect x="4" y="4" width="1" height="1" fill="#efb154"/><rect x="5" y="4" width="1" height="1" fill="#141413"/><rect x="6" y="4" width="1" height="1" fill="#efb154"/><rect x="7" y="4" width="1" height="1" fill="#efb154"/><rect x="2" y="5" width="1" height="1" fill="#efb154"/><rect x="3" y="5" width="1" height="1" fill="#efb154"/><rect x="4" y="5" width="1" height="1" fill="#efb154"/><rect x="5" y="5" width="1" height="1" fill="#141413"/><rect x="6" y="5" width="1" height="1" fill="#efb154"/><rect x="7" y="5" width="1" height="1" fill="#efb154"/><rect x="8" y="5" width="1" height="1" fill="#efb154"/><rect x="2" y="6" width="1" height="1" fill="#efb154"/><rect x="3" y="6" width="1" height="1" fill="#efb154"/><rect x="4" y="6" width="1" height="1" fill="#efb154"/><rect x="5" y="6" width="1" height="1" fill="#141413"/><rect x="6" y="6" width="1" height="1" fill="#efb154"/><rect x="7" y="6" width="1" height="1" fill="#efb154"/><rect x="8" y="6" width="1" height="1" fill="#efb154"/><rect x="1" y="7" width="1" height="1" fill="#efb154"/><rect x="2" y="7" width="1" height="1" fill="#efb154"/><rect x="3" y="7" width="1" height="1" fill="#efb154"/><rect x="4" y="7" width="1" height="1" fill="#efb154"/><rect x="5" y="7" width="1" height="1" fill="#efb154"/><rect x="6" y="7" width="1" height="1" fill="#efb154"/><rect x="7" y="7" width="1" height="1" fill="#efb154"/><rect x="8" y="7" width="1" height="1" fill="#efb154"/><rect x="9" y="7" width="1" height="1" fill="#efb154"/><rect x="1" y="8" width="1" height="1" fill="#efb154"/><rect x="2" y="8" width="1" height="1" fill="#efb154"/><rect x="3" y="8" width="1" height="1" fill="#efb154"/><rect x="4" y="8" width="1" height="1" fill="#efb154"/><rect x="5" y="8" width="1" height="1" fill="#141413"/><rect x="6" y="8" width="1" height="1" fill="#efb154"/><rect x="7" y="8" width="1" height="1" fill="#efb154"/><rect x="8" y="8" width="1" height="1" fill="#efb154"/><rect x="9" y="8" width="1" height="1" fill="#efb154"/><rect x="0" y="9" width="1" height="1" fill="#efb154"/><rect x="1" y="9" width="1" height="1" fill="#efb154"/><rect x="2" y="9" width="1" height="1" fill="#efb154"/><rect x="3" y="9" width="1" height="1" fill="#efb154"/><rect x="4" y="9" width="1" height="1" fill="#efb154"/><rect x="5" y="9" width="1" height="1" fill="#efb154"/><rect x="6" y="9" width="1" height="1" fill="#efb154"/><rect x="7" y="9" width="1" height="1" fill="#efb154"/><rect x="8" y="9" width="1" height="1" fill="#efb154"/><rect x="9" y="9" width="1" height="1" fill="#efb154"/><rect x="10" y="9" width="1" height="1" fill="#efb154"/></svg>'
+const UPDATE_BY_HAND = 'No se pudo actualizar solo. Escribí /plugin, elegí clawdsito en Installed y Update now; después, /reload-plugins.'
+let updating = false
+let updateError = ''
+/** Where this very Claude Code is: in the desktop app it is not on the path. */
+async function claudePaths($: Dollar): Promise<string[]> {
+  const parent = [
+    ['sh', '-c', 'readlink /proc/$PPID/exe || ps -o comm= -p $PPID'],
+    ['powershell', '-NoProfile', '-Command', '(Get-Process -Id (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId).Path'],
+  ]
+  const found = [await $.env.get('CLAUDE_CODE_EXECPATH').catch(() => undefined)]
+  for (const argv of parent) found.push((await $.process.run(argv, { timeoutMs: 8000 }).catch(() => null))?.stdout.trim())
+  return [...new Set([...found.filter((path): path is string => !!path && /claude/i.test(path)), 'claude'])]
+}
+async function updateSelf($: Dollar) {
+  if (updating) return
+  updating = true
+  updateError = ''
+  $.ui.invalidate('ui.render')
+  let done = false
+  for (const claude of await claudePaths($)) {
+    const run = (...args: string[]) => $.process.run([claude, 'plugin', ...args], { timeoutMs: 120_000 }).catch(() => null)
+    const market = await run('marketplace', 'update', 'clawdsito')
+    if (!market) continue // not there: the next place
+    done = market.exitCode === 0 && (await run('update', PLUGIN))?.exitCode === 0
+    break
+  }
+  updating = false
+  if (!done) updateError = UPDATE_BY_HAND
+  $.ui.invalidate('ui.render')
+  // it waits for the session to be idle, and this module ends with it
+  if (done) void $.command.run({ command: 'reload-plugins' }).catch(() => { updateError = 'Ya se bajó. Escribí /reload-plugins para usarla.'; $.ui.invalidate('ui.render') })
+}
+
 /** Opens Google's page in this computer's browser. Where it cannot, the menu has the link. */
 async function openGoogle($: Dollar) {
   for (const argv of [['setsid', '-f', 'xdg-open', GOOGLE_URL], ['open', GOOGLE_URL], ['cmd', '/c', 'start', '', GOOGLE_URL]]) {
@@ -2270,26 +2310,26 @@ const HELP = [
   '/calabozo                           el dragón, solo; en grupo se arma desde el menú',
   '/duelo APODO  /regalar APODO 500    desafiar a un amigo, o darle monedas',
   '/musica                             qué está sonando',
-  '/clawd-pet                          mostrar u ocultar (se oculta solo hasta que termina la sesión)',
-  '/clawd-pet feed | pat               darle de comer | mimarlo',
-  '/clawd-pet size 6                   tamaño de 4 a 40; /clawd-pet bigger | smaller',
-  '/clawd-pet come | run | stay | roam que venga | que corra | que se quede quieto | que pasee',
-  `/clawd-pet ${Object.keys(TRICKS).join(' | ')}   (algunos se aprenden con el nivel)`,
-  '/clawd-pet hat corona | off         ponerle un sombrero que ya tenga',
+  '/clawdsito                          mostrar u ocultar (se oculta solo hasta que termina la sesión)',
+  '/clawdsito feed | pat               darle de comer | mimarlo',
+  '/clawdsito size 6                   tamaño de 4 a 40; /clawdsito bigger | smaller',
+  '/clawdsito come | run | stay | roam que venga | que corra | que se quede quieto | que pasee',
+  `/clawdsito ${Object.keys(TRICKS).join(' | ')}   (algunos se aprenden con el nivel)`,
+  '/clawdsito hat corona | off         ponerle un sombrero que ya tenga',
   '/nombre Bruno                       cambiarle el nombre',
-  '/clawd-pet sound on | off           ruiditos cuando reacciona (apagado de fábrica)',
-  '/clawd-pet hd | pixel               imágenes, o bloques si no se puede | siempre bloques',
-  '/clawd-pet stats                    nivel, título, comida, ánimo y movimientos',
+  '/clawdsito sound on | off           ruiditos cuando reacciona (apagado de fábrica)',
+  '/clawdsito hd | pixel               imágenes, o bloques si no se puede | siempre bloques',
+  '/clawdsito stats                    nivel, título, comida, ánimo y movimientos',
   'El comando corto pet también sirve, si otro plugin no lo usa.',
   'Hacele clic a Clawd para mimarlo; si le hacés muchos, se marea.',
 ].join('\n')
 
-/** Runs a /clawd-pet subcommand and answers with the line to show. */
+/** Runs a /clawdsito subcommand and answers with the line to show. */
 async function command($: Dollar, raw: string): Promise<string> {
-  // forgive copied placeholders: /clawd-pet size <4> and /clawd-pet name <Bob> mean 4 and Bob
+  // forgive copied placeholders: /clawdsito size <4> and /clawdsito name <Bob> mean 4 and Bob
   const cleaned = raw.replace(/[<>"'“”「」]/g, ' ').trim()
   const [first = '', ...rest] = cleaned.split(/\s+/)
-  const bare = /^\d+(\.\d+)?$/.test(first) // /clawd-pet 6 is /clawd-pet size 6
+  const bare = /^\d+(\.\d+)?$/.test(first) // /clawdsito 6 is /clawdsito size 6
   const head = bare ? 'size' : first
   const verb = head.toLowerCase()
   const arg = bare ? first : rest.join(' ')
@@ -2298,7 +2338,7 @@ async function command($: Dollar, raw: string): Promise<string> {
     pet.hidden = !pet.hidden
     await save($)
     $.ui.invalidate('ui.render')
-    return pet.hidden ? `${nameOf()} se escondió. Con /clawd-pet vuelve.` : `¡${nameOf()} volvió! /clawd-pet help muestra los trucos.`
+    return pet.hidden ? `${nameOf()} se escondió. Con /clawdsito vuelve.` : `¡${nameOf()} volvió! /clawdsito help muestra los trucos.`
   }
   if (verb === 'help') return HELP
   if (verb === 'hide' || verb === 'show') {
@@ -2319,7 +2359,7 @@ async function command($: Dollar, raw: string): Promise<string> {
       : verb === 'big' ? 18
       : verb === 'small' ? SIZE_DEFAULT
       : Number(arg.match(/\d+(\.\d+)?/)?.[0] ?? NaN)
-    if (!Number.isFinite(want)) return `El tamaño es ${now}. Probá /clawd-pet size 6 (de ${SIZE_MIN} a ${SIZE_MAX}, el ancho del cuerpo en columnas).`
+    if (!Number.isFinite(want)) return `El tamaño es ${now}. Probá /clawdsito size 6 (de ${SIZE_MIN} a ${SIZE_MAX}, el ancho del cuerpo en columnas).`
     pet.size = Math.max(SIZE_MIN, Math.min(SIZE_MAX, Math.round(want)))
     x = Math.max(minX, Math.min(x, maxX()))
     plan = []
@@ -2366,7 +2406,7 @@ async function command($: Dollar, raw: string): Promise<string> {
     plan = []
     if (step.to !== undefined) step = { clip: 'stand', until: 0 }
     await save($)
-    return pet.still ? `${nameOf()} se queda quieto. /clawd-pet roam lo deja pasear.` : `${nameOf()} vuelve a pasear.`
+    return pet.still ? `${nameOf()} se queda quieto. /clawdsito roam lo deja pasear.` : `${nameOf()} vuelve a pasear.`
   }
   if (verb === 'name') {
     return rename($, arg)
@@ -2397,13 +2437,13 @@ async function command($: Dollar, raw: string): Promise<string> {
     hdRetryAt = 0
     await save($)
     $.ui.invalidate('ui.render')
-    return hd ? `${nameOf()} usa imágenes donde se puede y bloques donde no.` : `${nameOf()} usa bloques. /clawd-pet hd vuelve a probar con imágenes.`
+    return hd ? `${nameOf()} usa imágenes donde se puede y bloques donde no.` : `${nameOf()} usa bloques. /clawdsito hd vuelve a probar con imágenes.`
   }
   if (verb === 'sound' || verb === 'mute') {
     pet.sound = verb === 'mute' ? false : /^(off|0|no|false)$/i.test(arg) ? false : /^(on|1|yes|true)$/i.test(arg) ? true : !pet.sound
     await save($)
     if (pet.sound) react($, 'wave')
-    return pet.sound ? `${nameOf()} ahora hace ruiditos. /clawd-pet sound off lo calla.` : `${nameOf()} está en silencio.`
+    return pet.sound ? `${nameOf()} ahora hace ruiditos. /clawdsito sound off lo calla.` : `${nameOf()} está en silencio.`
   }
   if (verb === 'stats') {
     const level = levelNow()
@@ -2456,17 +2496,17 @@ export const register: Register = on => {
     // pictures need the frames made ahead; without them, blocks
     if (!(await $.fs.exists(`${$.plugin.root}/frames/Swaying/0.png`).catch(() => false))) hd = false
     await readTokens($)
-    await loadGame($).catch(err => $.ui.log(`clawd-pet: game load failed: ${err}`))
+    await loadGame($).catch(err => $.ui.log(`clawdsito: game load failed: ${err}`))
     await catchUp($)
     await syncHosts($)
     void checkNight($, clockNow())
     void readMusic($)
     void readCrew($)
     kick($)
-    await $.command.register({ name: 'musica', description: 'Qué está sonando; pausa, siguiente o anterior' }).catch(err => $.ui.log(`clawd-pet: /musica unavailable: ${err}`))
-    await $.command.register({ name: 'clawd-pet', description: 'Clawd: /clawd-pet help muestra los comandos' }).catch(err => $.ui.log(`clawd-pet: command unavailable: ${err}`))
+    await $.command.register({ name: 'musica', description: 'Qué está sonando; pausa, siguiente o anterior' }).catch(err => $.ui.log(`clawdsito: /musica unavailable: ${err}`))
+    await $.command.register({ name: 'clawdsito', description: 'Clawd: /clawdsito help muestra los comandos' }).catch(err => $.ui.log(`clawdsito: command unavailable: ${err}`))
     for (const [name, description] of COMMANDS)
-      await $.command.register({ name, description }).catch(err => $.ui.log(`clawd-pet: /${name} unavailable: ${err}`))
+      await $.command.register({ name, description }).catch(err => $.ui.log(`clawdsito: /${name} unavailable: ${err}`))
     const commands = await $.command.list().catch(() => [])
     petAlias = !commands.some(c => c.name === 'pet' && c.plugin !== $.plugin.name)
     if (petAlias) await $.command.register({ name: 'pet', description: 'Clawd: /pet help muestra todo (feed, pat, size, dance…)' }).catch(() => { petAlias = false })
@@ -2487,7 +2527,7 @@ export const register: Register = on => {
     return result
   })
 
-  on('command.run', { command: ['pet', 'clawd-pet'] }, async ($, e, next) => {
+  on('command.run', { command: ['pet', 'clawdsito'] }, async ($, e, next) => {
     if (e.command === 'pet') {
       if (!petAlias) return next(e)
       const owner = (await $.command.list().catch(() => [])).find(c => c.name === 'pet')
@@ -2685,7 +2725,7 @@ export const register: Register = on => {
     const r = await next(e)
     if (!('value' in r) || !r.value.isSet) return r
     const w = e as unknown as { plugin: string; key: string; value: unknown }
-    if (w.plugin !== 'clawd-pet' && follow(w.plugin, w.key, await readFollowed($, w.plugin, w.key))) {
+    if (w.plugin !== 'clawdsito' && follow(w.plugin, w.key, await readFollowed($, w.plugin, w.key))) {
       if (w.plugin === 'token-weather' && w.key === 'line') await syncHosts($)
       $.ui.invalidate('ui.render')
       kick($)
@@ -2984,7 +3024,7 @@ export const register: Register = on => {
     bagTimer?.cancel()
     // while something counts down, a redraw a second only as long as the pane is on screen
     bagTimer = waits.length && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
-    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, bagTab, lookPart, draft, trying, naming, giftFor, dropFor, crewError, playError, login?.code, copied, account !== null, waits.length, game, crew], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, updateError, bagTab, lookPart, draft, trying, naming, giftFor, dropFor, crewError, playError, login?.code, copied, account !== null, waits.length, game, crew], (key, value) => (RESTLESS.has(key) ? undefined : value))
     if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign) return bagDrawn.tree
     const { Box, Text, Button, Input, Link, Progress } = $.ui.resolve(e)
     // The app gives the pressed button its focus back at every redraw, and that breaks the wheel. Under
@@ -2999,6 +3039,11 @@ export const register: Register = on => {
       if (e.surface === 'terminal' || !ICONS[name]) return null
       const { Svg } = $.ui.resolve(e)
       return <Svg source={ICONS[name]!} alt="" width={size} height={size} />
+    }
+    const alertIcon = () => {
+      if (e.surface === 'terminal') return <Text color="#efb154">⚠</Text>
+      const { Svg } = $.ui.resolve(e)
+      return <Svg source={ALERT} alt="Aviso" width={33} height={30} />
     }
     const face = (hat: string, color: string, size: number) => {
       if (e.surface === 'terminal') return null
@@ -3068,7 +3113,20 @@ export const register: Register = on => {
     /** Something asked for: a tick if it is there, how much there is if not. */
     const need = (ok: boolean, text: string, have = '') => ok ? good(`✓ ${text}`) : dim(`○ ${text}${have ? ` (${have})` : ''}`)
     const max = maxLife(game)
-    const life = <Progress label="Vida" value={Math.min(game.life, max)} max={max} valueText={`${game.life} de ${max}`} color={game.life < max * 0.3 ? '#e06c5a' : '#77c3ab'} />
+    /** A bar with its name at the left end and its figures at the right one. */
+    const meter = (label: string, value: number, most: number, figures: string, color: string) => {
+      const part = Math.max(0, Math.min(100, Math.round((value / Math.max(1, most)) * 100)))
+      return e.surface === 'terminal' ? <Progress label={label} value={Math.max(0, Math.min(value, most))} max={most} valueText={figures} color={color} /> : (
+        <Box flexDirection="column" rowGap={0.2}>
+          <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap={1}>
+            <Text size="footnote">{label}</Text>
+            <Text size="footnote" dimColor>{figures}</Text>
+          </Box>
+          <Box width="100%" height={0.3} backgroundColor="promptBorder">{part > 0 && <Box width={`${part}%`} height={0.3} backgroundColor={color} />}</Box>
+        </Box>
+      )
+    }
+    const lifeMeter = (label: string) => meter(label, game.life, max, `${num(game.life)}/${num(max)}`, game.life < max * 0.3 ? '#e06c5a' : '#77c3ab')
     const oddsText = (chance: number) => chance === 1 ? 'Nunca falla' : chance === 0.05 ? 'Acierta 1 de cada 20' : `Acierta ${Math.round(chance * 10)} de cada 10`
     const moveText = (move: Move) => move === 'cura' ? `Recupera ${Math.round(max * 0.2)} de vida` : `${move === 'esquiva' ? 'Evita el golpe y saca' : 'Saca'} ${num(Math.round(attackOf(game) * MOVES[move].hit))} de vida`
 
@@ -3079,8 +3137,8 @@ export const register: Register = on => {
         <Box flexDirection="column" rowGap={1}>
           {card(
             row('dragon', dungeon.name, null, `Cada golpe suyo saca unos ${Math.max(0, at - defenseOf(game))} de vida`),
-            <Progress label="Vida del dragón" value={Math.min(hp, full)} max={full} valueText={`${num(hp)} de ${num(full)}`} color="#c46685" />,
-            <Progress label={`Vida de ${nameOf()}`} value={Math.min(game.life, max)} max={max} valueText={`${game.life} de ${max}`} color={game.life < max * 0.3 ? '#e06c5a' : '#77c3ab'} />,
+            meter('Vida del dragón', hp, full, `${num(hp)}/${num(full)}`, '#c46685'),
+            lifeMeter(`Vida de ${nameOf()}`),
           )}
           {text !== '' && <Text>{text}</Text>}
           {title('Elegí un golpe', busyFighting(now) ? 'Peleando…' : '')}
@@ -3123,8 +3181,8 @@ export const register: Register = on => {
           {title('Pelea en grupo', `Quedan ${clockText(p.left)}`)}
           {card(
             row('dragon', dungeon.name, null, `Cada golpe suyo te saca unos ${Math.max(0, p.at - defenseOf(game))} de vida`),
-            <Progress label="Vida del dragón" value={Math.min(p.hp, p.max)} max={p.max} valueText={`${num(p.hp)} de ${num(p.max)}`} color="#c46685" />,
-            ...p.members.map(m => <Progress label={`${nameIn(m.id)}${m.id === p.turn ? ' (su turno)' : ''}`.replace('Vos (su turno)', 'Vos (tu turno)')} value={m.gone ? 0 : Math.min(m.life, m.max)} max={m.max || 1} valueText={m.gone ? 'se fue' : m.life ? `${m.life} de ${m.max}` : 'cayó'} color={lifeColor(m.life, m.max)} />),
+            meter('Vida del dragón', p.hp, p.max, `${num(p.hp)}/${num(p.max)}`, '#c46685'),
+            ...p.members.map(m => meter(`${nameIn(m.id)}${m.id === p.turn ? ' (su turno)' : ''}`.replace('Vos (su turno)', 'Vos (tu turno)'), m.gone ? 0 : m.life, m.max || 1, m.gone ? 'se fue' : m.life ? `${m.life}/${m.max}` : 'cayó', lifeColor(m.life, m.max))),
           )}
           {p.text !== '' && <Text>{p.text}</Text>}
           {mine?.gone ? dim('Te fuiste. Cuando termine la pelea podés seguir jugando.') : !mine?.life ? dim('Caíste, pero si los demás ganan vos también pasás de área.') : turn ? stack(
@@ -3196,8 +3254,8 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column" rowGap={1}>
           {card(
-            life,
-            <Progress label={`Para el nivel ${game.level + 1}`} value={game.xp} max={needOf(game.level)} valueText={`faltan ${num(needOf(game.level) - game.xp)}`} color="#d97757" />,
+            lifeMeter('Vida'),
+            meter(`Nivel ${game.level}`, game.xp, needOf(game.level), `${num(game.xp)}/${num(needOf(game.level))} XP`, '#d97757'),
             row('espada', `Ataque ${attackOf(game)}`, null, sword),
             row('armadura', `Defensa ${defenseOf(game)}`, null, armor),
             game.life < max && (game.potions > 0 || !!game.items.pan) && line(
@@ -3490,12 +3548,12 @@ export const register: Register = on => {
           </Box>
         )
         const moves = Object.entries(DUO_MOVES[f.role]) as [DuoMove, { label: string; about: string }][]
-        const bar = (role: Role) => <Progress label={role === f.role ? 'Tu vida' : `Vida de ${friend}`} value={f.life[role]} max={DUO.life[role]} valueText={`${f.life[role]} de ${DUO.life[role]}`} color={role === f.role ? '#77c3ab' : '#6a9bcc'} />
+        const bar = (role: Role) => meter(role === f.role ? 'Tu vida' : `Vida de ${friend}`, f.life[role], DUO.life[role], `${f.life[role]}/${DUO.life[role]}`, role === f.role ? '#77c3ab' : '#6a9bcc')
         const down = f.life[f.role] <= 0
         return (
           <Box flexDirection="column" rowGap={1}>
             {title(`${DUO.name} · Ronda ${f.round}`)}
-            <Progress label="Espada" value={f.charge} max={100} valueText={`${f.charge}%`} color="#efb154" />
+            {meter('Espada', f.charge, 100, `${f.charge}%`, '#efb154')}
             {bar(f.role)}
             {bar(f.role === 'ataca' ? 'defiende' : 'ataca')}
             {f.text !== '' && <Text>{f.text}</Text>}
@@ -3617,7 +3675,16 @@ export const register: Register = on => {
           {tab('tienda', 'Tienda', 'tienda')}
           {tab('amigos', calls() ? `Amigos (${calls()})` : 'Amigos', 'amigos', openFriends)}
         </Box>
-        {newBuild && card(<Text weight="medium">Hay una versión nueva de Clawd</Text>, dim('Escribí /plugin, y en Installed elegí clawd-pet y Update now. Después, /reload-plugins. Tu partida no cambia.'))}
+        {newBuild && (
+          <Box flexDirection="column" rowGap="sm" paddingX="sm" paddingY="sm" borderStyle="round" borderColor="#efb154" backgroundColor={e.surface === 'terminal' ? undefined : '#efb15433'}>
+            <Box flexDirection="row" columnGap={1} alignItems="center">
+              {alertIcon()}
+              {stack(<Text weight="bold" color="#efb154">Hay una versión nueva</Text>, dim(updating ? 'Actualizando, tarda unos segundos…' : 'Tu partida sigue igual.'))}
+            </Box>
+            {!updating && line(button('actualizar-clawd', 'Actualizar ahora', () => { void updateSelf($) }, true))}
+            {updateError !== '' && <Text size="footnote">{updateError}</Text>}
+          </Box>
+        )}
         {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends }[bagTab]()}
       </Box>
     )

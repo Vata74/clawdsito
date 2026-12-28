@@ -9,14 +9,14 @@ Clawd vive arriba del chat de Claude Code. Reacciona a lo que hace Claude, baila
 En Claude Code, escribí:
 
 ```
-/plugin install clawd-pet --marketplace Vata74/clawdsito
+/plugin install clawdsito --marketplace Vata74/clawdsito
 ```
 
 Para que se actualice solo, una única vez: `/plugin`, Marketplaces, `clawdsito`, Enable auto-update. Claude Code lo trae apagado para los plugins que no son de Anthropic. Desde ahí, la versión nueva se baja sola mientras lo usás y se carga la próxima vez que lo abrís, o en el momento con `/reload-plugins`.
 
-Si te quedaste con una versión vieja, el menú avisa. La partida no se desarma: con cuenta, la guarda y la decide el servidor.
+Si te quedaste con una versión vieja, el menú avisa y tiene un botón que la actualiza. La partida no se desarma: con cuenta, la guarda y la decide el servidor.
 
-Si tu versión no acepta ese comando, son dos: `/plugin marketplace add Vata74/clawdsito` y después `/plugin install clawd-pet@clawdsito`.
+Si tu versión no acepta ese comando, son dos: `/plugin marketplace add Vata74/clawdsito` y después `/plugin install clawdsito@clawdsito`.
 
 ## Jugar
 
@@ -31,7 +31,7 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/amigos APODO` | Elige tu apodo la primera vez; después, agrega a un amigo |
 | `/grupo APODO` | Invita a un amigo a pelear juntos con el dragón |
 | `/personalizar` | Color, sombrero y nombre |
-| `/clawd-pet help` | Todos los demás |
+| `/clawdsito help` | Todos los demás |
 
 ## Cuenta
 

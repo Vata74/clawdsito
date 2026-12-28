@@ -1,7 +1,7 @@
 {
-  "name": "clawd-pet",
-  "version": "0.49.0",
-  "description": "Clawd vive arriba del prompt, reacciona a lo que hace Claude y juega un RPG con tus amigos: /menu abre el panel, /cuenta entra con Google, /cazar, /aventura, /talar, /personalizar y más. /clawd-pet help muestra todo.",
+  "name": "clawdsito",
+  "version": "0.50.0",
+  "description": "Clawd vive arriba del prompt, reacciona a lo que hace Claude y juega un RPG con tus amigos: /menu abre el panel, /cuenta entra con Google, /cazar, /aventura, /talar, /personalizar y más. /clawdsito help muestra todo.",
   "author": {
     "name": "Valentin Tamola"
   },

@@ -11,7 +11,7 @@ constitute a Windows/Desktop installation test.
 | --- | --- | --- |
 | Availability | CLI 2.1.287+, Desktop's Claude Code 2.1.286+. UI requires an interactive supported surface. | [Mods overview](https://code.claude.com/docs/en/plugins/mods/overview) |
 | Tool events | Arguments such as `file_path`, `command`, and `description` are directly on `tool.call`; observation preserves `next(e)`. | [React to events](https://code.claude.com/docs/en/plugins/mods/events) |
-| Commands | Register `/clawd-pet`; register `/pet` only if free. Yield `/pet` when another plugin takes ownership. Registration failures do not stop pet initialization. | [Use the mods API](https://code.claude.com/docs/en/plugins/mods/api) |
+| Commands | Register `/clawdsito`; register `/pet` only if free. Yield `/pet` when another plugin takes ownership. Registration failures do not stop pet initialization. | [Use the mods API](https://code.claude.com/docs/en/plugins/mods/api) |
 | Shared state | Observe only successful `isSet` results and reread the accepted value after middleware. Publish hosting after reading initial state and restore it after session state resets. | [Interface state](https://code.claude.com/docs/en/plugins/mods/interface#keep-state) |
 | Band composition | Preserve other extensions. Geometry cases run in `tests/layout.test.ts` and `tests/band.test.ts`. | [Draw in the interface](https://code.claude.com/docs/en/plugins/mods/interface) |
 | Persistence | Store writes to different keys preserve each other's data; `get` followed by `set` is not atomic. Each runtime owns a UUID journal, and mutations/writes within that runtime are serialized. | [Save from more than one session](https://code.claude.com/docs/en/plugins/mods/interface#save-from-more-than-one-session) |
@@ -21,7 +21,7 @@ constitute a Windows/Desktop installation test.
 ## Optional integrations
 
 `token-weather.line` is an optional `{ full, compact }` array-of-text-segments
-contract. When present, Clawd advertises `clawd-pet.hosts = ['token-weather']`.
+contract. When present, Clawd advertises `clawdsito.hosts = ['token-weather']`.
 For older custom versions querying `claude-pet.hosts`, a read bridge supplies
 this value only when no legacy owner has supplied a value. Hiding Clawd or
 yielding its entire band releases hosting. Stock versions without this contract

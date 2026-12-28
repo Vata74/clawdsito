@@ -6,7 +6,7 @@ import type { Journal, Pet } from '../hooks/storage'
 type On = Parameters<Register>[0]
 const NOW = 1_700_000_000_000
 const initial: Pet = { food: 80, love: 60, xp: 0, hidden: false, savedAt: NOW, size: 9, name: 'Clawd' }
-const BAND = { plugin: 'clawd-pet', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isWorking: true, maxRows: 20, bodyColumns: 100, scroll: { offset: 0, bodyRows: 20 }, view: {} } } as const
+const BAND = { plugin: 'clawdsito', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isWorking: true, maxRows: 20, bodyColumns: 100, scroll: { offset: 0, bodyRows: 20 }, view: {} } } as const
 
 function world(on: On, env: Record<string, string> = { HOME: '/home/me' }, storeFull = false) {
   const clock = mock.clock(on, { now: NOW })
@@ -44,7 +44,7 @@ function world(on: On, env: Record<string, string> = { HOME: '/home/me' }, store
   return { clock, dir, base, files, reads, writes, commands, stored }
 }
 const boot = ($: any) => $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
-const command = ($: any, args: string, name = 'clawd-pet') => $.command.run({ command: name, args })
+const command = ($: any, args: string, name = 'clawdsito') => $.command.run({ command: name, args })
 const done = ($: any, id: string) => $.turn.complete({ reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false, turnId: id, usage: { model: 'test', input_tokens: 100, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } })
 
 test('Windows USERPROFILE selects the configuration directory without HOME', async ($, on) => {
@@ -102,13 +102,13 @@ const otherPet: Register = on => {
   on('command.run', { command: 'pet' }, async () => ({ text: 'other pet' }))
 }
 
-test('a later /pet owner receives its commands; /clawd-pet still works', { plugins: [{ name: 'other-pet', register: otherPet }] }, async ($, on) => {
+test('a later /pet owner receives its commands; /clawdsito still works', { plugins: [{ name: 'other-pet', register: otherPet }] }, async ($, on) => {
   world(on)
   await boot($)
   expect((await command($, 'feed', 'pet')).text).toBe('other pet')
   expect((await command($, 'name Safe')).text).toBe('Ahora se llama Safe.')
   const help = (await command($, 'help')).text ?? ''
-  expect(help).toContain('/clawd-pet feed')
+  expect(help).toContain('/clawdsito feed')
   expect(help).not.toContain('/pet feed')
 })
 

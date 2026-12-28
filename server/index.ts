@@ -556,7 +556,7 @@ Deno.serve(async req => {
     if ((Number(body.build) || 0) < OLDEST) return reply(409, { build: BUILD, error: 'Tu Clawd quedó viejo. Escribí /plugin y actualizalo para seguir jugando. Tu partida está guardada.' })
     return reply(200, { ...(await op(body) as object), build: BUILD })
   } catch (err) {
-    if (err instanceof Refuse) return reply(409, { error: err.message })
+    if (err instanceof Refuse) return reply(409, { build: BUILD, error: err.message })
     if (err instanceof SyntaxError) return reply(400, { error: 'No entendí el pedido.' })
     console.error(err)
     return reply(500, { error: 'El servidor falló. Probá de nuevo.' })

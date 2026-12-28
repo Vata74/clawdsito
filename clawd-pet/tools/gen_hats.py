@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hats for clawd-pet: finds Clawd's head in every frame of the official sprites, writes
+"""Hats for clawdsito: finds Clawd's head in every frame of the official sprites, writes
 hooks/hats.ts (the hat art and where each frame's head is) and the hatted pictures,
 frames-hat/<hat>/<sprite>/<n>[m].png, made the same way as frames/ (the canvas's bottom 32
 rows, each pixel 4x4, `m` mirrored). Run from anywhere: python3 tools/gen_hats.py"""

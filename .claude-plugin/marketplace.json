@@ -1,5 +1,6 @@
 {
   "name": "clawdsito",
   "owner": { "name": "Valentin Tamola" },
-  "plugins": [{ "name": "clawd-pet", "source": "./clawd-pet", "description": "Clawd arriba del prompt, con un RPG para jugar con amigos" }]
+  "plugins": [{ "name": "clawdsito", "source": "./clawd-pet", "description": "Clawd arriba del prompt, con un RPG para jugar con amigos" }],
+  "renames": { "clawd-pet": "clawdsito" }
 }

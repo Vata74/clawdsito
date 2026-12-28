@@ -3,6 +3,6 @@ export type PetHosts = string[];
 
 declare module "claude-code" {
   interface PluginState {
-    "clawd-pet": { hosts: PetHosts };
+    "clawdsito": { hosts: PetHosts };
   }
 }

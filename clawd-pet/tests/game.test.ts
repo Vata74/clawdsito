@@ -19,8 +19,8 @@ import { GAME_SPRITES, ICONS } from '../hooks/game-sprites.ts'
 
 const NOW = 1_700_000_000_000
 const props = { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 160, scroll: { offset: 0, bodyRows: 20 }, view: {} }
-const BAND = { plugin: 'clawd-pet', component: 'AbovePrompt', props } as const
-const BAG = { plugin: 'clawd-pet', component: 'Pane', requestId: 'clawd', props: { title: 'Clawd', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } } as const
+const BAND = { plugin: 'clawdsito', component: 'AbovePrompt', props } as const
+const BAG = { plugin: 'clawdsito', component: 'Pane', requestId: 'clawd', props: { title: 'Clawd', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } } as const
 /** The panel; a button keeps its name in the tests although its key changes once pressed. */
 const panel = async ($: any, target: any) => {
   const bag = await $.ui.mount(target) as any
@@ -38,6 +38,7 @@ function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | 
   const ran: string[] = []
   const sprites: string[] = [] // la animación de cada cuadro que pintó la terminal
   const player = { song: opts.song ?? '' }
+  const programs = { ran: [] as string[][], code: 0 } // lo demás que corre
   on('store.get', async (_: any, e: any) => ({ value: store.get(e.key) }))
   on('store.keys', async () => ({ value: [...store.keys()] }))
   on('store.delete', async (_: any, e: any) => ({ value: store.delete(e.key) }))
@@ -56,8 +57,9 @@ function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | 
   on('command.list', async () => ({ value: [] }))
   on('process.run', async (_: any, e: any) => {
     if (e.argv[0] === 'playerctl') ran.push(e.argv.slice(1).join(' '))
+    else programs.ran.push(e.argv)
     if (e.argv[0] === 'playerctl' && opts.song === null) throw new Error('ENOENT')
-    return { value: { exitCode: 0, stdout: e.argv[0] === 'playerctl' ? player.song : '14\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    return { value: { exitCode: e.argv[1] === 'plugin' ? programs.code : 0, stdout: e.argv[0] === 'playerctl' ? player.song : '14\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('ui.render', { component: 'AbovePrompt' }, async () => ({ type: 'Box', props: {}, children: [] }))
   on('ui.blit', async (_: any, e: any) => {
@@ -77,7 +79,7 @@ function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | 
   on('prompt.submit', async () => ({ text: 'hi' }))
   on('tool.call', async () => ({ result: 'ok', text: 'ok' }))
   on('turn.complete', async () => ({ text: '' }))
-  return { clock, store, opened, toasts, ran, player, sprites, game: () => asGame(store.get(store.has('cuenta') ? 'partida-cuenta' : 'aventura')) }
+  return { clock, store, opened, toasts, ran, programs, player, sprites, game: () => asGame(store.get(store.has('cuenta') ? 'partida-cuenta' : 'aventura')) }
 }
 const boot = ($: any, surface = 'desktop') => $.session.start({ surface, isInteractive: true, cwd: '/work' })
 const run = async ($: any, command: string) => (await $.command.run({ command, args: '' })).text as string
@@ -423,7 +425,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     expect(w.game().fight).toMatchObject({ dungeon: 0, hp: 50 })
     expect(await run($, 'cazar')).toMatch(/está peleando con Dragón Abuelo/)
     await bag.press({ key: 'mordida' })
-    await shows(/Peleando/)
+    if (w.game().fight) await shows(/Peleando/) // a veces el primer golpe ya lo vence
     for (let i = 0; i < 40 && w.game().fight; i++) {
       await w.clock.advance(5000)
       if (w.game().fight) await bag.press({ key: 'mordida' })
@@ -973,7 +975,10 @@ test('amigos: se piden por apodo, se aceptan, se quitan con un sí, y el amigo d
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 48
+  let build = 50
+  const commands: string[] = []
+  w.programs.code = 1
+  on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return { text: '' } })
   on('http.fetch', async () => ({ value: { status: 409, ok: false, headers: {}, text: JSON.stringify({ build, error: 'Tu Clawd quedó viejo.' }) } }))
   w.store.set('cuenta', { secret: KEY })
   await boot($)
@@ -985,6 +990,15 @@ test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   await bag.press({ key: 'ver-amigos' })
   await w.clock.advance(100)
   expect(await bag.find({ type: 'Text', text: /^Hay una versión nueva/ })).toBeDefined()
+  await bag.press({ key: 'actualizar-clawd' })
+  await w.clock.advance(100)
+  expect(await bag.find({ type: 'Text', text: /^No se pudo actualizar solo/ })).toBeDefined()
+  expect(commands).toEqual([])
+  w.programs.code = 0
+  await bag.press({ key: 'actualizar-clawd' })
+  await w.clock.advance(100)
+  expect(w.programs.ran.at(-1)).toEqual(['claude', 'plugin', 'update', 'clawdsito@clawdsito'])
+  expect(commands).toEqual(['reload-plugins'])
   await bag.unmount()
 })
 

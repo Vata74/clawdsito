@@ -495,9 +495,13 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
       const left = giftCap(other.game.area) - today.reduce((sum: number, g: any) => sum + g.value, 0)
       if (value > left) refuse(`${other.nick} hoy puede recibir hasta ${num(Math.max(0, left))} monedas más, contando el valor de los objetos.`)
       const gift = { group_id: my.group_id, giver: my.id, taker: other.id, nonce, what, n, value }
-      if (!(await change(me, game => { const after = giveAway(game, what, n); return after && { game: after } }, gift))) refuse('No tenés eso para regalar.')
+      try {
+        if (!(await change(me, game => { const after = giveAway(game, what, n); return after && { game: after } }, gift))) refuse('No tenés eso para regalar.')
+      } catch (err) {
+        if ((err as { code?: string }).code !== '23505') throw err // el mismo pedido llegó dos veces a la vez: ya salió
+      }
     }
-    return { sent: true, ...(await view(me, body)) }
+    return { sent: true, ...(await view(await meOf(body.secret), body)) }
   },
   async salir(body) {
     const me = await meOf(body.secret)

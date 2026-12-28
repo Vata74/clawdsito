@@ -712,26 +712,49 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const band = await $.ui.mount({ ...BAND, surface } as never) as any
     const bag = await $.ui.mount({ ...BAG, surface } as never) as any
     await bag.press({ key: 'ver-look' })
+    const onBand = async () => { await w.clock.advance(500); return JSON.stringify(await band.drawn()) }
+    const has = async (key: string) => (await bag.findAll({ type: 'Button' })).some((b: any) => b.key === key)
+    // lo que se prueba se ve arriba en el momento, sin pagar ni guardar nada
+    await bag.input({ key: 'color-escrito', text: '#4F9BE8' })
+    expect(/#4f9be8/.test(await onBand())).toBe(true)
+    expect(w.game().color).toBe('')
+    await bag.press({ key: 'no-pintar' })
+    expect(/#4f9be8/.test(await onBand())).toBe(false)
+    await bag.press({ key: 'muestra-7' })
+    await bag.press({ key: 'ver-jugar' }) // al salir se le va
+    expect(await onBand()).toMatch(/#d97757/)
+    await bag.press({ key: 'ver-look' })
     await bag.press({ key: 'muestra-7' })
     await bag.press({ key: 'Rojo-mas' })
+    await w.clock.advance(181_000) // y también solo
+    expect(await has('pintar')).toBe(false)
+    await bag.input({ key: 'color-escrito', text: '#000000' })
+    expect(await has('pintar')).toBe(false)
     await bag.input({ key: 'color-escrito', text: '#3FB27F' })
-    expect(await bag.find({ type: 'Text', text: /^#3fb27f$/ })).toBeDefined()
-    expect(w.game().color).toBe('')
     await bag.press({ key: 'pintar' })
     expect(w.game()).toMatchObject({ color: '#3fb27f', coins: 600, dyed: 1 })
+    await bag.press({ key: 'parte-sombreros' })
+    await bag.press({ key: 'sombrero-crown' })
+    expect(await has('comprar-crown')).toBe(false)
+    expect(w.game().hat).toBeUndefined()
+    await bag.press({ key: 'sombrero-gorra' })
     await bag.press({ key: 'comprar-gorra' })
     expect(w.game()).toMatchObject({ hat: 'gorra', coins: 100 })
-    await bag.press({ key: 'sacar-gorra' })
-    await bag.press({ key: 'usar-ninja' })
+    await bag.press({ key: 'sacar' })
+    expect(w.game().hat).toBe('')
+    await bag.press({ key: 'sombrero-ninja' })
     expect(w.game().hat).toBe('ninja')
     if (surface === 'desktop') {
       await w.clock.advance(3_000)
       const { source } = (await band.findAll({ type: 'Svg' })).map((x: any) => x.props).find((p: any) => /^Clawd/.test(p.alt))
       expect([/#3fb27f/.test(source), /#d97757/.test(source), /#2c4fa3/.test(source)]).toEqual([true, false, true])
     }
-    expect((await bag.findAll({ type: 'Button' })).some((b: any) => b.key === 'usar-lana')).toBe(false)
+    await bag.press({ key: 'sombrero-lana' })
+    expect(w.game().hat).toBe('ninja')
+    await bag.press({ key: 'no-probar' })
     await run($, 'talar') // la número 40
-    expect((await bag.findAll({ type: 'Button' })).some((b: any) => b.key === 'usar-lana')).toBe(true)
+    await bag.press({ key: 'sombrero-lana' })
+    expect(w.game().hat).toBe('lana')
     if (surface === 'terminal') expect(w.toasts.some(t => /ganó un sombrero! Gorro de lana/.test(t.text))).toBe(true)
     await bag.unmount()
     await band.unmount()
@@ -824,6 +847,24 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await shows(/Dragón Bisabuelo/)
     await bag.unmount()
   })
+
+test('el Clawd del menú hace lo mismo que el de arriba', async ($, on) => {
+  const w = world(on, { game: at(1) })
+  await boot($)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
+  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  const seen = new Set<string>()
+  await run($, 'talar')
+  for (let i = 0; i < 40; i++) {
+    await w.clock.advance(1500)
+    const { source } = await clip(band)
+    seen.add(source)
+    expect((await bag.findAll({ type: 'Svg' })).some((x: any) => x.props.source === source)).toBe(true)
+  }
+  expect(seen.size).toBeGreaterThan(2)
+  await bag.unmount()
+  await band.unmount()
+})
 
 test('una animación de una vez termina en un solo cuadro, sin otro encima', async ($, on) => {
   const w = world(on, { game: at(1) })
@@ -950,6 +991,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const band = await $.ui.mount({ ...BAND, surface } as never) as any
     const bag = await $.ui.mount({ ...BAG, surface } as never) as any
     await bag.press({ key: 'ver-look' })
+    await bag.press({ key: 'parte-nombre' })
     await bag.press({ key: 'nombre' })
     await bag.input({ key: 'nombre-nuevo', text: '  Bruno ' })
     expect(await bag.find({ type: 'Text', text: /^Bruno$/ })).toBeDefined()

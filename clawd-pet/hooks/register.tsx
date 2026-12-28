@@ -125,8 +125,15 @@ function dressed(name: string, hat: string | undefined, color: string): Anim {
 // --- hats: art and head positions from tools/gen_hats.py, which also draws frames-hat/ ---
 const SKIN_TONES: Record<string, 'skin' | 'shade'> = { [SKIN]: 'skin', '#d87656': 'skin', '#be684d': 'shade', '#bf694d': 'shade' }
 const worn = () => game.hat ?? pet.hat // the pet's own is from before the game kept it
-const hatOn = () => (worn() && HATS[worn()!] ? worn() : undefined)
-const colorOn = () => game.color
+/** What is being tried on in the menu shows on Clawd at once, before it is paid for. */
+let draft = ''
+let trying = ''
+const hatOn = () => (HATS[trying || worn() || ''] ? trying || worn() : undefined)
+const colorOn = () => (isColor(draft) ? (draft === SKIN ? '' : draft) : game.color)
+/** Clawd's colour for its name and its captions. */
+const tint = () => colorOn() || SKIN
+/** Three thin lines, in Clawd's colour. */
+const menuIcon = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12">${[2, 5.5, 9].map(y => `<rect x="1" y="${y}" width="10" height="1" rx=".5" fill="${tint()}"/>`).join('')}</svg>`
 
 /** Puts the hat on every frame where Clawd's head was found; its colours join the palette. */
 function wear(frames: Uint8Array[], colors: number[], hat: Hat, heads: ([number, number] | null)[]) {
@@ -1602,7 +1609,7 @@ function describe(tool: string, input: Record<string, unknown>): string {
 const widthOf = (text: string) =>
   [...text].reduce((w, ch) => w + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|\p{Extended_Pictographic}/u.test(ch) ? 2 : 1), 0)
 
-function say($: Dollar, text: string, color = '#d97757', ms = 3000) {
+function say($: Dollar, text: string, color = tint(), ms = 3000) {
   note = text
   noteColor = color
   noteUntil = clockNow() + ms
@@ -1905,7 +1912,18 @@ async function celebrate($: Dollar, done: Promise<unknown>, text: () => string) 
 type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos'
 let bagTab: Tab = 'jugar'
 let selling = false // the backpack sells instead of counting
+/** Puts something on Clawd to see how it looks; nothing is bought, and it comes off by itself. */
+function tryOn($: Dollar, look: { color?: string; hat?: string }) {
+  if (look.color !== undefined) draft = look.color
+  if (look.hat !== undefined) trying = look.hat
+  tryTimer?.cancel()
+  if (draft || trying) tryTimer = $.clock.after(180_000, () => tryOn($, { color: '', hat: '' }))
+  lastPaint = ''
+  $.ui.invalidate('ui.render')
+  kick($)
+}
 async function openBag($: Dollar, tab: Tab = 'jugar') {
+  if (draft || trying) tryOn($, { color: '', hat: '' })
   bagTab = tab
   await loadGame($).catch(err => $.ui.log(`clawd-pet: game load failed: ${err}`))
   await $.ui.open({ id: BAG, title: 'Clawd' })
@@ -1919,7 +1937,9 @@ let crewError = ''
 let crewSeenAt = 0 // when the friends' tab was last drawn
 let crewMovedAt = 0 // when the shared fight last changed
 let naming = false // the menu's name field is open
-let draft = '' // the colour being tried on
+const TWIN_PX = 86
+let lookPart: 'color' | 'sombreros' | 'nombre' = 'color'
+let tryTimer: Timer | undefined
 let crewDoing = '' // what Clawd did last, for the friends to see
 let joining = '' // the friends' code typed in the menu, waiting for a nickname
 type Seen = { duo: number; party: number; dueled: number; gifted: number }
@@ -2652,7 +2672,8 @@ export const register: Register = on => {
     settle(now)
     lineColumns = e.surface === 'mobile' || e.surface === 'vscode' ? 60 : e.props.bodyColumns
     const caption = captionNow()
-    const color = noteNow() ? noteColor : CAPTION_COLOR[shownMood]
+    const shade = noteNow() ? noteColor : CAPTION_COLOR[shownMood]
+    const color = shade === SKIN ? tint() : shade
     /** The line past the level: the song, then what Clawd is up to. */
     const tail = () => {
       const { Text } = $.ui.resolve(e)
@@ -2707,7 +2728,7 @@ export const register: Register = on => {
             <Svg key={`pet-${playing}-${playingAt}`} source={svg(playing, facing < 0)} alt={`${nameOf()}: ${caption}`} width={CW} height={SVG_ROWS} />
             <Box flexGrow={1} flexShrink={1} minWidth={0}>
               <Text wrap="truncate">
-                <Text bold color="#d97757">{nameOf()}</Text>
+                <Text bold color={tint()}>{nameOf()}</Text>
                 <Text dimColor> · </Text>
                 {tail()}
               </Text>
@@ -2753,7 +2774,7 @@ export const register: Register = on => {
         <Box flexShrink={0} alignSelf="center">
           <Button key="menu" plain label="Menú" onPress={() => openBag($)}>
             <Box flexDirection="row" columnGap={1} alignItems="center">
-              <Svg source={ICONS.menu!} alt="" width={22} height={22} />
+              <Svg source={menuIcon()} alt="" width={14} height={14} />
               <Text>Menú</Text>
             </Box>
           </Button>
@@ -2775,7 +2796,7 @@ export const register: Register = on => {
           )}
           <Box flexShrink={0} alignSelf="center">
             <Text wrap="truncate">
-              <Text bold color="#d97757">{nameOf()}</Text>
+              <Text bold color={tint()}>{nameOf()}</Text>
               <Text dimColor> {badge()} · </Text>
               {tail()}
             </Text>
@@ -2838,7 +2859,7 @@ export const register: Register = on => {
     const { Box, Text, Raster, Image, Client, Button } = $.ui.resolve(e)
     // Clawd's caption as runs of Text, to sit inside another Text (a fragment there is refused)
     const own = [
-      <Text bold color="#d97757">{nameOf()}</Text>,
+      <Text bold color={tint()}>{nameOf()}</Text>,
       <Text dimColor> {badge()} · </Text>,
       ...tail(),
     ]
@@ -2903,6 +2924,10 @@ export const register: Register = on => {
     )
   })
 
+  on('ui.close', async ($, e, next) => {
+    if (e.id === BAG && (draft || trying)) tryOn($, { color: '', hat: '' })
+    return next(e)
+  })
   on('ui.render', { component: 'Pane', requestId: BAG }, async ($, e) => {
     await syncClock($)
     const now = clockNow()
@@ -2910,7 +2935,7 @@ export const register: Register = on => {
     const soon = Math.min(...waits)
     bagTimer?.cancel()
     // while something counts down, a redraw a second only as long as the pane is on screen
-    bagTimer = waits.length ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
+    bagTimer = waits.length && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
     const { Box, Text, Button, Input, Link, Progress } = $.ui.resolve(e)
     const icon = (name: string, size: number) => {
       if (e.surface === 'terminal' || !ICONS[name]) return null
@@ -2921,6 +2946,13 @@ export const register: Register = on => {
       if (e.surface === 'terminal') return null
       const { Svg } = $.ui.resolve(e)
       return <Svg source={portrait(hat, color)} alt="" width={size} height={size} />
+    }
+    /** The very clip Clawd is playing above the prompt. */
+    const twin = () => {
+      if (e.surface === 'terminal') return null
+      if (!playing) return face(hatOn() ?? '', colorOn(), 44) // the band has not drawn yet
+      const { Svg } = $.ui.resolve(e)
+      return <Svg key={`twin-${playing}-${playingAt}`} source={svg(playing, facing < 0)} alt="" width={TWIN_PX} height={Math.round((TWIN_PX * SVG_ROWS) / CW)} />
     }
     const friendFace = (id: number, size: number) => {
       const p = crew?.players.find(p => p.id === id)
@@ -2944,10 +2976,10 @@ export const register: Register = on => {
     const line = (...children: unknown[]) => <Box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={0.5}>{children}</Box>
     const button = (key: string, label: string, onPress: () => unknown, main = false) => <Button key={key} label={label} variant={main ? 'primary' : undefined} onPress={async () => { await onPress() }} />
     const tab = (name: Tab, label: string, picture: string, onPress: () => unknown = () => { bagTab = name; $.ui.invalidate('ui.render') }) => {
-      if (e.surface !== 'desktop') return button(`ver-${name}`, label, onPress, bagTab === name)
+      if (e.surface !== 'desktop') return button(`ver-${name}`, label, () => { if (draft || trying) tryOn($, { color: '', hat: '' }); return onPress() }, bagTab === name)
       return (
         <Box width="20%" flexDirection="column" alignItems="center">
-          <Button key={`ver-${name}`} plain label={label} onPress={async () => { await onPress() }}>
+          <Button key={`ver-${name}`} plain label={label} onPress={async () => { if (draft || trying) tryOn($, { color: '', hat: '' }); await onPress() }}>
             <Box flexDirection="column" alignItems="center" paddingX="xs" paddingY="xs" backgroundColor={bagTab === name ? 'promptBorder' : undefined}>
               {icon(picture, 22)}
               <Text size="caption" weight={bagTab === name ? 'semibold' : 'regular'} dimColor={bagTab !== name}>{label}</Text>
@@ -3139,60 +3171,95 @@ export const register: Register = on => {
       )
     }
 
-    /** Colour, hats and name. */
-    const looks = () => {
-      const hat = worn() ?? ''
-      const color = draft || colorOn() || SKIN
-      const changed = color !== (colorOn() || SKIN)
+    /** Colour, hats and name, one at a time: short enough to need little scrolling. */
+    const colorPart = () => {
+      const now = game.color || SKIN
+      const color = draft || now
       const cost = color === SKIN ? 0 : dyeCost(game)
       const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))
-      const paint = (next: string) => { draft = next; $.ui.invalidate('ui.render') }
+      const paint = (next: string) => tryOn($, { color: next === now ? '' : next })
       const step = (i: number, by: number) => paint(`#${rgb.map((n, j) => Math.max(0, Math.min(255, j === i ? n + by : n)).toString(16).padStart(2, '0')).join('')}`)
-      const wear = (id: string) => trade($, 'sombrero', { hat: id })
+      return card(
+        <Box flexDirection="row" flexWrap="wrap" columnGap="xs" rowGap="xs">
+          {SWATCHES.map((c, i) => e.surface === 'terminal'
+            ? <Button key={`muestra-${i}`} label={c} onPress={async () => { paint(c) }} />
+            : <Button key={`muestra-${i}`} plain label={c} onPress={async () => { paint(c) }}><Box width={3} height={1.4} backgroundColor={c} borderStyle={c === color ? 'round' : undefined} /></Button>)}
+        </Box>,
+        ...(['Rojo', 'Verde', 'Azul'] as const).map((label, i) => (
+          <Box flexDirection="row" columnGap={1} alignItems="center">
+            {button(`${label}-menos`, '−', () => step(i, -16))}
+            <Box flexGrow={1}><Progress label={label} value={rgb[i]!} max={255} valueText={String(rgb[i])} color={['#e0484d', '#3fb27f', '#4f9be8'][i]!} /></Box>
+            {button(`${label}-mas`, '+', () => step(i, 16))}
+          </Box>
+        )),
+        <Input key="color-escrito" label="Código: " placeholder={color} submitLabel="ver" onSubmit={async (value: string) => { const typed = `#${value.trim().toLowerCase().replace(/^#/, '')}`; if (/^#[0-9a-f]{6}$/.test(typed)) paint(typed); else tell($, 'El código de un color se escribe así: #3fb27f') }} />,
+        isColor(color)
+          ? dim(draft ? `Probando ${color === SKIN ? 'el original' : color}. Miralo arriba, en Clawd.` : dyeCost(game) === 0 ? 'Tocá un color para probarlo. El primer cambio es gratis.' : `Tocá un color para probarlo. Cambiarlo sale ${num(dyeCost(game))} monedas; volver al original es gratis.`)
+          : warn('Muy oscuro: no se le verían los ojos.'),
+        draft !== '' && line(
+          isColor(color) && (cost <= game.coins ? button('pintar', cost ? `Pintarlo: ${num(cost)} monedas` : 'Pintarlo gratis', async () => { if (await trade($, 'color', { color })) { tryOn($, { color: '' }); react($, 'turning'); say($, '¡mirá mi color!') } }, true) : dim(`Te faltan ${num(cost - game.coins)} monedas`)),
+          button('no-pintar', 'Cancelar', () => paint('')),
+        ),
+      )
+    }
+    const hatPart = () => {
       const hats = Object.entries(HAT_LIST)
       const own = hats.filter(([id]) => ownsHat(game, id))
+      const put = worn() ?? ''
+      const wear = async (id: string) => { tryOn($, { hat: '' }); await trade($, 'sombrero', { hat: id }) }
+      /** Four to a row. One that is hers goes on at a touch; any other is only tried. */
+      const grid = (some: typeof hats, note: (id: string) => string) => (
+        <Box flexDirection="row" flexWrap="wrap" columnGap={e.surface === 'terminal' ? 1 : 0} rowGap="xs">
+          {some.map(([id, { label }]) => {
+            const mine = ownsHat(game, id)
+            const press = async () => { await (mine ? wear(put === id && !trying ? '' : id) : tryOn($, { hat: trying === id ? '' : id })) }
+            const lit = trying ? trying === id : put === id
+            return e.surface === 'terminal' ? button(`sombrero-${id}`, `${label}${note(id) ? ` (${note(id)})` : ''}`, press, lit) : (
+              <Box width="25%" flexDirection="column" alignItems="center">
+                <Button key={`sombrero-${id}`} plain label={label} onPress={press}>
+                  <Box flexDirection="column" alignItems="center" paddingX="xs" paddingY="xs" backgroundColor={lit ? 'promptBorder' : undefined}>
+                    {face(id, colorOn(), 44)}
+                    {note(id) !== '' && dim(note(id))}
+                  </Box>
+                </Button>
+              </Box>
+            )
+          })}
+        </Box>
+      )
+      const tried = trying ? HAT_LIST[trying] : undefined
+      const id = trying
       return (
         <Box flexDirection="column" rowGap={1}>
-          {title('Color', changed ? 'Así quedaría' : '')}
           {card(
-            <Box flexDirection="row" columnGap={1} alignItems="center">
-              {face(hat, color, 84)}
-              <Box flexDirection="column">
-                <Text weight="medium">{color === SKIN ? 'El original' : color}</Text>
-                {dim(color === SKIN ? 'Volver al original es gratis' : dyeCost(game) === 0 ? 'El primer cambio es gratis' : `Cada cambio sale ${num(dyeCost(game))} monedas`)}
-                {!isColor(color) && warn('Muy oscuro: no se le verían los ojos.')}
-              </Box>
-            </Box>,
-            <Box flexDirection="row" flexWrap="wrap" columnGap="xs" rowGap="xs">
-              {SWATCHES.map((c, i) => e.surface === 'terminal'
-                ? <Button key={`muestra-${i}`} label={c} onPress={async () => { paint(c) }} />
-                : <Button key={`muestra-${i}`} plain label={c} onPress={async () => { paint(c) }}><Box width={3} height={1.4} backgroundColor={c} borderStyle={c === color ? 'round' : undefined} /></Button>)}
-            </Box>,
-            ...(['Rojo', 'Verde', 'Azul'] as const).map((label, i) => (
-              <Box flexDirection="row" columnGap={1} alignItems="center">
-                {button(`${label}-menos`, '−', () => step(i, -16))}
-                <Box flexGrow={1}><Progress label={label} value={rgb[i]!} max={255} valueText={String(rgb[i])} color={['#e0484d', '#3fb27f', '#4f9be8'][i]!} /></Box>
-                {button(`${label}-mas`, '+', () => step(i, 16))}
-              </Box>
-            )),
-            <Input key="color-escrito" label="Código: " placeholder="#3fb27f" submitLabel="ver" onSubmit={async (value: string) => { const typed = `#${value.trim().toLowerCase().replace(/^#/, '')}`; if (/^#[0-9a-f]{6}$/.test(typed)) paint(typed); else tell($, 'El código de un color se escribe así: #3fb27f') }} />,
-            changed && line(
-              isColor(color) && (cost <= game.coins ? button('pintar', cost ? `Pintarlo: ${num(cost)} monedas` : 'Pintarlo gratis', async () => { if (await trade($, 'color', { color })) { draft = ''; react($, 'turning'); say($, '¡mirá mi color!'); kick($) } }, true) : dim(`Te faltan ${num(cost - game.coins)} monedas`)),
-              button('no-pintar', 'Cancelar', () => paint('')),
+            <Text weight="medium">{tried ? `Probando: ${tried.label}` : put && HAT_LIST[put] ? `Puesto: ${HAT_LIST[put]!.label}` : 'Sin sombrero'}</Text>,
+            tried ? dim(tried.goal ? `Se gana: ${tried.goal.text.toLowerCase()} (${progressOf(game, id)} de ${tried.goal.n})` : game.coins >= tried.price! ? 'Miralo arriba, en Clawd.' : `Sale ${num(tried.price!)} monedas. Te faltan ${num(tried.price! - game.coins)}.`) : dim('Tocá uno para probarlo. Si es tuyo, se lo pone.'),
+            line(
+              tried?.price && game.coins >= tried.price && button(`comprar-${id}`, `Comprar: ${num(tried.price)} monedas`, async () => { await celebrate($, trade($, 'comprarSombrero', { hat: id }), () => '¡mirá mi sombrero!'); tryOn($, { hat: '' }) }, true),
+              tried && button('no-probar', 'Cancelar', () => tryOn($, { hat: '' })),
+              !tried && put !== '' && button('sacar', 'Sacárselo', () => wear('')),
             ),
           )}
-          {title('Tus sombreros', `${own.length} de ${hats.length}`)}
-          {card(...own.map(([id, { label }]) => row(face(id, colorOn(), 40), label, hat === id ? button(`sacar-${id}`, 'Sacar', () => wear('')) : button(`usar-${id}`, 'Usar', () => wear(id)))))}
-          {title('Para comprar')}
-          {card(...hats.filter(([id, h]) => h.price && !ownsHat(game, id)).map(([id, { label, price }]) => row(face(id, colorOn(), 40), label, game.coins >= price! ? button(`comprar-${id}`, `${num(price!)} monedas`, () => celebrate($, trade($, 'comprarSombrero', { hat: id }), () => '¡mirá mi sombrero!')) : null, game.coins >= price! ? undefined : `${num(price!)} monedas`)))}
-          {title('Para ganar')}
-          {card(...hats.filter(([id, h]) => h.goal && !ownsHat(game, id)).map(([id, { label, goal }]) => row(face(id, colorOn(), 40), label, dim(`${progressOf(game, id)} de ${goal!.n}`), goal!.text)))}
-          {title('Nombre')}
-          {line(button('nombre', naming ? 'Cancelar' : 'Cambiar el nombre', () => { naming = !naming; $.ui.invalidate('ui.render') }))}
-          {naming && <Input key="nombre-nuevo" label="Nombre: " placeholder="Bruno" submitLabel="guardar" autoFocus onSubmit={async (value: string) => { naming = false; await rename($, value); $.ui.invalidate('ui.render') }} />}
+          {title('Tuyos', `${own.length} de ${hats.length}`)}
+          {grid(own, () => '')}
+          {title('Para comprar', 'Monedas')}
+          {grid(hats.filter(([hat, h]) => h.price && !ownsHat(game, hat)), hat => num(HAT_LIST[hat]!.price!))}
+          {title('Para ganar', 'Lo que llevás')}
+          {grid(hats.filter(([hat, h]) => h.goal && !ownsHat(game, hat)), hat => `${progressOf(game, hat)} de ${HAT_LIST[hat]!.goal!.n}`)}
         </Box>
       )
     }
+    const namePart = () => card(
+      <Text>{`Se llama ${nameOf()}.`}</Text>,
+      line(button('nombre', naming ? 'Cancelar' : 'Cambiar el nombre', () => { naming = !naming; $.ui.invalidate('ui.render') })),
+      naming && <Input key="nombre-nuevo" label="Nombre: " placeholder="Bruno" submitLabel="guardar" autoFocus onSubmit={async (value: string) => { naming = false; await rename($, value); $.ui.invalidate('ui.render') }} />,
+    )
+    const looks = () => (
+      <Box flexDirection="column" rowGap={1}>
+        {line(...([['color', 'Color'], ['sombreros', 'Sombreros'], ['nombre', 'Nombre']] as const).map(([part, label]) => button(`parte-${part}`, label, () => { lookPart = part; $.ui.invalidate('ui.render') }, lookPart === part)))}
+        {lookPart === 'color' ? colorPart() : lookPart === 'sombreros' ? hatPart() : namePart()}
+      </Box>
+    )
 
     const boxText = (box: (typeof BOXES)[number]) => `Trae entre ${BOX_LOOT[box].units[0]} y ${BOX_LOOT[box].units[1]} cosas`
     const kinds = KINDS.map(kind => ({ ...kind, items: kind.items.filter(item => game.items[item]) })).filter(kind => kind.items.length)
@@ -3460,11 +3527,11 @@ export const register: Register = on => {
       <Box flexDirection="column" rowGap={1} paddingX={1} width="100%">
         <Box flexDirection="row" justifyContent="space-between" alignItems="center">
           <Box flexDirection="row" columnGap={1} alignItems="center">
-            {face(worn() ?? '', colorOn(), 44)}
+            {twin()}
             <Box flexDirection="column">
-              <Text weight="bold" size="heading" color="claude">{nameOf()}</Text>
+              <Text weight="bold" size="heading" color={tint()}>{nameOf()}</Text>
               {dim(`Nivel ${game.level}, área ${game.area}`)}
-              {button('ver-look', 'Personalizar', () => { bagTab = 'look'; draft = ''; $.ui.invalidate('ui.render') }, bagTab === 'look')}
+              {button('ver-look', 'Personalizar', () => { bagTab = 'look'; $.ui.invalidate('ui.render') }, bagTab === 'look')}
             </Box>
           </Box>
           <Box flexDirection="row" columnGap={1} alignItems="center">

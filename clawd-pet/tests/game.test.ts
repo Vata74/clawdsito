@@ -998,14 +998,14 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
   const w = world(on, { game: at(1, { life: 1 }) })
   await boot($)
   const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
-  expect(await bag.find({ type: 'Text', text: /^Peligro$|^Advertencia$/ })).toBeDefined()
+  expect(await bag.find({ type: 'Text', text: /^(Peligro|Advertencia): / })).toBeDefined()
   expect((await bag.findAll({ type: 'Svg' })).some((x: any) => /^(Peligro|Advertencia)$/.test(x.props.alt))).toBe(true)
   await bag.unmount()
 })
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 51
+  let build = 52
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return { text: '' } })

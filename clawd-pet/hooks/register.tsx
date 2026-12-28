@@ -2143,23 +2143,22 @@ let login: Login | null = null
 let loginTimer: Timer | undefined
 // --- road signs: a triangle for each degree of danger, told apart by color and by mark ---
 type Danger = 'precaucion' | 'advertencia' | 'peligro'
-const DANGER: Record<Danger, { label: string; color: string; edge: string; mark: string[] }> = {
-  precaucion: { label: 'Precaución', color: '#f5c84b', edge: '#a87414', mark: ['.#.', '.#.', '.#.', '.#.', '...', '.#.'] },
-  advertencia: { label: 'Advertencia', color: '#f0883e', edge: '#9c4a12', mark: ['#.#', '#.#', '#.#', '#.#', '...', '#.#'] },
-  peligro: { label: 'Peligro', color: '#e5484d', edge: '#8a1c20', mark: ['#...#', '.#.#.', '..#..', '.#.#.', '#...#'] },
+const DANGER: Record<Danger, { label: string; color: string; ink: string; mark: string[] }> = {
+  precaucion: { label: 'Precaución', color: '#f5c84b', ink: '#1f1a14', mark: ['.#.', '.#.', '.#.', '...', '.#.'] },
+  advertencia: { label: 'Advertencia', color: '#f0883e', ink: '#1f1a14', mark: ['#.#', '#.#', '#.#', '...', '#.#'] },
+  peligro: { label: 'Peligro', color: '#e5484d', ink: '#ffffff', mark: ['...', '#.#', '.#.', '#.#', '...'] },
 }
-const SIGN = { width: 17, height: 15 }
+const ICON_CELLS = 3 // a row's icon, 24 px, in cells of 8
+const SIGN = { width: 11, height: 10 }
 const signSvg = (kind: Danger) => {
-  const { color, edge, mark } = DANGER[kind]
+  const { color, ink, mark } = DANGER[kind]
   const dot = (left: number, y: number, width: number, fill: string) => `<rect x="${left}" y="${y}" width="${width}" height="1" fill="${fill}"/>`
   let out = ''
   for (let y = 0; y < SIGN.height; y++) {
-    const half = Math.min(8, Math.floor((y + 1) * 0.6))
-    out += dot(8 - half, y, half * 2 + 1, edge)
-    if (y > 1 && y < SIGN.height - 1 && half > 0) out += dot(9 - half, y, half * 2 - 1, color)
+    const half = Math.ceil(y / 2)
+    out += dot(5 - half, y, half * 2 + 1, color)
   }
-  const top = SIGN.height - 3 - mark.length
-  mark.forEach((row, y) => [...row].forEach((c, i) => { if (c === '#') out += dot(8 - (row.length - 1) / 2 + i, top + y, 1, kind === 'peligro' ? '#ffffff' : '#1f1a14') }))
+  mark.forEach((row, y) => [...row].forEach((c, i) => { if (c === '#') out += dot(4 + i, 4 + y, 1, ink) }))
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIGN.width} ${SIGN.height}" shape-rendering="crispEdges">${out}</svg>`
 }
 
@@ -3082,15 +3081,16 @@ export const register: Register = on => {
       const { Svg } = $.ui.resolve(e)
       return <Svg source={ICONS[name]!} alt="" width={size} height={size} />
     }
-    const signIcon = (kind: Danger, size = 2) => {
+    const signIcon = (kind: Danger, size: number) => {
       if (e.surface === 'terminal') return <Text color={DANGER[kind].color}>⚠</Text>
       const { Svg } = $.ui.resolve(e)
       return <Svg source={signSvg(kind)} alt={DANGER[kind].label} width={SIGN.width * size} height={SIGN.height * size} />
     }
+    /** An aside of one quiet line, its sign under the icon above it and its words under the name. */
     const danger = (kind: Danger, text: string) => (
       <Box flexDirection="row" columnGap={1} alignItems="center">
-        <Box flexShrink={0}>{signIcon(kind)}</Box>
-        {stack(<Text size="footnote" weight="bold" color={DANGER[kind].color}>{DANGER[kind].label}</Text>, <Text size="footnote">{text}</Text>)}
+        <Box flexShrink={0} width={e.surface === 'terminal' ? undefined : ICON_CELLS} justifyContent="center">{signIcon(kind, 1)}</Box>
+        <Box flexShrink={1} minWidth={0}><Text size="caption" dimColor wrap="truncate">{`${DANGER[kind].label}: ${text}`}</Text></Box>
       </Box>
     )
     const face = (hat: string, color: string, size: number) => {
@@ -3294,9 +3294,9 @@ export const register: Register = on => {
           dim(lost[1] === 0 ? 'No pierde vida' : `Pierde de ${lost[0]} a ${lost[1]} de vida`),
           dim(`Gana de ${num(coins[0])} a ${num(coins[1])} monedas`),
         )),
-        lost[0] >= game.life ? danger('peligro', `Con ${game.life} de vida no aguanta. Curalo antes.`)
-          : lost[1] >= game.life ? danger('advertencia', `Le quedan ${game.life} de vida y puede caer.`)
-            : game.life - lost[1] < max * 0.2 ? danger('precaucion', `Puede quedar con ${game.life - lost[1]} de vida.`) : null,
+        lost[0] >= game.life ? danger('peligro', `con ${game.life} de vida no aguanta`)
+          : lost[1] >= game.life ? danger('advertencia', `le quedan ${game.life} de vida y puede caer`)
+            : game.life - lost[1] < max * 0.2 ? danger('precaucion', `puede quedar con ${game.life - lost[1]} de vida`) : null,
       )
       const jobWait = waitOf(game, 'trabajo', now)
       const JOB_ICONS: Record<Job, string> = { talar: 'tronco', pescar: 'pez', recoger: 'manzana', minar: 'pico' }
@@ -3728,7 +3728,7 @@ export const register: Register = on => {
         {newBuild && (
           <Box flexDirection="column" rowGap="sm" paddingX="sm" paddingY="sm" borderStyle="round" borderColor="#efb154" backgroundColor={e.surface === 'terminal' ? undefined : '#efb15433'}>
             <Box flexDirection="row" columnGap={1} alignItems="center">
-              {signIcon('precaucion')}
+              {signIcon('precaucion', 2)}
               {stack(<Text weight="bold" color="#efb154">{fetched ? 'Ya se instaló. Falta un paso' : 'Hay una versión nueva'}</Text>, <Text size="footnote">{fetched ? `${typed ? 'Pegá' : 'Escribí'} /reload-plugins en el chat y apretá Enter.${typed ? ' Ya está copiado.' : ''}` : updating ? 'Actualizando, tarda unos segundos…' : 'Tu partida sigue igual.'}</Text>)}
             </Box>
             {!updating && !fetched && line(button('actualizar-clawd', 'Actualizar ahora', () => { void updateSelf($) }, true))}

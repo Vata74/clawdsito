@@ -4,7 +4,7 @@
  */
 import {
   buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
-  buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
+  advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
 } from './game.ts'
 import type { Game, Job } from './game.ts'
 import { dyeCost, HAT_LIST, isColor, isHat, ownsHat, SKIN } from './looks.ts'
@@ -73,6 +73,9 @@ const ACTS: Record<string, Act> = {
   diario: (game, _, now) => some(daily(game, now)),
   semanal: (game, _, now) => some(weekly(game, now)),
   respuesta: (game, _, now) => (Math.abs(now - game.heard) < TURN_GAP ? null : { game: { ...learn(game, turnXp(game)), heard: now } }),
+  mision: (game, _, now, random) => some(takeQuest(game, now, random)),
+  dejarMision: (game, _, now) => some(dropQuest(game, now)),
+  cobrarMision: (game, _, now) => cashQuest(game, now),
   calendario: (game, _, now) => calendar(game, now),
   abrirNavidad: (game, { tier, n }, now, random) => (typeof tier === 'number' && Number.isInteger(tier) && tier >= 0 && amount(n) ? openXmas(game, tier, amount(n), now, random) : null),
   armarNavidad: (game, { tier }, now) => (typeof tier === 'number' ? some(joinXmas(game, tier, now)) : null),
@@ -98,7 +101,14 @@ const ACTS: Record<string, Act> = {
 }
 /** La jugada, o null si no se puede. */
 export const play = (game: Game, act: string, args: Record<string, unknown>, now: number, random: () => number = Math.random): Done | null =>
-  Object.hasOwn(ACTS, act) ? decorate(ACTS[act]!(game, args, now, random), act, now, random) : null
+  Object.hasOwn(ACTS, act) ? decorate(toward(ACTS[act]!(game, args, now, random), act, args), act, now, random) : null
+/** Lo que la jugada le suma a la misión; `mission` avisa que con esta quedó lista. */
+function toward(done: Done | null, act: string, args: Record<string, unknown>): Done | null {
+  if (!done?.game.quest || done.died || (act === 'contestar' && !done.won)) return done
+  const id = act === 'trabajar' ? args.job : act === 'juntar' ? args.item : done.foe?.id
+  const game = advance(done.game, act === 'contestar' ? 'entrenar' : act === 'entrenar' ? '' : act, String(id ?? ''), act === 'juntar' ? Number(args.n) : 1)
+  return { ...done, game, ...(questDone(game) && !questDone(done.game) ? { mission: true } : {}) }
+}
 /** En Navidad, lo que además se encontró; quien cae peleando no trae nada. */
 function decorate(done: Done | null, act: string, now: number, random: () => number): Done | null {
   const more = done && !done.died ? festive(done.game, act, now, random) : null

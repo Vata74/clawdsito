@@ -143,6 +143,7 @@ const ICONS = {
   regalo1: { art: ['..rr.rr..', '...rrr...', 'wgggrggGG', 'rrrrrrrrr', '.gggrggG.', '.gggrggG.', '.GGGrGGG.'], key: { r: 'gemLight', w: 'waterLight', g: 'water', G: 'waterDark' } },
   regalo2: { art: ['..rr.rr..', '...rrr...', 'wgggrggGG', 'rrrrrrrrr', '.gggrggG.', '.gggrggG.', '.GGGrGGG.'], key: { r: 'gemLight', w: 'plumLight', g: 'plum', G: 'plumDark' } },
   regalo3: { art: ['..rr.rr..', '...rrr...', 'wgggrggGG', 'rrrrrrrrr', '.gggrggG.', '.gggrggG.', '.GGGrGGG.'], key: { r: 'red', w: 'sparkLight', g: 'spark', G: 'goldDark' } },
+  mision: { art: ['.kkkkkkkk.', 'kwwwwwwwwk', 'kwggggggwk', 'kwwwwwwwwk', 'kwggggwwwk', 'kwwwwwwwwk', 'kwwwwrrwwk', 'kwwwwrRwwk', '.kkkkrRkk.', '.....r.R..'], key: { k: 'woodDark', w: 'gemLight', g: 'metalDark', r: 'red', R: 'redDark' } },
   copo: { art: ['....w....', '.w.wgw.w.', '..w.g.w..', '.w.wgw.w.', 'wgggwgggw', '.w.wgw.w.', '..w.g.w..', '.w.wgw.w.', '....w....'], key: { w: 'waterLight', g: 'water' } },
   adorno: { art: ['...yy...', '...yy...', '..gggg..', '.gwwggG.', 'ggwgggGG', 'gggggGGG', '.ggggGG.', '..GGGG..'], key: { y: 'spark', w: 'gemLight', g: 'red', G: 'redDark' } },
   estrella: { art: ['....w....', '....g....', '...wgg...', 'wggggggGG', '.wgggggG.', '..ggggG..', '..gggGG..', '.wgG.gGG.', '.gG...GG.'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark' } },

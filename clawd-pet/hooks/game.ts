@@ -13,7 +13,7 @@ const HOUR = 60 * MIN
 /** Las esperas de cada cosa. */
 export const WAITS = {
   cazar: MIN, aventura: HOUR, trabajo: 5 * MIN, cultivar: 10 * MIN, entrenar: 15 * MIN,
-  caja: 3 * HOUR, calabozo: 12 * HOUR, diario: 24 * HOUR - 10 * MIN, semanal: 7 * 24 * HOUR,
+  caja: 3 * HOUR, calabozo: 12 * HOUR, diario: 24 * HOUR - 10 * MIN, semanal: 7 * 24 * HOUR, mision: 3 * HOUR,
 } as const
 export type Wait = keyof typeof WAITS
 
@@ -37,10 +37,11 @@ export type Game = {
   items: Items; gear: Record<Slot, string>; enchant: Record<Slot, number>; next: Partial<Record<Wait, number>>
   done: Record<string, number>; juice: number; duo: number; party: number; dueled: number; gifted: number; fight: Fight | null
   quiz: Quiz | null; heard: number; name: string; color: string; hat?: string; hats: string[]; dyed: number; boxes: Present[]; xmas: Xmas | null
+  quest: Quest | null; streak: number
 }
 export const newGame = (): Game => ({
   v: 2, coins: 250, level: 1, xp: 0, life: 100, area: 1, here: 1, potions: 0, key: false, items: {}, gear: { espada: '', armadura: '' },
-  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null,
+  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0,
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -68,7 +69,7 @@ export function asGame(raw: unknown): Game {
     quiz: g.quiz && typeof g.quiz.ask === 'string' && Array.isArray(g.quiz.options) && typeof g.quiz.answer === 'string' ? { ask: g.quiz.ask, options: g.quiz.options.map(String), answer: g.quiz.answer } : null,
     heard: count(g.heard), name: typeof g.name === 'string' ? [...g.name].slice(0, 12).join('') : '', color: isColor(g.color) ? g.color : '', hats: Array.isArray(g.hats) ? g.hats.filter(isHat) : [], dyed: count(g.dyed),
     boxes: Array.isArray(g.boxes) ? g.boxes.filter((b: any) => count(b?.id) && count(b.n) && isGift(b.what)).map((b: any) => ({ id: count(b.id), giver: count(b.giver), what: b.what, n: count(b.n) })) : [],
-    xmas: asXmas(g.xmas),
+    xmas: asXmas(g.xmas), quest: asQuest(g.quest), streak: count(g.streak),
   }
   if (made.hat !== '' && !isHat(made.hat)) delete made.hat
   return { ...made, life: Math.max(1, count(g.life) || (g.life === undefined ? maxLife(made) : 1)) }
@@ -414,13 +415,60 @@ export function sell(game: Game, item: Item, n: number): Game | null {
   return amount > 0 ? { ...game, coins: game.coins + amount * priceOf(item), items: add(game.items, { [item]: -amount }) } : null
 }
 
+// --- misiones ---
+/** `id`: el monstruo, el material o el trabajo que pide; vacío si da igual. */
+export type Quest = { what: keyof typeof QUESTS; id: string; n: number; have: number }
+/** Las de Epic RPG, con entrenar, trabajar y cultivar en lugar de la arena, las apuestas y el gremio. `gift`: lo que suma cada una. */
+export const QUESTS = {
+  cazar: { area: 1, gift: (_: number): Items => ({ caja0: 1 }) },
+  aventura: { area: 1, gift: (area: number): Items => ({ tronco: 10 * area }) },
+  juntar: { area: 1, gift: (area: number): Items => ({ pez: 10 * area }) },
+  trabajar: { area: 1, gift: (area: number): Items => ({ epico: area }) },
+  cambiar: { area: 1, gift: (area: number): Items => ({ dorado: area }) },
+  entrenar: { area: 2, gift: (area: number): Items => ({ caja0: 1, tronco: 5 * area }) },
+  cultivar: { area: 4, gift: (_: number): Items => ({ semilla: 2 }) },
+} as const
+function asQuest(q: any): Quest | null {
+  return q && Object.hasOwn(QUESTS, q.what) && typeof q.id === 'string' && count(q.n) ? { what: q.what, id: q.id, n: count(q.n), have: Math.min(count(q.n), count(q.have)) } : null
+}
+export const questDone = (game: Game) => !!game.quest && game.quest.have >= game.quest.n
+export const questPay = (game: Game) => ({ xp: Math.round(needOf(game.level) * 0.14), coins: 75 * game.area ** 3 + 75, items: game.quest ? QUESTS[game.quest.what].gift(game.area) : {} })
+/** Pide una misión de lo que ya se puede hacer. */
+export function takeQuest(game: Game, now: number, random: () => number = Math.random): Game | null {
+  if (game.quest || waitOf(game, 'mision', now) > 0) return null
+  const what = pick((Object.keys(QUESTS) as Quest['what'][]).filter(q => QUESTS[q].area <= game.area), random)
+  const zone = AREAS[game.area - 1]!
+  const [id, n]: readonly [string, number] = what === 'cazar' ? [pick(zone.hunt, random).id, 3]
+    : what === 'aventura' ? [pick(zone.adventure, random).id, 1]
+      : what === 'juntar' ? (pick([['epico', 3], ['dorado', 2]] as const, random))
+        : what === 'trabajar' ? [pick(JOB_NAMES.filter(job => tierOf(job, game.area) >= 0), random), 4]
+          : ['', what === 'cambiar' ? 1 : 2]
+  return { ...game, quest: { what, id, n, have: 0 } }
+}
+/** Dejarla cuesta una hora de espera. */
+export const dropQuest = (game: Game, now: number): Game | null => (game.quest && !questDone(game) ? { ...game, quest: null, next: { ...game.next, mision: now + HOUR } } : null)
+export function cashQuest(game: Game, now: number): ({ game: Game } & ReturnType<typeof questPay>) | null {
+  if (!questDone(game)) return null
+  const pay = questPay(game)
+  return { ...pay, game: rest(tally(learn({ ...game, quest: null, coins: game.coins + pay.coins, items: add(game.items, pay.items) }, pay.xp), 'mision'), 'mision', now) }
+}
+/** Suma a la misión lo que se acaba de hacer. */
+export function advance(game: Game, what: string, id: string, n = 1): Game {
+  const q = game.quest
+  return q && q.what === what && (!q.id || q.id === id) && q.have < q.n ? { ...game, quest: { ...q, have: Math.min(q.n, q.have + n) } } : game
+}
+
 // --- premios ---
-export const dailyOf = (area: number) => ({ coins: 175 * area ** 3, potions: 2 * area })
+/** La racha suma 10% por día hasta el séptimo, que además trae una caja. */
+export const dailyOf = (area: number, streak = 1) => ({ coins: Math.round(175 * area ** 3 * (1 + 0.1 * ((Math.max(1, streak) - 1) % 7))), potions: 2 * area, box: streak > 0 && streak % 7 === 0 ? WEEKLY_BOX[area - 1]! : null })
+/** La racha aguanta un fin de semana: se corta a los cuatro días del último premio. */
+export const nextStreak = (game: Game, now: number) => (game.next.diario && now - (game.next.diario - WAITS.diario) < 96 * HOUR ? game.streak + 1 : 1)
 export const weeklyOf = (area: number) => ({ coins: 750 * area ** 3, box: WEEKLY_BOX[area - 1]! })
 export function daily(game: Game, now: number): Game | null {
   if (waitOf(game, 'diario', now) > 0) return null
-  const { coins, potions } = dailyOf(game.area)
-  return rest({ ...tally(game, 'diario'), coins: game.coins + coins, potions: game.potions + potions }, 'diario', now)
+  const streak = nextStreak(game, now)
+  const { coins, potions, box } = dailyOf(game.area, streak)
+  return rest({ ...tally(game, 'diario'), streak, coins: game.coins + coins, potions: game.potions + potions, items: box ? add(game.items, { [box]: 1 }) : game.items }, 'diario', now)
 }
 export function weekly(game: Game, now: number): Game | null {
   if (waitOf(game, 'semanal', now) > 0) return null

@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { addTale, asTales } from '../hooks/diary.ts'
 import {
   asGame, attackOf, buyBoost, buyBox, buyKey, buyPotions, collect, cook, craft, daily, dealsOf, defenseOf, duoReady, enchant, enter, farm, fromFirst, heal, JOB_NAMES, JOBS, join, JUICE,
-  learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuels, cashDuo, cashParty, profileOf, takeGifts, giveAway, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
+  QUESTS, questDone, tierOf, learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuels, cashDuo, cashParty, profileOf, takeGifts, giveAway, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
 } from '../hooks/game.ts'
 import { AREAS, areaOf, BOXES, countOf, DUNGEONS, GEAR, ITEMS, KINDS, PARTS } from '../hooks/world.ts'
 import { parseSong, songLine } from '../hooks/music.ts'
@@ -1040,7 +1040,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 56
+  let build = 57
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1473,5 +1473,82 @@ test('fuera de fecha, ni la tarjeta ni nada de Navidad', async ($, on) => {
   await boot($)
   const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
   expect(await bag.find({ type: 'Text', text: /^Navidad$/ })).toBeUndefined()
+  await bag.unmount()
+})
+
+test('misiones: cada tipo se cumple con lo suyo, se cobra una vez y hace esperar', async () => {
+  const cases: [string, string, number, string, Record<string, unknown>, () => number][] = [
+    ['cazar', 'zombi', 3, 'cazar', {}, () => 0], ['aventura', 'bestia', 1, 'aventura', {}, () => 0], ['juntar', 'epico', 3, 'juntar', { item: 'epico', n: 2 }, () => 0],
+    ['trabajar', 'talar', 4, 'trabajar', { job: 'talar' }, () => 0], ['cambiar', '', 1, 'cambiar', { give: 'pez', get: 'tronco', n: 5 }, () => 0], ['cultivar', '', 2, 'cultivar', {}, () => 0.5],
+  ]
+  for (const [what, id, n, act, args, random] of cases) {
+    let game = at(what === 'cultivar' ? 4 : 3, { life: 99_999, items: { tronco: 500, pez: 50, semilla: 9 }, quest: { what, id, n, have: 0 } })
+    let told = 0
+    for (let i = 0, now = NOW; i < 8 && !questDone(game); i++, now += 3_600_000) {
+      expect(play(game, 'cobrarMision', {}, now)).toBe(null)
+      const out = play(game, act, args, now, random)!
+      if (out.mission) told++
+      game = out.game
+    }
+    expect([what, questDone(game), told]).toEqual([what, true, 1])
+    expect(play(game, 'dejarMision', {}, NOW)).toBe(null)
+    const paid = play(game, 'cobrarMision', {}, NOW)!
+    expect([paid.game.quest, paid.game.coins, waitOf(paid.game, 'mision', NOW)]).toEqual([null, game.coins + paid.coins, WAITS.mision])
+    expect(play(paid.game, 'cobrarMision', {}, NOW)).toBe(null)
+    expect(play(paid.game, 'mision', {}, NOW)).toBe(null)
+  }
+  // el que no corresponde no suma, y entrenar cuenta solo si acierta
+  expect(play(at(3, { life: 99_999, quest: { what: 'cazar', id: 'bebe', n: 3, have: 0 } }), 'cazar', {}, NOW, () => 0)!.game.quest!.have).toBe(0)
+  const asked = play(at(3, { quest: { what: 'entrenar', id: '', n: 2, have: 0 } }), 'entrenar', {}, NOW)!.game
+  expect(asked.quest!.have).toBe(0)
+  expect(play(asked, 'contestar', { option: 'ninguna' }, NOW)!.game.quest!.have).toBe(0)
+  expect(play(asked, 'contestar', { option: asked.quiz!.answer }, NOW)!.game.quest!.have).toBe(1)
+})
+
+test('misiones: solo se piden las que se pueden hacer en el área, y dejar una cuesta una hora', async () => {
+  for (let area = 1; area <= 10; area++) for (let i = 0; i < 60; i++) {
+    const { quest } = play(at(area), 'mision', {}, NOW)!.game
+    expect(QUESTS[quest!.what].area <= area).toBe(true)
+    if (quest!.what === 'trabajar') expect(tierOf(quest!.id as any, area) >= 0).toBe(true)
+  }
+  const taken = play(at(1), 'mision', {}, NOW)!.game
+  expect(play(taken, 'mision', {}, NOW)).toBe(null)
+  expect(asGame(JSON.parse(JSON.stringify(taken)))).toEqual(taken)
+  expect(waitOf(play(taken, 'dejarMision', {}, NOW)!.game, 'mision', NOW)).toBe(3_600_000)
+})
+
+test('la racha del premio diario crece, aguanta un fin de semana y al séptimo trae una caja', async () => {
+  const day = 24 * 3_600_000
+  let game = at(3)
+  let now = NOW
+  for (let i = 1; i <= 7; i++, now += i === 5 ? 3 * day : day) {
+    const before = game
+    game = play(game, 'diario', {}, now)!.game
+    expect([game.streak, game.coins - before.coins]).toEqual([i, Math.round(175 * 27 * (1 + 0.1 * (i - 1)))])
+    expect(game.items.caja1 ?? 0).toBe(i === 7 ? 1 : 0)
+  }
+  expect(play(game, 'diario', {}, now + 5 * day)!.game.streak).toBe(1)
+})
+
+test('la misión en el menú: pedir, ver cómo va y cobrar', async ($, on) => {
+  const w = world(on, { game: at(3, { quest: { what: 'trabajar', id: 'talar', n: 1, have: 0 } }) })
+  await boot($)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  expect(await bag.find({ type: 'Text', text: /^0\/1$/ })).toBeDefined()
+  await run($, 'talar')
+  expect(w.toasts.some(t => /Misión cumplida/.test(t.text))).toBe(true)
+  await bag.press({ key: 'cobrar-mision' })
+  expect([w.game().quest, w.game().done.mision]).toEqual([null, 1])
+  await bag.unmount()
+})
+
+test('la misión en el menú: pedirla y dejarla', async ($, on) => {
+  const w = world(on, { game: at(3) })
+  await boot($)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await bag.press({ key: 'mision' })
+  expect(w.game().quest).not.toBe(null)
+  await bag.press({ key: 'dejar-mision' })
+  expect(w.game().quest).toBe(null)
   await bag.unmount()
 })

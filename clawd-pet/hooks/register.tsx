@@ -1,7 +1,7 @@
 import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
 import {
-  treePrize,
+  nextStreak, questDone, questPay, treePrize,
   asGame, attackOf, canCraft, clockText, dailyOf, dealsOf, defenseOf, duoReady, enchantCost, FOOD, fromFirst, has, isGift, JOB_NAMES, JOBS, JUICE, keyOf, listItems, maxLife, needOf, newGame,
   num, partyReady, pieceOf, POTION, profileOf, SEED, tierOf, tripRange, waitOf, weeklyOf, worthOf,
 } from './game.ts'
@@ -1704,7 +1704,7 @@ const COMMANDS = [
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
-  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
+  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
 ] as const
 
 // 'partida' and 'game' are where the first version of the game kept its save: read once, then left
@@ -1804,6 +1804,7 @@ async function trade($: Dollar, act: string, args: Record<string, unknown> = {})
     $.ui.log(`clawdsito: game save failed: ${err}`)
   }
   if (playError && act !== 'respuesta') tell($, playError)
+  if (out?.mission) tell($, '¡Misión cumplida! El premio está en Jugar, en el menú.')
   $.ui.invalidate('ui.render')
   return out
 }
@@ -1977,12 +1978,47 @@ async function answer($: Dollar, option: string) {
   kick($)
 }
 
+/** What the quest asks for. */
+function questText(): string {
+  const { what, id, n } = game.quest!
+  const foe = AREAS.flatMap(a => [...a.hunt, ...a.adventure]).find(f => f.id === id)?.name ?? ''
+  switch (what) {
+    case 'cazar': return `Cazar ${n} veces a ${foe}`
+    case 'aventura': return `Vencer a ${foe} en una aventura`
+    case 'juntar': return `Juntar ${countOf(id as Item, n)}`
+    case 'trabajar': return `${JOBS[id as Job].label} ${n} veces`
+    case 'cambiar': return 'Hacer un cambio en el Taller'
+    case 'entrenar': return `Entrenar y acertar ${n} veces`
+    case 'cultivar': return `Plantar ${n} veces`
+  }
+}
+const questPrize = () => {
+  const { xp, coins, items } = questPay(game)
+  return `${num(xp)} XP, ${num(coins)} monedas y ${listItems(items)}`
+}
+/** Asks for a quest, tells how it goes, or is paid for it: whatever is next. */
+async function goQuest($: Dollar): Promise<string> {
+  await syncClock($)
+  if (questDone(game)) {
+    const text = questText()
+    const out = await trade($, 'cobrarMision')
+    if (!out) return playError || FULL
+    void jot($, 'premio', `Misión: ${text}`, [xpBit(out.xp), coinsBit(out.coins), ...itemBits(out.items)], 'mision')
+    react($, or('confettiCine', 'startHop'))
+    say($, `+${num(out.xp)} XP y ${num(out.coins)} monedas`, '#77c3ab', 5000)
+    leveled($, out.was)
+    kick($)
+    return `Misión cumplida: +${num(out.xp)} XP, +${num(out.coins)} monedas y ${listItems(out.items)}.`
+  }
+  if (!game.quest && !(await trade($, 'mision'))) return playError || `La próxima misión llega en ${clockText(waitOf(game, 'mision', clockNow()))}.`
+  return `Misión: ${questText()} (${game.quest!.have}/${game.quest!.n}). Premio: ${questPrize()}.`
+}
 async function claim($: Dollar, what: 'diario' | 'semanal'): Promise<string> {
   await syncClock($)
   if (!(await trade($, what))) return playError || `El premio ${what} vuelve en ${clockText(waitOf(game, what, clockNow()))}.`
-  const day = dailyOf(game.area)
+  const day = dailyOf(game.area, game.streak)
   const week = weeklyOf(game.area)
-  const text = what === 'diario' ? `+${num(day.coins)} monedas y ${day.potions} pociones` : `+${num(week.coins)} monedas y 1 ${nameOfItem(week.box).toLowerCase()}`
+  const text = what === 'diario' ? `+${num(day.coins)} monedas y ${day.potions} pociones${day.box ? ` y 1 ${nameOfItem(day.box).toLowerCase()}` : ''}` : `+${num(week.coins)} monedas y 1 ${nameOfItem(week.box).toLowerCase()}`
   void jot($, 'premio', what === 'diario' ? 'Premio diario' : 'Premio semanal', [[text, 'monedas']])
   react($, or('confettiCine', 'startHop'))
   say($, text, '#efb154', 5000)
@@ -1990,7 +2026,7 @@ async function claim($: Dollar, what: 'diario' | 'semanal'): Promise<string> {
   return `Premio ${what}: ${text}.`
 }
 
-const TIMED: readonly [Wait, string, number][] = [['cazar', 'Cazar', 1], ['aventura', 'Aventura', 1], ['trabajo', 'Trabajar', 1], ['entrenar', 'Entrenar', 2], ['cultivar', 'Cultivar', 4], ['caja', 'Comprar una caja', 1], ['calabozo', 'Calabozo', 1], ['diario', 'Premio diario', 1], ['semanal', 'Premio semanal', 1]]
+const TIMED: readonly [Wait, string, number][] = [['cazar', 'Cazar', 1], ['aventura', 'Aventura', 1], ['trabajo', 'Trabajar', 1], ['entrenar', 'Entrenar', 2], ['cultivar', 'Cultivar', 4], ['caja', 'Comprar una caja', 1], ['mision', 'Misión', 1], ['calabozo', 'Calabozo', 1], ['diario', 'Premio diario', 1], ['semanal', 'Premio semanal', 1]]
 const profile = () => {
   const gear = (slot: Slot) => {
     const piece = pieceOf(game, slot)
@@ -2688,6 +2724,7 @@ export const register: Register = on => {
 
   on('command.run', { command: ['minar', 'talar', 'pescar', 'recoger'] }, async ($, e) => ({ text: await goWork($, e.command as Job) }))
   on('command.run', { command: ['cazar', 'aventura'] }, async ($, e) => ({ text: await goTrip($, e.command as 'cazar' | 'aventura') }))
+  on('command.run', { command: 'mision' }, async $ => ({ text: await goQuest($) }))
   on('command.run', { command: ['diario', 'semanal'] }, async ($, e) => ({ text: await claim($, e.command as 'diario' | 'semanal') }))
   on('command.run', { command: 'curar' }, async $ => ({ text: await goHeal($) }))
   on('command.run', { command: 'cultivar' }, async $ => ({ text: await goFarm($) }))
@@ -3452,6 +3489,7 @@ export const register: Register = on => {
             game.life < max && game.potions === 0 && !game.items.pan && dim(`Para curarlo, comprá una poción en la tienda: ${POTION} monedas.`),
           )}
           {xmasCard()}
+          {questCard()}
           {title('Pelear', 'Al morir se pierde un nivel')}
           {game.area > 1 && stack(dim('Dónde pelear'), line(...AREAS.slice(0, game.area).map((_, i) => button(`area-${i + 1}`, `Área ${i + 1}`, () => trade($, 'viajar', { area: i + 1 }), game.here === i + 1))))}
           {outing('cazar', 'Cazar', 'Cazar', hunting)}
@@ -3469,7 +3507,7 @@ export const register: Register = on => {
           {dungeonCard()}
           {title('Premios')}
           {card(
-            row('regalo', 'Premio del día', action('diario', 'diario', 'Cobrar', () => claim($, 'diario'), true)),
+            row('regalo', 'Premio del día', action('diario', 'diario', 'Cobrar', () => claim($, 'diario'), true), waitOf(game, 'diario', now) > 0 ? streakText(game.streak) : streakText(nextStreak(game, now))),
             row('regalo', 'Premio de la semana', action('semanal', 'semanal', 'Cobrar', () => claim($, 'semanal'), true)),
           )}
         </Box>
@@ -3681,6 +3719,17 @@ export const register: Register = on => {
         {card(...BOOSTS.map(([name, extra, price], i) => row('corazon', `Refuerzo ${name}`, buy(`refuerzo-${name}`, price, () => trade($, 'refuerzo', { i }), game.life >= max + extra ? 'Activo' : ''), `Deja la vida en ${max + extra}`)))}
       </Box>
     )
+    /** Seven in a row bring a box; a weekend does not break it. */
+    const streakText = (days: number) => days % 7 === 0 && days > 0 ? 'Racha 7/7: trae una caja' : `Racha ${days % 7}/7, al séptimo día trae una caja`
+    const questCard = () => {
+      if (!game.quest) return card(row('mision', 'Misión', action('mision', 'mision', 'Pedir', () => goQuest($)), 'Una tarea corta con buen premio'))
+      const { have, n } = game.quest
+      const ready = questDone(game)
+      return (ready ? callCard : card)(
+        row('mision', questText(), ready ? button('cobrar-mision', 'Cobrar', () => goQuest($), true) : <Text weight="semibold">{`${have}/${n}`}</Text>, questPrize()),
+        !ready && line(button('dejar-mision', 'Dejarla (otra en 1 h)', () => trade($, 'dejarMision'))),
+      )
+    }
     /** Christmas: what to do is on top, what for right under it. */
     const x = xmasOf(game, now)
     const daysText = () => daysLeft(now) === 1 ? 'Termina hoy' : `Quedan ${daysLeft(now)} días`

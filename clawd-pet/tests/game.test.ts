@@ -973,9 +973,39 @@ test('amigos: se piden por apodo, se aceptan, se quitan con un sí, y el amigo d
   await band.unmount()
 })
 
+test('una actividad no se corta: la que sigue espera, y nada queda congelado', async ($, on) => {
+  const w = world(on, { game: at(1) })
+  await boot($)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
+  await w.clock.advance(1000)
+  const now = async () => (await clip(band)).alt as string
+  await run($, 'talar')
+  await w.clock.advance(100)
+  const first = await clip(band)
+  await run($, 'cazar')
+  await $.prompt.submit({ text: 'hola' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'x', description: 'x' } as never)
+  await w.clock.advance(500)
+  expect((await clip(band)).source).toBe(first.source)
+  expect(await now()).toMatch(/talando/)
+  let hunted = -1
+  for (let i = 0; i < 400 && hunted < 0; i++) { await w.clock.advance(50); if (/cazando/.test(await now())) hunted = i }
+  expect(hunted).toBeGreaterThan(0)
+  await band.unmount()
+})
+
+test('las señales dicen cuánto peligro hay', async ($, on) => {
+  const w = world(on, { game: at(1, { life: 1 }) })
+  await boot($)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  expect(await bag.find({ type: 'Text', text: /^Peligro$|^Advertencia$/ })).toBeDefined()
+  expect((await bag.findAll({ type: 'Svg' })).some((x: any) => /^(Peligro|Advertencia)$/.test(x.props.alt))).toBe(true)
+  await bag.unmount()
+})
+
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 50
+  let build = 51
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return { text: '' } })
@@ -999,6 +1029,8 @@ test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   await w.clock.advance(100)
   expect(w.programs.ran.at(-1)).toEqual(['claude', 'plugin', 'update', 'clawdsito@clawdsito'])
   expect(commands).toEqual(['reload-plugins'])
+  expect(await bag.find({ type: 'Text', text: /^Ya se instaló. Falta un paso/ })).toBeDefined()
+  expect(await bag.find({ type: 'Text', text: /reload-plugins en el chat/ })).toBeDefined()
   await bag.unmount()
 })
 

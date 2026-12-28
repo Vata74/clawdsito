@@ -686,13 +686,14 @@ type Step = { clip: string; until?: number; to?: number; speed?: number }
 let step: Step = { clip: 'stand', until: 0 }
 let stepAt = 0
 let plan: Step[] = []
-let shot: { clip: string; until: number; next?: string } | null = null
+/** The clip on stage. A `job` is something Clawd was sent to do: nothing cuts it short. */
+let shot: { clip: string; until: number; next?: string; job?: true } | null = null
 // a job of the game (mining) runs to its end: what Claude does meanwhile does not cut it
 /** The fights have no pictures made ahead (they would be thousands): blocks draw them everywhere. */
 /** The pictures made ahead have Clawd's own colour and the first six hats; anything else is drawn in blocks. */
 const PICTURE_HATS = ['wizard', 'ninja', 'tophat', 'cowboy', 'astronaut', 'crown']
 const hasPicture = (name: string) => !colorOn() && (!hatOn() || PICTURE_HATS.includes(hatOn()!)) && (!GAME_SPRITES[spriteOf(name)] || PICTURED.has(spriteOf(name)))
-const onJob = () => !!shot && !!GAME_SPRITES[shot.clip]
+const onJob = () => !!shot?.job && (clockNow() < shot.until || !!shot.next)
 let desk = 'laptop'
 let playing = 'stand'
 let playingAt = 0
@@ -972,7 +973,7 @@ function stepDone(now: number): boolean {
 
 /** Advances Clawd by one tick; true when the clip on screen changed. */
 function settle(now: number): boolean {
-  if (shot && now >= shot.until) shot = shot.next ? { clip: shot.next, until: now + clipMs(shot.next) } : null
+  if (shot && now >= shot.until) shot = shot.next ? { clip: shot.next, until: now + clipMs(shot.next), job: shot.job } : null
   const mood = moodNow(now)
   if (mood !== shownMood && WORK_MOODS.has(mood) && WORK_MOODS.has(shownMood)) {
     // one tool to the next: Clawd carries on with what it is doing, the next move fits the new job
@@ -1157,7 +1158,7 @@ function follow(plugin: string, key: string, value: unknown): boolean {
     if (!got?.at || got.at <= cheeredAt) return false
     const fresh = cheeredAt > 0
     cheeredAt = got.at
-    if (!fresh) return false
+    if (!fresh || onJob()) return false
     shot = { clip: or('danceCine', 'danceOnce'), until: clockNow() + clipMs(or('danceCine', 'danceOnce')) }
     playing = ''
     note = `🏆 ${got.name ?? ''}!`
@@ -1171,7 +1172,7 @@ function follow(plugin: string, key: string, value: unknown): boolean {
     replayOpen = !!r.isOpen
     const moved = replayOpen && was && typeof r.index === 'number' && r.index !== replayIndex
     replayIndex = typeof r.index === 'number' ? r.index : -1
-    if (moved) {
+    if (moved && !onJob()) {
       shot = { clip: 'point', until: clockNow() + clipMs('point') } // a new step: Clawd points at it
       playing = ''
     }
@@ -1446,7 +1447,8 @@ function waitMs(now: number): number | null {
   let k = n + 1
   while (k < n + len && at(k) === at(n)) k++
   if (!c.loop && !shot && k >= len) return Math.max(TICK_MS, Math.min(1000, stepLeft(now)))
-  return Math.max(TICK_MS, Math.min(1000, playingAt + k * frameMs - now))
+  // a clip played once must not stay frozen on its last frame: wake the moment it ends
+  return Math.max(shot ? 1 : TICK_MS, Math.min(1000, playingAt + k * frameMs - now, shot ? shot.until - now : 1000))
 }
 
 /** Runs one tick, then waits until the next is due; an event that wakes Clawd calls kick. */
@@ -1702,7 +1704,7 @@ async function ask($: Dollar, op: string, body: Record<string, unknown> = {}): P
   if (Number.isFinite(got?.build)) {
     const was = newBuild
     newBuild = got.build > BUILD
-    if (newBuild && !was) tell($, 'Hay una versión nueva. Se actualiza con un botón, desde el menú.')
+    if (newBuild && !was) tell($, 'Hay una versión nueva. Se instala con un botón, desde el menú.')
   }
   if (typeof got?.error !== 'string') return got ?? NO_LINK
   if (got.error === UNLINKED) await unlink($)
@@ -1774,18 +1776,30 @@ function leveled($: Dollar, before: number) {
 }
 
 /** Plays a job of the game: its clip, then how it went, then what there is to say. */
+type Work = { clip: string; next: string | undefined; doing: string; then: () => void }
+/** What it was sent to do while still busy: each waits for the one before to end. */
+const waiting: Work[] = []
 function act($: Dollar, clip: string, next: string | undefined, doing: string, then: () => void) {
-  const now = clockNow()
+  lastActive = clockNow()
   pet.hidden = false
-  lastActive = now
+  const work = { clip, next, doing, then }
+  if (onJob()) waiting.push(work)
+  else startWork($, work)
+}
+function startWork($: Dollar, { clip, next, doing, then }: Work) {
+  const now = clockNow()
   crewDoing = doing.replace('…', '')
   facing = 1 // whatever it works on or fights is drawn on its right
-  shot = { clip, until: now + clipMs(clip), next }
+  shot = { clip, until: now + clipMs(clip), next, job: true }
   playing = ''
   const ms = clipMs(clip) + (next ? clipMs(next) : 0)
   say($, doing, '#efb154', ms)
   $.clock.after(ms, () => {
+    shot = null
     then()
+    const after = waiting.shift()
+    if (after) startWork($, after)
+    else kick($)
     $.ui.invalidate('ui.render')
   })
   kick($)
@@ -2127,11 +2141,35 @@ const GOOGLE_URL = 'https://www.google.com/device'
 type Login = { device: string; code: string; until: number; every: number }
 let login: Login | null = null
 let loginTimer: Timer | undefined
+// --- road signs: a triangle for each degree of danger, told apart by color and by mark ---
+type Danger = 'precaucion' | 'advertencia' | 'peligro'
+const DANGER: Record<Danger, { label: string; color: string; edge: string; mark: string[] }> = {
+  precaucion: { label: 'Precaución', color: '#f5c84b', edge: '#a87414', mark: ['.#.', '.#.', '.#.', '.#.', '...', '.#.'] },
+  advertencia: { label: 'Advertencia', color: '#f0883e', edge: '#9c4a12', mark: ['#.#', '#.#', '#.#', '#.#', '...', '#.#'] },
+  peligro: { label: 'Peligro', color: '#e5484d', edge: '#8a1c20', mark: ['#...#', '.#.#.', '..#..', '.#.#.', '#...#'] },
+}
+const SIGN = { width: 17, height: 15 }
+const signSvg = (kind: Danger) => {
+  const { color, edge, mark } = DANGER[kind]
+  const dot = (left: number, y: number, width: number, fill: string) => `<rect x="${left}" y="${y}" width="${width}" height="1" fill="${fill}"/>`
+  let out = ''
+  for (let y = 0; y < SIGN.height; y++) {
+    const half = Math.min(8, Math.floor((y + 1) * 0.6))
+    out += dot(8 - half, y, half * 2 + 1, edge)
+    if (y > 1 && y < SIGN.height - 1 && half > 0) out += dot(9 - half, y, half * 2 - 1, color)
+  }
+  const top = SIGN.height - 3 - mark.length
+  mark.forEach((row, y) => [...row].forEach((c, i) => { if (c === '#') out += dot(8 - (row.length - 1) / 2 + i, top + y, 1, kind === 'peligro' ? '#ffffff' : '#1f1a14') }))
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIGN.width} ${SIGN.height}" shape-rendering="crispEdges">${out}</svg>`
+}
+
 // --- updating: the plugin asks Claude Code to fetch the new version and to load it ---
 const PLUGIN = 'clawdsito@clawdsito'
-const ALERT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11 10" shape-rendering="crispEdges"><rect x="5" y="0" width="1" height="1" fill="#efb154"/><rect x="4" y="1" width="1" height="1" fill="#efb154"/><rect x="5" y="1" width="1" height="1" fill="#efb154"/><rect x="6" y="1" width="1" height="1" fill="#efb154"/><rect x="4" y="2" width="1" height="1" fill="#efb154"/><rect x="5" y="2" width="1" height="1" fill="#efb154"/><rect x="6" y="2" width="1" height="1" fill="#efb154"/><rect x="3" y="3" width="1" height="1" fill="#efb154"/><rect x="4" y="3" width="1" height="1" fill="#efb154"/><rect x="5" y="3" width="1" height="1" fill="#141413"/><rect x="6" y="3" width="1" height="1" fill="#efb154"/><rect x="7" y="3" width="1" height="1" fill="#efb154"/><rect x="3" y="4" width="1" height="1" fill="#efb154"/><rect x="4" y="4" width="1" height="1" fill="#efb154"/><rect x="5" y="4" width="1" height="1" fill="#141413"/><rect x="6" y="4" width="1" height="1" fill="#efb154"/><rect x="7" y="4" width="1" height="1" fill="#efb154"/><rect x="2" y="5" width="1" height="1" fill="#efb154"/><rect x="3" y="5" width="1" height="1" fill="#efb154"/><rect x="4" y="5" width="1" height="1" fill="#efb154"/><rect x="5" y="5" width="1" height="1" fill="#141413"/><rect x="6" y="5" width="1" height="1" fill="#efb154"/><rect x="7" y="5" width="1" height="1" fill="#efb154"/><rect x="8" y="5" width="1" height="1" fill="#efb154"/><rect x="2" y="6" width="1" height="1" fill="#efb154"/><rect x="3" y="6" width="1" height="1" fill="#efb154"/><rect x="4" y="6" width="1" height="1" fill="#efb154"/><rect x="5" y="6" width="1" height="1" fill="#141413"/><rect x="6" y="6" width="1" height="1" fill="#efb154"/><rect x="7" y="6" width="1" height="1" fill="#efb154"/><rect x="8" y="6" width="1" height="1" fill="#efb154"/><rect x="1" y="7" width="1" height="1" fill="#efb154"/><rect x="2" y="7" width="1" height="1" fill="#efb154"/><rect x="3" y="7" width="1" height="1" fill="#efb154"/><rect x="4" y="7" width="1" height="1" fill="#efb154"/><rect x="5" y="7" width="1" height="1" fill="#efb154"/><rect x="6" y="7" width="1" height="1" fill="#efb154"/><rect x="7" y="7" width="1" height="1" fill="#efb154"/><rect x="8" y="7" width="1" height="1" fill="#efb154"/><rect x="9" y="7" width="1" height="1" fill="#efb154"/><rect x="1" y="8" width="1" height="1" fill="#efb154"/><rect x="2" y="8" width="1" height="1" fill="#efb154"/><rect x="3" y="8" width="1" height="1" fill="#efb154"/><rect x="4" y="8" width="1" height="1" fill="#efb154"/><rect x="5" y="8" width="1" height="1" fill="#141413"/><rect x="6" y="8" width="1" height="1" fill="#efb154"/><rect x="7" y="8" width="1" height="1" fill="#efb154"/><rect x="8" y="8" width="1" height="1" fill="#efb154"/><rect x="9" y="8" width="1" height="1" fill="#efb154"/><rect x="0" y="9" width="1" height="1" fill="#efb154"/><rect x="1" y="9" width="1" height="1" fill="#efb154"/><rect x="2" y="9" width="1" height="1" fill="#efb154"/><rect x="3" y="9" width="1" height="1" fill="#efb154"/><rect x="4" y="9" width="1" height="1" fill="#efb154"/><rect x="5" y="9" width="1" height="1" fill="#efb154"/><rect x="6" y="9" width="1" height="1" fill="#efb154"/><rect x="7" y="9" width="1" height="1" fill="#efb154"/><rect x="8" y="9" width="1" height="1" fill="#efb154"/><rect x="9" y="9" width="1" height="1" fill="#efb154"/><rect x="10" y="9" width="1" height="1" fill="#efb154"/></svg>'
 const UPDATE_BY_HAND = 'No se pudo actualizar solo. Escribí /plugin, elegí clawdsito en Installed y Update now; después, /reload-plugins.'
 let updating = false
+/** Already downloaded, waiting for the person to load it. */
+let fetched = false
+let typed = false // the command that loads it is on the clipboard
 let updateError = ''
 /** Where this very Claude Code is: in the desktop app it is not on the path. */
 async function claudePaths($: Dollar): Promise<string[]> {
@@ -2159,8 +2197,12 @@ async function updateSelf($: Dollar) {
   updating = false
   if (!done) updateError = UPDATE_BY_HAND
   $.ui.invalidate('ui.render')
-  // it waits for the session to be idle, and this module ends with it
-  if (done) void $.command.run({ command: 'reload-plugins' }).catch(() => { updateError = 'Ya se bajó. Escribí /reload-plugins para usarla.'; $.ui.invalidate('ui.render') })
+  if (!done) return
+  // where Claude Code lets a plugin load itself, this module ends here; the desktop app leaves that to the person
+  await $.command.run({ command: 'reload-plugins' }).catch(() => null)
+  fetched = true
+  typed = await $.ui.copy({ text: '/reload-plugins' }).then(it => it.isCopied, () => false)
+  $.ui.invalidate('ui.render')
 }
 
 /** Opens Google's page in this computer's browser. Where it cannot, the menu has the link. */
@@ -3024,7 +3066,7 @@ export const register: Register = on => {
     bagTimer?.cancel()
     // while something counts down, a redraw a second only as long as the pane is on screen
     bagTimer = waits.length && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
-    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, updateError, bagTab, lookPart, draft, trying, naming, giftFor, dropFor, crewError, playError, login?.code, copied, account !== null, waits.length, game, crew], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, giftFor, dropFor, crewError, playError, login?.code, copied, account !== null, waits.length, game, crew], (key, value) => (RESTLESS.has(key) ? undefined : value))
     if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign) return bagDrawn.tree
     const { Box, Text, Button, Input, Link, Progress } = $.ui.resolve(e)
     // The app gives the pressed button its focus back at every redraw, and that breaks the wheel. Under
@@ -3040,11 +3082,17 @@ export const register: Register = on => {
       const { Svg } = $.ui.resolve(e)
       return <Svg source={ICONS[name]!} alt="" width={size} height={size} />
     }
-    const alertIcon = () => {
-      if (e.surface === 'terminal') return <Text color="#efb154">⚠</Text>
+    const signIcon = (kind: Danger, size = 2) => {
+      if (e.surface === 'terminal') return <Text color={DANGER[kind].color}>⚠</Text>
       const { Svg } = $.ui.resolve(e)
-      return <Svg source={ALERT} alt="Aviso" width={33} height={30} />
+      return <Svg source={signSvg(kind)} alt={DANGER[kind].label} width={SIGN.width * size} height={SIGN.height * size} />
     }
+    const danger = (kind: Danger, text: string) => (
+      <Box flexDirection="row" columnGap={1} alignItems="center">
+        <Box flexShrink={0}>{signIcon(kind)}</Box>
+        {stack(<Text size="footnote" weight="bold" color={DANGER[kind].color}>{DANGER[kind].label}</Text>, <Text size="footnote">{text}</Text>)}
+      </Box>
+    )
     const face = (hat: string, color: string, size: number) => {
       if (e.surface === 'terminal') return null
       const { Svg } = $.ui.resolve(e)
@@ -3221,7 +3269,7 @@ export const register: Register = on => {
               wait > 0 && dim(`Puede volver a entrar en ${clockText(wait)}.`),
             ),
             stack(
-              <Text size="footnote" weight="semibold">Recomendado, no obligatorio</Text>,
+              <Text size="footnote" weight="semibold">Recomendado</Text>,
               ...advice.map(([ok, text, have]) => need(ok, text, have)),
               advice.every(([ok]) => ok) && good('Está listo para pelear.'),
             ),
@@ -3246,7 +3294,9 @@ export const register: Register = on => {
           dim(lost[1] === 0 ? 'No pierde vida' : `Pierde de ${lost[0]} a ${lost[1]} de vida`),
           dim(`Gana de ${num(coins[0])} a ${num(coins[1])} monedas`),
         )),
-        lost[0] >= game.life ? warn('Con esta vida no aguanta: curalo antes.') : lost[1] >= game.life ? warn(`Peligroso: le quedan ${game.life} de vida y puede caer.`) : null,
+        lost[0] >= game.life ? danger('peligro', `Con ${game.life} de vida no aguanta. Curalo antes.`)
+          : lost[1] >= game.life ? danger('advertencia', `Le quedan ${game.life} de vida y puede caer.`)
+            : game.life - lost[1] < max * 0.2 ? danger('precaucion', `Puede quedar con ${game.life - lost[1]} de vida.`) : null,
       )
       const jobWait = waitOf(game, 'trabajo', now)
       const JOB_ICONS: Record<Job, string> = { talar: 'tronco', pescar: 'pez', recoger: 'manzana', minar: 'pico' }
@@ -3265,7 +3315,7 @@ export const register: Register = on => {
             game.life < max && game.potions === 0 && !game.items.pan && dim(`Para curarlo, comprá una poción en la tienda: ${POTION} monedas.`),
           )}
           {title('Pelear', 'Al morir se pierde un nivel')}
-          {game.area > 1 && stack(dim('Dónde pelear: más lejos hay más premio y más peligro.'), line(...AREAS.slice(0, game.area).map((_, i) => button(`area-${i + 1}`, `Área ${i + 1}`, () => trade($, 'viajar', { area: i + 1 }), game.here === i + 1))))}
+          {game.area > 1 && stack(dim('Dónde pelear'), line(...AREAS.slice(0, game.area).map((_, i) => button(`area-${i + 1}`, `Área ${i + 1}`, () => trade($, 'viajar', { area: i + 1 }), game.here === i + 1))))}
           {outing('cazar', 'Cazar', 'Cazar', hunting)}
           {outing('aventura', 'Aventura', 'Aventurarse', venture)}
           {game.quiz ? card(
@@ -3621,7 +3671,7 @@ export const register: Register = on => {
             ? row('amigos', a.nick, button(`cancelar-pedido-${a.id}`, 'Cancelar', () => readCrew($, 'quitarAmigo', { other: a.id })), 'Falta que acepte')
             : stack(row('amigos', a.nick, null, 'Quiere ser tu amigo'), line(button(`aceptar-amigo-${a.id}`, 'Aceptar', () => readCrew($, 'aceptarAmigo', { other: a.id }), true), button(`rechazar-amigo-${a.id}`, 'Rechazar', () => readCrew($, 'quitarAmigo', { other: a.id }))))))}
           {title('Agregar un amigo')}
-          {card(field('agregar', 'Su apodo: ', 'Beto', 'agregar', nick => readCrew($, 'agregar', { nick })), dim(`Tu apodo es ${crew.nick}. Solo se ven quienes se aceptan: tus amigos no ven a tus otros amigos.`))}
+          {card(field('agregar', 'Su apodo: ', 'Beto', 'Agregar', nick => readCrew($, 'agregar', { nick })), dim(`Tu apodo: ${crew.nick}`))}
           {title(crew.name, String(ranking(crew).length - 1))}
           {ranking(crew).map((p, i) => (
             card(
@@ -3678,10 +3728,10 @@ export const register: Register = on => {
         {newBuild && (
           <Box flexDirection="column" rowGap="sm" paddingX="sm" paddingY="sm" borderStyle="round" borderColor="#efb154" backgroundColor={e.surface === 'terminal' ? undefined : '#efb15433'}>
             <Box flexDirection="row" columnGap={1} alignItems="center">
-              {alertIcon()}
-              {stack(<Text weight="bold" color="#efb154">Hay una versión nueva</Text>, dim(updating ? 'Actualizando, tarda unos segundos…' : 'Tu partida sigue igual.'))}
+              {signIcon('precaucion')}
+              {stack(<Text weight="bold" color="#efb154">{fetched ? 'Ya se instaló. Falta un paso' : 'Hay una versión nueva'}</Text>, <Text size="footnote">{fetched ? `${typed ? 'Pegá' : 'Escribí'} /reload-plugins en el chat y apretá Enter.${typed ? ' Ya está copiado.' : ''}` : updating ? 'Actualizando, tarda unos segundos…' : 'Tu partida sigue igual.'}</Text>)}
             </Box>
-            {!updating && line(button('actualizar-clawd', 'Actualizar ahora', () => { void updateSelf($) }, true))}
+            {!updating && !fetched && line(button('actualizar-clawd', 'Actualizar ahora', () => { void updateSelf($) }, true))}
             {updateError !== '' && <Text size="footnote">{updateError}</Text>}
           </Box>
         )}

@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { asGame, coinsOf, dig, levelOf, mine, mineWait, MINE_MS, newGame, nextRank, rankOf } from '../hooks/game'
+import { asGame, coinsOf, collect, costOf, drink, JOB_MS, JOB_NAMES, JOBS, jobWait, levelOf, newGame, nextRank, priceOf, rankOf, sell, upgrade, work } from '../hooks/game'
 import { parseSong, songLine } from '../hooks/music'
 
 const NOW = 1_700_000_000_000
@@ -19,7 +19,7 @@ function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | 
   on('store.keys', async () => ({ value: [...store.keys()] }))
   on('store.delete', async (_: any, e: any) => ({ value: store.delete(e.key) }))
   on('store.set', async (_: any, e: any) => {
-    if (opts.full && e.key === 'game') throw new Error('store full')
+    if (opts.full && e.key === 'partida') throw new Error('store full')
     store.set(e.key, e.value)
     return { value: undefined }
   })
@@ -50,16 +50,16 @@ function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | 
   on('prompt.submit', async () => ({ text: 'hi' }))
   on('tool.call', async () => ({ result: 'ok', text: 'ok' }))
   on('turn.complete', async () => ({ text: '' }))
-  return { clock, store, opened, ran, player, sprites, game: () => asGame(store.get('game')) }
+  return { clock, store, opened, ran, player, sprites, game: () => asGame(store.get('partida') ?? store.get('game')) }
 }
 const boot = ($: any, surface = 'desktop') => $.session.start({ surface, isInteractive: true, cwd: '/work' })
 const run = async ($: any, command: string) => (await $.command.run({ command, args: '' })).text as string
 const clip = async (ui: any) => (await ui.findAll({ type: 'Svg' })).map((s: any) => s.props).find((p: any) => /^Clawd: /.test(p.alt))
 
-test('siempre sale piedra y nada fuera de rango', async () => {
+test('minando siempre sale piedra y nada fuera de rango', async () => {
   const best = new Set<string>()
   for (let i = 0; i < 4000; i++) {
-    const haul = dig()
+    const haul = work('minar')
     best.add(haul.best)
     expect(haul.items.piedra! >= 2 && haul.items.piedra! <= 5).toBe(true)
     expect(haul.coins >= 10 && haul.coins <= 25 && haul.xp >= 8 && haul.xp <= 12).toBe(true)
@@ -69,15 +69,15 @@ test('siempre sale piedra y nada fuera de rango', async () => {
 })
 
 test('minar suma, y la espera termina a los cinco minutos', async () => {
-  const haul = dig(() => 0)
-  const once = mine(newGame(), NOW, haul)
-  const twice = mine(once, NOW + MINE_MS, haul)
+  const haul = work('minar', 0, () => 0)
+  const once = collect(newGame(), NOW, haul)
+  const twice = collect(once, NOW + JOB_MS, haul)
   expect(once.items).toEqual({ piedra: 2, carbon: 1, hierro: 1, oro: 1, gema: 1 })
   expect(twice.items.piedra).toBe(4)
-  expect(mineWait(once, NOW)).toBe(MINE_MS)
-  expect(mineWait(once, NOW + MINE_MS)).toBe(0)
+  expect(jobWait(once, NOW)).toBe(JOB_MS)
+  expect(jobWait(once, NOW + JOB_MS)).toBe(0)
   // con el reloj atrasado un día, la espera sigue siendo de cinco minutos
-  expect(mineWait(once, NOW - 86_400_000)).toBe(MINE_MS)
+  expect(jobWait(once, NOW - 86_400_000)).toBe(JOB_MS)
 })
 
 test('el nivel y una partida dañada', async () => {
@@ -86,7 +86,7 @@ test('el nivel y una partida dañada', async () => {
   expect(levelOf(124).level).toBe(2)
   expect(levelOf(125).level).toBe(3)
   expect(asGame(null)).toEqual(newGame())
-  expect(asGame({ coins: 7, xp: 'x', items: { oro: 2, gema: -1, otra: 9 } })).toEqual({ ...newGame(), coins: 7, items: { oro: 2 } })
+  expect(asGame({ coins: 7, xp: 'x', items: { oro: 2, gema: -1 } })).toEqual({ ...newGame(), coins: 7, items: { oro: 2 } })
 })
 
 test('/minar guarda, anima entero aunque Claude trabaje, y muestra lo encontrado', async ($, on) => {
@@ -94,7 +94,7 @@ test('/minar guarda, anima entero aunque Claude trabaje, y muestra lo encontrado
   await boot($)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as never)
   expect(await run($, 'minar')).toMatch(/^Clawd trajo .*piedra\. \+\d+ monedas/)
-  expect(w.game().mined).toBe(1)
+  expect(w.game().done.minar).toBe(1)
   await w.clock.advance(300)
   const mining = await clip(ui)
   // el escritorio recibe los 38 cuadros, sin saltear ninguno por tamaño
@@ -118,9 +118,9 @@ test('descansa cinco minutos, y si no se puede guardar no regala nada', async ($
   const before = w.game()
   expect(await run($, 'minar')).toMatch(/descansando.*5:00/)
   expect(w.game()).toEqual(before)
-  await w.clock.advance(MINE_MS)
+  await w.clock.advance(JOB_MS)
   expect(await run($, 'minar')).toMatch(/trajo/)
-  expect(w.game().mined).toBe(2)
+  expect(w.game().done.minar).toBe(2)
 })
 
 test('sin lugar para guardar, avisa', async ($, on) => {
@@ -148,10 +148,10 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     expect(await bag.find({ type: 'Text', text: /^Hierro$/ })).toBeDefined()
     expect(await bag.find({ type: 'Text', text: /^Oro$/ })).toBeUndefined()
     await bag.press({ key: 'minar' })
-    expect(w.game().mined).toBe(1)
-    expect(await bag.find({ type: 'Text', text: /vuelve a minar en 5:00/ })).toBeDefined()
+    expect(w.game().done.minar).toBe(1)
+    expect(await bag.find({ type: 'Text', text: /vuelve a trabajar en 5:00/ })).toBeDefined()
     await w.clock.advance(61_000)
-    expect(await bag.find({ type: 'Text', text: /vuelve a minar en (4:0|3:5)/ })).toBeDefined()
+    expect(await bag.find({ type: 'Text', text: /vuelve a trabajar en (4:0|3:5)/ })).toBeDefined()
     await bag.unmount()
     await band.unmount()
   })
@@ -175,10 +175,10 @@ test('los rangos dan más monedas', async () => {
   expect(rankOf(400).name).toBe('Mítico')
   expect(nextRank(1)!.name).toBe('Aprendiz')
   expect(nextRank(100)).toBe(null)
-  const haul = { ...dig(() => 0), coins: 20 }
+  const haul = { ...work('minar', 0, () => 0), coins: 20 }
   expect(coinsOf(newGame(), haul)).toBe(20)
   expect(coinsOf({ ...newGame(), xp: 350 }, haul)).toBe(22) // nivel 5
-  expect(mine({ ...newGame(), xp: 350 }, NOW, haul).coins).toBe(22)
+  expect(collect({ ...newGame(), xp: 350 }, NOW, haul).coins).toBe(22)
 })
 
 for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
@@ -247,4 +247,120 @@ test('con música baila sin dormirse, y para cuando se corta', { timeoutMs: 20_0
   await w.clock.advance(60_000)
   expect(share() < 0.7).toBe(true)
   await ui.unmount()
+})
+
+test('los tres trabajos dan lo suyo, y la herramienta ayuda', async () => {
+  for (const job of JOB_NAMES) {
+    const kinds: readonly string[] = JOBS[job].items
+    const rare = (tier: number) => {
+      let n = 0
+      for (let i = 0; i < 6000; i++) {
+        const haul = work(job, tier)
+        expect(Object.keys(haul.items).every(item => kinds.includes(item))).toBe(true)
+        if (haul.items[kinds[2] as never]) n++
+        const common = haul.items[kinds[0] as never] as number
+        if (common < 2 + tier || common > 5 + tier) throw new Error(`${common}`)
+      }
+      return n / 6000
+    }
+    expect(Math.abs(rare(0) - 0.22)).toBeLessThan(0.04)
+    expect(Math.abs(rare(3) - 0.385)).toBeLessThan(0.04)
+  }
+})
+
+test('pasa lo guardado por la versión que solo minaba, y no pierde lo que no conoce', async () => {
+  const old = { v: 1, coins: 9, xp: 30, mined: 4, mineAt: NOW, items: { piedra: 3 } }
+  expect(asGame(old)).toEqual({ ...newGame(), coins: 9, xp: 30, jobAt: NOW, done: { minar: 4, talar: 0, pescar: 0 }, items: { piedra: 3 } })
+  expect(asGame(asGame(old))).toEqual(asGame(old))
+  expect(asGame({ ...old, casa: 1, items: { cosa: 2 } })).toMatchObject({ casa: 1, items: { cosa: 2 } })
+})
+
+test('mejorar cobra justo, y no se puede sin tener todo', async () => {
+  const rich = { ...newGame(), coins: 2000, items: { piedra: 15, madera: 10, sardina: 6, hierro: 4, miel: 4, pulpo: 4, oro: 2, ambar: 2, dorado: 2, perla: 1 } }
+  const one = upgrade(rich, 'cana')!
+  expect(one.coins).toBe(1900)
+  expect(one.tools).toEqual({ pico: 0, hacha: 0, cana: 1 })
+  expect(one.items.piedra).toBeUndefined()
+  expect(one.items.sardina).toBe(1)
+  const three = upgrade(upgrade(one, 'cana')!, 'cana')!
+  expect(three).toMatchObject({ coins: 0, tools: { cana: 3 }, items: { sardina: 1 } })
+  expect(costOf(three, 'cana')).toBe(null)
+  expect(upgrade(three, 'cana')).toBe(null)
+  expect(upgrade({ ...rich, coins: 99 }, 'pico')).toBe(null)
+  expect(upgrade({ ...rich, items: { ...rich.items, sardina: 4 } }, 'pico')).toBe(null)
+})
+
+test('vender y el café', async () => {
+  const g = { ...newGame(), coins: 60, jobAt: NOW + 1000, items: { gema: 2 } }
+  expect(priceOf('gema')).toBe(100)
+  expect(sell(g, 'gema', 1)).toMatchObject({ coins: 160, items: { gema: 1 } })
+  expect(sell(g, 'gema', 99)).toEqual({ ...g, coins: 260, items: {} })
+  expect(sell(g, 'oro', 1)).toBe(null)
+  expect(jobWait(drink(g, NOW)!, NOW)).toBe(0)
+  expect(drink(g, NOW + 5000)).toBe(null) // ya descansó
+  expect(drink({ ...g, coins: 59 }, NOW)).toBe(null)
+})
+
+for (const [job, sprite] of [['talar', 'Chopping'], ['pescar', 'Fishing']] as const)
+  test(`/${job} anima entero y comparte la espera`, async ($, on) => {
+    const w = world(on)
+    await boot($)
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as never)
+    expect(await run($, job)).toMatch(/^Clawd trajo .*(madera|sardina)\. /)
+    expect(w.game().done[job]).toBe(1)
+    await w.clock.advance(300)
+    const art = await clip(ui)
+    expect(art.source.match(/<g visibility/g).length).toBe(38)
+    expect(art.source.length).toBeLessThan(131_072)
+    expect(await run($, 'minar')).toMatch(/descansando/)
+    await ui.unmount()
+    await boot($, 'terminal')
+    const term = await $.ui.mount({ ...BAND, surface: 'terminal' } as never)
+    await w.clock.advance(JOB_MS)
+    w.sprites.length = 0
+    await run($, job)
+    await w.clock.advance(4600)
+    expect(w.sprites).toContain(sprite)
+    expect(w.sprites.some(s => /^Loot_/.test(s))).toBe(true)
+    await term.unmount()
+  })
+
+for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
+  test(`la tienda vende, mejora y compra: ${surface}`, async ($, on) => {
+    const w = world(on, { game: { ...newGame(), coins: 90, items: { piedra: 16, madera: 10, sardina: 5, carbon: 5 } } })
+    await boot($, surface)
+    expect(await run($, 'tienda')).toMatch(/90 monedas/)
+    expect(w.opened).toEqual(['clawd-mochila'])
+    const bag = await $.ui.mount({ ...BAG, surface } as never) as any
+    const says = async (text: RegExp) => !!(await bag.find({ type: 'Text', text }))
+    expect(await says(/Falta: 10 monedas/)).toBe(true)
+    await bag.press({ key: 'vender-todo-carbon' })
+    expect(w.game()).toMatchObject({ coins: 105, items: { piedra: 16 } })
+    expect(w.game().items.carbon).toBeUndefined()
+    await bag.press({ key: 'mejorar-pico' })
+    expect(w.game()).toMatchObject({ coins: 5, tools: { pico: 1 }, items: { piedra: 1 } })
+    expect(await says(/Pico de hierro/)).toBe(true)
+    expect(await says(/No está cansado/)).toBe(true)
+    await bag.press({ key: 'vender-piedra' })
+    expect(w.game().coins).toBe(6)
+    expect(await says(/No hay nada para vender/)).toBe(true)
+    await bag.press({ key: 'ver-mochila' })
+    await bag.press({ key: 'talar' })
+    expect(w.game().done.talar).toBe(1)
+    expect(await says(/vuelve a trabajar en 5:00/)).toBe(true)
+    await bag.unmount()
+  })
+
+test('comida y café se cobran una vez, y solo si sirven', async ($, on) => {
+  const w = world(on, { game: { ...newGame(), coins: 500, jobAt: NOW + JOB_MS } })
+  await boot($)
+  await run($, 'tienda')
+  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  await bag.press({ key: 'cafe' })
+  expect(w.game()).toMatchObject({ coins: 440, jobAt: 0 })
+  expect(await bag.find({ type: 'Text', text: /No está cansado/ })).toBeDefined()
+  await bag.press({ key: 'comida' })
+  expect(w.game().coins).toBe(425)
+  expect(await bag.find({ type: 'Text', text: /Está lleno/ })).toBeDefined()
+  await bag.unmount()
 })

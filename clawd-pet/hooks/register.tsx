@@ -1,7 +1,10 @@
 import type { Hook, Register, Timer } from 'claude-code'
 
-import { asGame, clockText, coinsOf, dig, levelOf, listItems, mine, mineWait, newGame, nextRank, ORE_NAMES, ORES, rankOf, TURN_XP } from './game'
-import type { Game } from './game'
+import {
+  asGame, canPay, clockText, COFFEE, coinsOf, collect, costOf, drink, FOOD, ITEM_NAMES, JOB_NAMES, JOBS, jobWait, levelOf, listItems,
+  newGame, nextRank, priceOf, rankOf, sell, spend, TIERS, TOOL_NAMES, TURN_XP, upgrade, work,
+} from './game'
+import type { Game, Item, Job, Tool } from './game'
 import { GAME_HEADS, GAME_SPRITES, ICONS } from './game-sprites'
 import { HATS, HEADS } from './hats'
 import { MUSIC_COMMANDS, parseSong, READ_SONG, songLine } from './music'
@@ -1568,17 +1571,22 @@ const BAG = 'clawd-mochila'
 const BAG_CELLS = 14 // the room the backpack's button takes at the band's right end
 let bagTimer: Timer | undefined
 
+// 'game' is where the first version, mining only, kept its save: read once, then left alone, since a
+// session still running that version would write back a save without what it does not know
+const GAME_KEY = 'partida'
+const savedGame = async ($: Dollar) => asGame((await $.store.get(GAME_KEY)) ?? (await $.store.get('game')))
+
 /** Changes the save over its latest copy: other sessions play the same game. */
 function changeGame($: Dollar, change: (game: Game) => Game): Promise<Game> {
   return serialized(async () => {
-    const next = change(asGame(await $.store.get('game')))
-    await $.store.set('game', next)
+    const next = change(await savedGame($))
+    await $.store.set(GAME_KEY, next)
     return (game = next)
   })
 }
 
 async function loadGame($: Dollar) {
-  game = asGame(await $.store.get('game'))
+  game = await savedGame($)
 }
 
 function leveled($: Dollar, before: number) {
@@ -1590,36 +1598,39 @@ function leveled($: Dollar, before: number) {
   $.ui.toast(`¡${nameOf()} llegó a nivel ${level}!${rank.name !== rankOf(old).name ? ` Ahora es ${rank.name}: ${rank.bonus}% más de monedas.` : ''}`)
 }
 
-async function goMining($: Dollar): Promise<string> {
+async function goWork($: Dollar, job: Job): Promise<string> {
   await syncClock($)
   const now = clockNow()
-  const haul = dig()
+  const { clip, doing, tool } = JOBS[job]
+  let haul = work(job)
   let wait = 0
   let before = 0
   let coins = 0
   try {
     await changeGame($, latest => {
-      wait = mineWait(latest, now)
+      wait = jobWait(latest, now)
+      if (wait > 0) return latest
+      haul = work(job, latest.tools[tool])
       before = latest.xp
       coins = coinsOf(latest, haul)
-      return wait > 0 ? latest : mine(latest, now, haul)
+      return collect(latest, now, haul)
     })
   } catch (err) {
     $.ui.log(`clawd-pet: game save failed: ${err}`)
-    return `No pude guardar la partida, así que ${nameOf()} no salió a minar. Probá de nuevo.`
+    return `No pude guardar la partida, así que ${nameOf()} no salió a ${job}. Probá de nuevo.`
   }
   if (wait > 0) {
     $.ui.invalidate('ui.render')
-    return `${nameOf()} está descansando. Puede volver a minar en ${clockText(wait)}.`
+    return `${nameOf()} está descansando. Puede volver a trabajar en ${clockText(wait)}.`
   }
   pet.hidden = false
   lastActive = now
-  facing = 1 // the rock is drawn on its right
+  facing = 1 // the rock, the tree and the water are drawn on its right
   const loot = `Loot_${haul.best}`
-  shot = { clip: 'Mining', until: now + clipMs('Mining'), next: loot }
+  shot = { clip, until: now + clipMs(clip), next: loot }
   playing = ''
-  const ms = clipMs('Mining') + clipMs(loot)
-  say($, 'minando…', '#efb154', ms)
+  const ms = clipMs(clip) + clipMs(loot)
+  say($, doing, '#efb154', ms)
   $.clock.after(ms, () => {
     say($, `+${listItems(haul.items)}`, '#77c3ab', 6000)
     leveled($, before)
@@ -1628,7 +1639,51 @@ async function goMining($: Dollar): Promise<string> {
   return `${nameOf()} trajo ${listItems(haul.items)}. +${coins} monedas, +${haul.xp} de experiencia.`
 }
 
-async function openBag($: Dollar) {
+/** A purchase or a sale: false when the latest save cannot pay for it, or cannot be saved. */
+async function trade($: Dollar, change: (game: Game) => Game | null): Promise<boolean> {
+  let done = false
+  try {
+    await changeGame($, latest => {
+      const next = change(latest)
+      done = next !== null
+      return next ?? latest
+    })
+  } catch (err) {
+    done = false
+    $.ui.log(`clawd-pet: game save failed: ${err}`)
+    $.ui.toast('No pude guardar la partida. Probá de nuevo.')
+  }
+  $.ui.invalidate('ui.render')
+  return done
+}
+
+async function buyTool($: Dollar, tool: Tool) {
+  if (!(await trade($, latest => upgrade(latest, tool)))) return
+  react($, or('sparkCine', 'startHop'))
+  say($, `¡${TOOL_NAMES[tool].toLowerCase()} ${TIERS[game.tools[tool]]}!`, '#efb154', 5000)
+  kick($)
+}
+
+async function buyFood($: Dollar) {
+  if (pet.food >= 95 || !(await trade($, latest => spend(latest, FOOD.price)))) return
+  addFood(FOOD.amount)
+  react($, 'excitedPick')
+  say($, '¡ñam!', '#77c3ab')
+  kick($)
+  await save($)
+}
+
+async function buyCoffee($: Dollar) {
+  await syncClock($)
+  if (!(await trade($, latest => drink(latest, clockNow())))) return
+  react($, 'startHop')
+  say($, '¡a seguir!', '#efb154')
+  kick($)
+}
+
+let bagTab: 'mochila' | 'tienda' = 'mochila'
+async function openBag($: Dollar, tab: typeof bagTab = 'mochila') {
+  bagTab = tab
   await loadGame($).catch(err => $.ui.log(`clawd-pet: game load failed: ${err}`))
   await $.ui.open({ id: BAG, title: 'Mochila' })
   $.ui.invalidate('ui.render')
@@ -1670,8 +1725,9 @@ async function controlMusic($: Dollar, action: MusicAction): Promise<boolean> {
 }
 
 const HELP = [
-  '/minar                              sale a minar (cada 5 minutos)',
-  '/mochila                            abre la mochila: minerales, monedas y nivel de aventura',
+  '/minar | /talar | /pescar           sale a trabajar (cada 5 minutos, uno por vez)',
+  '/mochila                            abre la mochila: lo que juntó, monedas y nivel',
+  '/tienda                             mejorar herramientas, comprar y vender',
   '/musica                             qué está sonando; /musica pausa | siguiente | anterior',
   '/clawd-pet                          mostrar u ocultar (se oculta solo hasta que termina la sesión)',
   '/clawd-pet feed | pat               darle de comer | mimarlo',
@@ -1873,7 +1929,9 @@ export const register: Register = on => {
     kick($)
     await $.command.register({ name: 'musica', description: 'Qué está sonando; pausa, siguiente o anterior' }).catch(err => $.ui.log(`clawd-pet: /musica unavailable: ${err}`))
     await $.command.register({ name: 'clawd-pet', description: 'Clawd: /clawd-pet help muestra los comandos' }).catch(err => $.ui.log(`clawd-pet: command unavailable: ${err}`))
-    await $.command.register({ name: 'minar', description: 'Clawd sale a minar (cada 5 minutos)' }).catch(err => $.ui.log(`clawd-pet: /minar unavailable: ${err}`))
+    for (const job of JOB_NAMES)
+      await $.command.register({ name: job, description: `Clawd sale a ${job} (un trabajo cada 5 minutos)` }).catch(err => $.ui.log(`clawd-pet: /${job} unavailable: ${err}`))
+    await $.command.register({ name: 'tienda', description: 'Abre la tienda de Clawd' }).catch(err => $.ui.log(`clawd-pet: /tienda unavailable: ${err}`))
     await $.command.register({ name: 'mochila', description: 'Abre la mochila de Clawd' }).catch(err => $.ui.log(`clawd-pet: /mochila unavailable: ${err}`))
     const commands = await $.command.list().catch(() => [])
     petAlias = !commands.some(c => c.name === 'pet' && c.plugin !== $.plugin.name)
@@ -1908,7 +1966,11 @@ export const register: Register = on => {
     return { text }
   })
 
-  on('command.run', { command: 'minar' }, async $ => ({ text: await goMining($) }))
+  on('command.run', { command: ['minar', 'talar', 'pescar'] }, async ($, e) => ({ text: await goWork($, e.command as Job) }))
+  on('command.run', { command: 'tienda' }, async $ => {
+    await openBag($, 'tienda')
+    return { text: `La tienda está abierta. Tenés ${game.coins} monedas.` }
+  })
   on('command.run', { command: 'musica' }, async ($, e) => {
     await readMusic($)
     if (!song) return { text: 'No encuentro ningún reproductor con música.' }
@@ -2300,7 +2362,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: BAG }, async ($, e) => {
     await syncClock($)
-    const wait = mineWait(game, clockNow())
+    const wait = jobWait(game, clockNow())
     bagTimer?.cancel()
     // while Clawd rests the pane counts down, a redraw a second only as long as it is on screen
     bagTimer = wait > 0 ? $.clock.after(Math.min(1000, wait), () => $.ui.invalidate('ui.render')) : undefined
@@ -2311,10 +2373,91 @@ export const register: Register = on => {
       const { Svg } = $.ui.resolve(e)
       return <Svg source={ICONS[name]!} alt="" width={size} height={size} />
     }
-    const found = ORES.filter(ore => game.items[ore]).reverse()
     const rank = rankOf(level)
     const next = nextRank(level)
     const control = (action: MusicAction, label: string) => <Button key={action} label={label} onPress={async () => { await controlMusic($, action) }} />
+    const tab = (name: typeof bagTab, label: string) => (
+      <Button key={`ver-${name}`} label={label} variant={bagTab === name ? 'primary' : undefined} onPress={() => { bagTab = name; $.ui.invalidate('ui.render') }} />
+    )
+    /** An icon and a name at the left, whatever goes with them at the right end. */
+    const row = (id: string, name: string, right: unknown, under?: string) => (
+      <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap={1}>
+        <Box flexDirection="row" columnGap={1} alignItems="center" flexShrink={1} minWidth={0}>
+          {icon(id, 24)}
+          <Box flexDirection="column" flexShrink={1} minWidth={0}>
+            <Text>{name}</Text>
+            {under && <Text dimColor>{under}</Text>}
+          </Box>
+        </Box>
+        <Box flexShrink={0}>{right}</Box>
+      </Box>
+    )
+    const held = (job: Job) => ([...JOBS[job].items] as Item[]).filter(item => game.items[item]).reverse()
+    const empty = JOB_NAMES.every(job => held(job).length === 0)
+    const bag = () => (
+      <Box flexDirection="column" rowGap={1}>
+        <Progress label={`Nivel ${level} · ${rank.name}`} value={into} max={need} valueText={`${into} de ${need}`} color="#d97757" />
+        <Text dimColor>
+          {rank.bonus > 0 ? `${rank.name}: ${rank.bonus}% más de monedas. ` : ''}
+          {next ? `En nivel ${next.level} pasa a ${next.name}: ${next.bonus}% más de monedas.` : 'Llegó al rango más alto.'}
+        </Text>
+        {wait > 0 ? (
+          <Text dimColor>Descansando: vuelve a trabajar en {clockText(wait)}</Text>
+        ) : (
+          <Box flexDirection="row" columnGap={1}>
+            {JOB_NAMES.map(job => <Button key={job} label={JOBS[job].label} variant="primary" onPress={() => goWork($, job)} />)}
+          </Box>
+        )}
+        {empty && <Text dimColor>Todavía no hay nada. Mandá a {nameOf()} a trabajar.</Text>}
+        {JOB_NAMES.filter(job => held(job).length).map(job => (
+          <Box flexDirection="column" rowGap={1}>
+            <Text bold>{{ minar: 'De la mina', talar: 'Del bosque', pescar: 'Del agua' }[job]}</Text>
+            {held(job).map(item => row(item, ITEM_NAMES[item], <Text bold>{game.items[item]}</Text>))}
+          </Box>
+        ))}
+      </Box>
+    )
+    const upgradeOf = (job: Job) => {
+      const tool: Tool = JOBS[job].tool
+      const tier = game.tools[tool]
+      const cost = costOf(game, tool)
+      const name = `${TOOL_NAMES[tool]} ${TIERS[tier]}`
+      if (!cost) return row(tool, name, <Text color="#77c3ab">Al máximo</Text>)
+      const missing = [
+        ...(game.coins < cost.coins ? [`${cost.coins - game.coins} monedas`] : []),
+        ...(Object.entries(cost.items) as [Item, number][]).filter(([item, n]) => (game.items[item] ?? 0) < n).map(([item, n]) => `${n - (game.items[item] ?? 0)} ${ITEM_NAMES[item].toLowerCase()}`),
+      ]
+      return (
+        <Box flexDirection="column">
+          {row(tool, name, canPay(game, cost) ? <Button key={`mejorar-${tool}`} label="Mejorar" variant="primary" onPress={() => buyTool($, tool)} /> : null)}
+          <Text dimColor>{`Pasa a ser ${TIERS[tier + 1]} por ${cost.coins} monedas, ${listItems(cost.items)}.`}</Text>
+          {missing.length > 0 && <Text color="#efb154">{`Falta: ${missing.join(', ')}.`}</Text>}
+        </Box>
+      )
+    }
+    const buy = (key: string, price: number, ready: boolean, no: string, onPress: () => Promise<void>) =>
+      !ready ? <Text dimColor>{no}</Text> : game.coins < price ? <Text dimColor>{`${price} monedas`}</Text> : <Button key={key} label={`${price} monedas`} onPress={onPress} />
+    const shop = () => (
+      <Box flexDirection="column" rowGap={1}>
+        <Text bold>Herramientas</Text>
+        <Text dimColor>Cada mejora trae una unidad más de lo común y 25% más de chance de lo raro.</Text>
+        {JOB_NAMES.map(upgradeOf)}
+        <Text bold>Comprar</Text>
+        {row('comida', 'Comida', buy('comida', FOOD.price, pet.food < 95, 'Está lleno', () => buyFood($)), `+${FOOD.amount}% de comida`)}
+        {row('cafe', 'Café', buy('cafe', COFFEE.price, wait > 0, 'No está cansado', () => buyCoffee($)), 'Corta el descanso')}
+        <Text bold>Vender</Text>
+        {empty && <Text dimColor>No hay nada para vender.</Text>}
+        {JOB_NAMES.flatMap(held).map(item => {
+          const n = game.items[item]!
+          return row(item, `${ITEM_NAMES[item]} · ${n}`, (
+            <Box flexDirection="row" columnGap={1} flexShrink={0}>
+              <Button key={`vender-${item}`} label="Uno" onPress={async () => { await trade($, latest => sell(latest, item, 1)) }} />
+              {n > 1 && <Button key={`vender-todo-${item}`} label="Todo" onPress={async () => { await trade($, latest => sell(latest, item, n)) }} />}
+            </Box>
+          ), `${priceOf(item)} ${priceOf(item) === 1 ? 'moneda' : 'monedas'} c/u`)
+        })}
+      </Box>
+    )
     return (
       <Box flexDirection="column" rowGap={1} paddingX={1} width="100%">
         <Box flexDirection="row" justifyContent="space-between" alignItems="center">
@@ -2324,28 +2467,12 @@ export const register: Register = on => {
             <Text color="#efb154">{game.coins} monedas</Text>
           </Box>
         </Box>
-        <Progress label={`Nivel ${level} · ${rank.name}`} value={into} max={need} valueText={`${into} de ${need}`} color="#d97757" />
-        <Text dimColor>
-          {rank.bonus > 0 ? `${rank.name}: ${rank.bonus}% más de monedas. ` : ''}
-          {next ? `En nivel ${next.level} pasa a ${next.name}: ${next.bonus}% más de monedas.` : 'Llegó al rango más alto.'}
-        </Text>
-        {wait > 0 ? (
-          <Text dimColor>Descansando: vuelve a minar en {clockText(wait)}</Text>
-        ) : (
-          <Button key="minar" label="Minar" variant="primary" onPress={() => goMining($)} />
-        )}
-        <Text bold>Minerales</Text>
-        {found.length === 0 && <Text dimColor>Todavía no hay nada. Mandá a {nameOf()} a minar.</Text>}
-        {found.map(ore => (
-          <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-            <Box flexDirection="row" columnGap={1} alignItems="center">
-              {icon(ore, 24)}
-              <Text>{ORE_NAMES[ore]}</Text>
-            </Box>
-            <Text bold>{game.items[ore]}</Text>
-          </Box>
-        ))}
-        {song && (
+        <Box flexDirection="row" columnGap={1}>
+          {tab('mochila', 'Mochila')}
+          {tab('tienda', 'Tienda')}
+        </Box>
+        {bagTab === 'tienda' ? shop() : bag()}
+        {bagTab === 'mochila' && song && (
           <Box flexDirection="column" rowGap={1}>
             <Text bold>{song.playing ? 'Sonando' : 'En pausa'}</Text>
             <Box flexDirection="column">

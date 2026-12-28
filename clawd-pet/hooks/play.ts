@@ -4,7 +4,7 @@
  */
 import {
   buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
-  addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
+  befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
 } from './game.ts'
 import type { Game, Job } from './game.ts'
 import { isCalled } from './events.ts'
@@ -79,7 +79,9 @@ const ACTS: Record<string, Act> = {
     const won = option === answer
     const xp = won ? trainXp(game.area, random) : 0
     const after = { ...game, quiz: null }
-    return { game: won ? learn(tally(after, 'acierto'), xp) : after, won, xp, answer }
+    const next = won ? learn(tally(after, 'acierto'), xp) : after
+    const met = won ? meetStray(next, random) : null
+    return { game: met ?? next, won, xp, answer, ...(met ? { stray: met.stray!.kind } : {}) }
   },
   curar: (game, { what }) => some(heal(game, what === 'pan' ? 'pan' : 'pocion')),
   entrar: (game, _, now) => some(enter(game, now)),
@@ -127,6 +129,13 @@ const ACTS: Record<string, Act> = {
   criar: (game, { mate }, now, random) => breed(game, amount(mate), now, random),
   carrera: (game, { rivals }, now, random) => race(game, Array.isArray(rivals) ? rivals : [], now, random),
   convocar: (game, { kind }, now) => (isCalled(kind) ? some(callEvent(game, kind, now)) : null),
+  mimar: (game, { how }, _, random) => (how === 'acariciar' || how === 'alimentar' ? some(soothePet(game, how, random)) : null),
+  adoptar: (game, _, __, random) => befriend(game, random),
+  pasear: (game, _, now) => some(walkPets(game, now)),
+  recibir: (game, _, now, random) => welcomePets(game, now, random),
+  fusionar: (game, { a, b }, _, random) => fusePets(game, amount(a), amount(b), random),
+  soltar: (game, { id }) => some(freePet(game, amount(id))),
+  torneo: (game, { rivals }, now, random) => petContest(game, Array.isArray(rivals) ? rivals : [], now, random),
   logros: game => cashCups(game),
   titulo: (game, { id }) => (id === '' || ownsTitle(game, id) ? { game: { ...game, title: id as string } } : null),
   comprarEpica: (game, { id }, now) => some(buyEpic(game, id, now)),

@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { addTale, asTales } from '../hooks/diary.ts'
 import {
   asGame, attackOf, buyBoost, buyBox, buyKey, buyPotions, collect, cook, craft, daily, dealsOf, defenseOf, duoReady, enchant, enter, farm, fromFirst, heal, JOB_NAMES, JOBS, join, JUICE,
-  candyReady, cashEvent, QUESTS, questDone, tierOf, learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuels, cashDuo, cashParty, profileOf, takeGifts, giveAway, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
+  cashGuild, raid, candyReady, cashEvent, QUESTS, questDone, tierOf, learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuels, cashDuo, cashParty, profileOf, takeGifts, giveAway, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
 } from '../hooks/game.ts'
 import { AREAS, areaOf, BOXES, countOf, DUNGEONS, GEAR, ITEMS, KINDS, PARTS } from '../hooks/world.ts'
 import { parseSong, songLine } from '../hooks/music.ts'
@@ -13,6 +13,8 @@ import { bossChance, drawEvent, EVENT, eventPrize, EVENTS, placeIn } from '../ho
 import { CAREER_NAMES, careerOf, careerNeed, practice } from '../hooks/careers.ts'
 import { CUPS, CUPS_ALL, cupsReady, cupsWon } from '../hooks/cups.ts'
 import { betCap, BETS, cardText, handOf, playBet, playTable } from '../hooks/bets.ts'
+import { asPets, befriendChance, fuseChance, PET } from '../hooks/pets.ts'
+import { goalOf, GOALS, goalsMet, weekEnds, weekOf } from '../hooks/guild.ts'
 import { asHorse, BREED, HORSE, HORSES, horseBoost, levelCap, trainCost } from '../hooks/horse.ts'
 import { dyeCost, HAT_LIST, ownsHat } from '../hooks/looks.ts'
 import { WARDROBE } from '../hooks/wardrobe.ts'
@@ -543,7 +545,7 @@ const KEY = 'S'.repeat(40)
 function server(on: any, w: ReturnType<typeof world>, mine?: any) {
   const s = {
     asked: [] as any[], up: true, gone: false, lost: false, refuse: '', signed: false, circle: true, game: mine ? asGame(mine) : newGame(), random: () => 0.5, now: () => w.clock.now() + 3_600_000,
-    asks: [] as any[], more: [] as any[], events: [] as any[], eventsOver: [] as any[], trigger: '',
+    asks: [] as any[], more: [] as any[], events: [] as any[], eventsOver: [] as any[], trigger: '', guild: null as any, guildAsks: [] as any[],
     duel: null as any, duels: [] as any[], gifts: [] as any[], group: null as any, state: null as Party | null, past: [] as any[], given: new Map<string, any>(), fight: null as any, duo: newDuo() as Duo,
     beto: { id: 2, nick: 'Beto', level: 70, area: 10, attack: 400, defense: 400, ready: true, can: true, key: true, doing: 'pescando', ago: 5000, name: 'Pinza', color: '#3dbec4', hat: 'vikingo' },
   }
@@ -588,6 +590,13 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
       if (!s.state!.end) s.state = hitParty(s.state!, 2, s.state!.step, 'mordida', () => 0.5)!
       if (s.state!.end) { s.past = [{ id: 7, dungeon: s.group.dungeon, won: s.state!.end === 'gana', life: s.state!.members[0]!.life, text: s.state!.text, coins: 20_000 }]; s.group = null }
     }
+    let extra: any = null
+    if (body.op === 'gremio') {
+      if (body.what === 'aceptar') { s.guild = { id: body.guild, name: 'Los pinza', owner: false, points: 90, total: 700, invited: [], members: [{ id: 2, nick: 'Beto', points: 90 }, { id: 1, nick: 'Vale', points: 0 }], rivals: [] }; s.guildAsks = [] }
+      if (body.what === 'asaltar') { const hit = raid(s.game, s.now(), s.random)!; s.game = hit.game; s.guild.points += hit.points; extra = { points: hit.points } }
+      if (body.what === 'cobrar') { const got = cashGuild(s.game, weekOf(s.now()), goalsMet(s.guild.points, 2), 700)!; s.game = got.game; extra = { coins: got.coins, epic: got.epic } }
+      if (body.what === 'irse') s.guild = null
+    }
     if (body.op === 'retar') s.fight = { id: 5, status: 'espera', role: body.role, mine: true, other: 2 }
     if (body.op === 'aceptar') s.fight.status = 'pelea'
     if (body.op === 'irse') s.fight = null
@@ -608,7 +617,7 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
     if (body.op === 'evento') s.events = s.events.map(x => (x.id === body.event ? { ...x, joined: true, people: x.people + 1 } : x))
     if (!s.circle) return say(200, shown)
     return say(200, {
-      ...shown, me: 1, nick: 'Vale', group: { name: 'Amigos' }, players: [{ ...profileOf(s.game, s.now()), id: 1, nick: 'Vale', ago: 0 }, s.beto, ...s.more], asks: s.asks,
+      ...shown, out: extra, guild: s.guild, guildAsks: s.guildAsks, me: 1, nick: 'Vale', group: { name: 'Amigos' }, players: [{ ...profileOf(s.game, s.now()), id: 1, nick: 'Vale', ago: 0 }, s.beto, ...s.more], asks: s.asks,
       party: s.group?.in.includes(1) ? { ...s.group, ...(s.group.status === 'pelea' ? { ...s.state, left: 290_000 } : { members: s.group.in.map(fighter) }) } : null,
       lobbies: s.group && !s.group.in.includes(1) ? [{ ...s.group, members: s.group.in.map(fighter) }] : [], parties: s.past.filter(p => p.id > body.seen?.party),
       duel: s.duel, duels: s.duels.filter(d => d.id > body.seen?.dueled), gifts: s.gifts.filter(g => g.id > body.seen?.gifted), events: s.events, eventsOver: s.eventsOver.filter(x => x.id > body.seen?.event),
@@ -1046,7 +1055,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 60
+  let build = 61
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1855,5 +1864,73 @@ test('oficios, logros y apuestas en el menú', async ($, on) => {
   await say($, 'tienda')
   await bag.press({ key: 'epica-galleta' })
   expect(waitOf(s.game, 'galleta', s.now())).toBeGreaterThan(0)
+  await bag.unmount()
+})
+
+test('mascotas: aparecen al entrenar, se miman, se adoptan, pasean, se fusionan y compiten', () => {
+  const quizzed = at(3, { done: { acierto: 2 }, quiz: { ask: '?', options: ['a'], answer: 'a' } })
+  const met = play(quizzed, 'contestar', { option: 'a' }, NOW, () => 0.9)!
+  expect([met.stray, met.game.stray!.left]).toEqual(['loro', 5])
+  expect(play({ ...quizzed, done: { acierto: 2, mascota: 1 } }, 'contestar', { option: 'a' }, NOW, () => 0.9)!.game.stray).toBe(null)
+  let game = met.game
+  for (let i = 0; i < 5; i++) game = play(game, 'mimar', { how: i % 2 ? 'acariciar' : 'alimentar' }, NOW, () => 0.9)?.game ?? game
+  expect(play({ ...game, stray: { ...game.stray!, left: 0 } }, 'mimar', { how: 'acariciar' }, NOW)).toBe(null)
+  expect(befriendChance(game.stray!)).toBeGreaterThan(befriendChance(met.game.stray!))
+  const kept = play(game, 'adoptar', {}, NOW, () => 0.5)!
+  expect([kept.won, kept.game.pets.length, kept.game.stray, kept.game.done.mascota]).toEqual([true, 1, null, 1])
+  expect(play(game, 'adoptar', {}, NOW, () => 0.99)!.game.pets.length).toBe(0)
+  const two = at(3, { pets: asPets([{ id: 1, kind: 'gato', tier: 2, skill: '', back: 0 }, { id: 2, kind: 'loro', tier: 2, skill: 'veloz', back: 0 }]) })
+  const out = play(two, 'pasear', {}, NOW)!.game
+  expect(out.pets.map(p => p.back - NOW)).toEqual([PET.trip, PET.fast])
+  expect([play(out, 'pasear', {}, NOW), play(out, 'recibir', {}, NOW), play(out, 'fusionar', { a: 1, b: 2 }, NOW)]).toEqual([null, null, null])
+  const back = play(out, 'recibir', {}, NOW + PET.fast)!
+  expect([back.pets, back.game.coins - out.coins > 0, back.game.pets.filter(p => p.back).length]).toEqual([1, true, 1])
+  expect(play(two, 'fusionar', { a: 1, b: 2 }, NOW, () => 0)!.game.pets).toEqual([{ id: 1, kind: 'gato', tier: 3, skill: 'veloz', back: 0 }])
+  expect(play(two, 'fusionar', { a: 1, b: 2 }, NOW, () => 0.99)!.game.pets.map(p => p.tier)).toEqual([2])
+  expect([play(two, 'fusionar', { a: 1, b: 1 }, NOW), play(two, 'soltar', { id: 9 }, NOW)]).toEqual([null, null])
+  expect([fuseChance(1), fuseChance(9)]).toEqual([1, 0.3])
+  const cup = play(two, 'torneo', { rivals: [{ name: 'Beto', tier: 1 }] }, NOW)!
+  expect([cup.order.length, play(cup.game, 'torneo', {}, NOW), play(at(3), 'torneo', {}, NOW)]).toEqual([5, null, null])
+  expect(asGame(JSON.parse(JSON.stringify(out)))).toEqual(out)
+})
+
+test('gremio: la semana arranca el lunes, los premios se cobran una vez y el asalto espera dos horas', () => {
+  const monday = Date.UTC(2026, 11, 28, 3) // las 0 en Argentina
+  expect([weekOf(monday) - weekOf(monday - 1), weekEnds(monday) - monday, weekEnds(monday - 1)]).toEqual([1, 7 * 86_400_000, monday])
+  expect([goalOf(0, 3), goalsMet(119, 3), goalsMet(120, 3), goalsMet(1e6, 3)]).toEqual([120, 0, 1, 3])
+  const hit = raid(at(3), NOW, () => 0)!
+  expect([hit.points, raid(hit.game, NOW + 1, () => 0), raid(at(3), NOW, () => 0.999)!.points]).toEqual([8, null, 20])
+  const one = cashGuild(at(3), 50, 1, 0)!
+  expect([one.epic, cashGuild(one.game, 50, 1, 0), cashGuild(one.game, 50, 3, 0)!.epic, cashGuild(one.game, 51, 1, 0)!.epic]).toEqual([GOALS[0].epic, null, GOALS[1].epic + GOALS[2].epic, 1])
+  expect(cashGuild(at(3), 50, 1, 15_000)!.coins).toBeGreaterThan(one.coins)
+})
+
+test('mascotas y gremio en el menú', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(4, { coins: 90_000, stray: { kind: 'gato', tier: 1, love: 90, food: 90, left: 2 }, pets: asPets([{ id: 1, kind: 'gato', tier: 1, skill: '', back: 0 }]) }))
+  s.guildAsks = [{ id: 4, name: 'Los pinza' }]
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await bag.press({ key: 'ver-mascotas' })
+  await bag.press({ key: 'acariciar' })
+  await bag.press({ key: 'adoptar' })
+  expect(s.game.pets.length).toBe(2)
+  await bag.press({ key: 'fusionar-1' })
+  expect(s.game.pets.map(p => p.tier)).toEqual([2])
+  await bag.press({ key: 'pasear' })
+  expect(s.game.pets[0]!.back).toBeGreaterThan(0)
+  await bag.press({ key: 'torneo' })
+  expect(s.game.done.torneo).toBe(1)
+  await say($, 'gremio')
+  await bag.press({ key: 'gremio-si-4' })
+  expect(await bag.find({ type: 'Text', text: 'Los pinza' })).toBeDefined()
+  await bag.press({ key: 'gremio-cobrar' })
+  expect(s.game.guild.met).toBe(1)
+  await bag.press({ key: 'asaltar' })
+  expect([s.game.done.asalto, s.guild.points]).toEqual([1, 104])
+  await bag.press({ key: 'gremio-irse' })
+  await bag.press({ key: 'gremio-irse-si' })
+  expect(await bag.find({ key: 'fundar' })).toBeDefined()
   await bag.unmount()
 })

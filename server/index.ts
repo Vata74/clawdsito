@@ -7,7 +7,8 @@ import { DUEL_PICK, DUEL_WAIT, drawWeapons, duelHit, duelPrize, giftCap, type We
 import { CANDY, DUNGEONS, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
 import { drawEvent, EVENT, isCalled, placeIn, type EventKind } from '../clawd-pet/hooks/events.ts'
-import { asGame, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
+import { asGame, bestPet, cashGuild, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
+import { type GuildView, goalsMet, GUILD, weekOf } from '../clawd-pet/hooks/guild.ts'
 import { play } from '../clawd-pet/hooks/play.ts'
 import { seasonOf } from '../clawd-pet/hooks/xmas.ts'
 import { BUILD, OLDEST } from '../clawd-pet/hooks/version.ts'
@@ -136,13 +137,38 @@ const partyView = (p: Group, profiles: { id: number; game: Game }[]) => ({
   members: p.state?.members.map(m => ({ id: m.id, life: m.life, max: m.max, gone: m.gone })) ?? p.players.map(id => { const game = profiles.find(x => x.id === id)?.game; return { id, life: game?.life, max: game && profileOf(game, 0).max, gone: false } }),
 })
 
-/** Los caballos de los amigos, para una carrera. */
-async function stable(me: Me) {
+/** Los caballos o las mejores mascotas de los amigos, para una carrera o un torneo. */
+async function rivalsOf(me: Me, best: (game: Game) => { tier: number; level?: number } | null) {
   if (!me.player) return []
   const own = me.player.id
   const ids = (await bondsOf(own)).filter(b => b.accepted).map(b => (b.low === own ? b.high : b.low))
   const all = ids.length ? ok(await db.from('players').select('nick,accounts(game)').in('id', ids)) as any[] : []
-  return all.flatMap(p => { const { horse } = asGame(one(p.accounts).game); return horse ? [{ name: p.nick, tier: horse.tier, level: horse.level }] : [] }).sort(() => Math.random() - 0.5).slice(0, 4)
+  return all.flatMap(p => { const it = best(asGame(one(p.accounts).game)); return it ? [{ name: p.nick, tier: it.tier, level: it.level ?? 0 }] : [] }).sort(() => Math.random() - 0.5).slice(0, 4)
+}
+type Guild = { id: number; name: string; owner: number; members: number[]; invited: number[]; week: number; points: Record<string, number>; total: number; version: number }
+const guildOf = async (id: number) => (ok(await db.from('guilds').select('*').contains('members', [id]).order('id').limit(1)) as Guild[])[0] ?? null
+const saveGuild = async (g: Guild, change: Partial<Guild>) => ok(await db.from('guilds').update({ ...change, version: g.version + 1 }).match({ id: g.id, version: g.version }).select('id'))!.length > 0
+/** Los puntos de esta semana; los de una anterior ya no cuentan. */
+const pointsOf = (g: Guild, now: number) => (g.week === weekOf(now) ? g.points : {})
+const sumOf = (points: Record<string, number>) => Object.values(points).reduce((a, b) => a + b, 0)
+/** El gremio propio y los de los amigos; de los demás no se cuenta nada. */
+async function guildView(id: number, friends: number[], now: number): Promise<{ guild: GuildView | null; guildAsks: { id: number; name: string }[] }> {
+  const [near, asks] = await Promise.all([
+    db.from('guilds').select('*').overlaps('members', [id, ...friends]).limit(20).then(ok),
+    db.from('guilds').select('id,name').contains('invited', [id]).limit(5).then(ok),
+  ])
+  const mine = (near as Guild[]).find(g => g.members.includes(id))
+  if (!mine) return { guild: null, guildAsks: asks as any[] }
+  const nicks = ok(await db.from('players').select('id,nick').in('id', mine.members)) as any[]
+  const points = pointsOf(mine, now)
+  return {
+    guildAsks: [],
+    guild: {
+      id: mine.id, name: mine.name, owner: mine.owner === id, points: sumOf(points), total: mine.total, invited: mine.invited,
+      members: nicks.map(p => ({ id: p.id, nick: p.nick, points: points[p.id] ?? 0 })).sort((a, b) => b.points - a.points),
+      rivals: (near as Guild[]).map(g => ({ name: g.name, points: sumOf(pointsOf(g, now)), mine: g === mine })).sort((a, b) => b.points - a.points),
+    },
+  }
 }
 type Happening = { id: number; host: number; kind: EventKind; players: number[]; version: number; ends_at: string }
 const pastEvent = (x: Happening, who: number) => ({ id: x.id, kind: x.kind, people: x.players.length, luck: luck(x.id, 0)(), place: placeIn(who, x.players, id => luck(x.id, id)()) })
@@ -232,7 +258,8 @@ async function view(me: Me, body: any = {}) {
     db.from('players').select('id,nick').in('id', bonds.filter(b => !b.accepted).map(otherIn)).then(ok),
     db.from('duels').select('host,guest,updated_at').or(`host.in.(${ids}),guest.in.(${ids})`).eq('status', 'fin').gt('updated_at', recent).then(ok),
   ])
-  const [events, eventsOver] = await Promise.all([
+  const [guilds, events, eventsOver] = await Promise.all([
+    guildView(id, [...friends].filter(x => x !== id), Date.now()),
     db.from('events').select('*').in('host', [...friends]).gt('ends_at', new Date().toISOString()).order('id').limit(10).then(ok),
     db.from('events').select('*').contains('players', [id]).lte('ends_at', new Date().toISOString()).gt('id', seen('event')).order('id', { ascending: false }).limit(3).then(ok),
   ])
@@ -242,7 +269,7 @@ async function view(me: Me, body: any = {}) {
   const last = ended![0] as Fight | undefined
   const role = f && roleOf(f, id)
   return {
-    ...shown(me), me: id, nick, group: { name: 'Amigos' },
+    ...shown(me), ...guilds, me: id, nick, group: { name: 'Amigos' },
     asks: bonds.filter(b => !b.accepted).map(b => ({ id: otherIn(b), nick: (asking as any[]).find(p => p.id === otherIn(b))?.nick ?? '', mine: b.asked_by === id })),
     players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, friend: friends.has(p.id), nick: p.nick, doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
     ended: last ? { id: last.id, won: last.status === 'gana', other: last.attacker === id ? last.defender : last.attacker, text: last.state.text, coins: last.status === 'gana' ? cashDuo(newGame(), last.id, true, now, luck(last.id, id))!.coins : 0 } : null,
@@ -374,10 +401,63 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     // lo que depende de los amigos lo pone el servidor, no quien pide
     if (body.act === 'convocar') inGroup(me)
     if (body.act === 'criar') args.mate = (await friendOf(me, args.other)).game.horse?.tier ?? 0
-    if (body.act === 'carrera') args.rivals = await stable(me)
+    if (body.act === 'carrera') args.rivals = await rivalsOf(me, game => game.horse)
+    if (body.act === 'torneo') args.rivals = await rivalsOf(me, bestPet)
     const out = await change(me, game => play(game, String(body.act), args, Date.now()))
     const event = out && !out.died ? await happen(me, String(body.act), body.args) : null
     return { ...shown(me), out: out && { ...out, game: undefined, ...(event ? { event } : {}) } }
+  },
+  /** Todo lo del gremio: crear, invitar, aceptar, rechazar, irse, asaltar y cobrar. */
+  async gremio(body) {
+    const me = await meOf(body.secret, body.build)
+    const my = inGroup(me)
+    await settle(me)
+    const now = Date.now()
+    let out: Record<string, unknown> | null = null
+    let mine = await guildOf(my.id)
+    if (body.what === 'crear') {
+      if (mine) refuse('Ya estás en un gremio.')
+      if (me.game.area < GUILD.area) refuse(`Se puede desde el área ${GUILD.area}.`)
+      if (me.game.coins < GUILD.cost) refuse(`Fundarlo sale ${num(GUILD.cost)} monedas.`)
+      const name = clean(body.name, 20) || refuse('Falta el nombre del gremio.')
+      const made = await db.from('guilds').insert({ name, owner: my.id, members: [my.id], week: weekOf(now) }).select('id').single()
+      if (made.error?.code === '23505') refuse('Ya hay un gremio con ese nombre.')
+      const { id } = ok(made) as any
+      if (!(await change(me, game => { const paid = spend(game, GUILD.cost); return paid && { game: paid } }))) { await db.from('guilds').delete().eq('id', id); refuse('No alcanzan las monedas.') }
+    } else if (body.what === 'aceptar' || body.what === 'rechazar') {
+      if (mine && body.what === 'aceptar') refuse('Ya estás en un gremio.')
+      for (let i = 0; i < 4; i++) {
+        const g = ok(await db.from('guilds').select('*').eq('id', count(body.guild, 1e15)).contains('invited', [my.id]).maybeSingle()) as Guild | null
+        if (!g) return refuse('Esa invitación ya no está.')
+        const invited = g.invited.filter(x => x !== my.id)
+        if (body.what === 'aceptar' && g.members.length >= GUILD.most) refuse('Ese gremio ya está completo.')
+        if (await saveGuild(g, body.what === 'aceptar' ? { invited, members: [...g.members, my.id] } : { invited })) break
+      }
+    } else {
+      if (!mine) return refuse('No estás en ningún gremio.')
+      const other = body.what === 'invitar' ? await friendOf(me, body.other) : null
+      if (other && (await guildOf(other.id))) refuse(`${other.nick} ya está en un gremio.`)
+      if (body.what === 'asaltar') {
+        const hit = await change(me, game => raid(game, now, Math.random)) ?? refuse('Todavía no podés asaltar de nuevo.')
+        out = { points: hit.points }
+      }
+      if (body.what === 'cobrar') {
+        const got = await change(me, game => cashGuild(game, weekOf(now), goalsMet(sumOf(pointsOf(mine!, now)), mine!.members.length), mine!.total)) ?? refuse('Todavía no hay nada para cobrar.')
+        out = { coins: got.coins, epic: got.epic }
+      }
+      for (let i = 0; mine && i < 6 && body.what !== 'cobrar'; i++) {
+        const members = mine.members.filter(x => x !== my.id)
+        const points = pointsOf(mine, now)
+        if (body.what === 'irse' && !members.length) { ok(await db.from('guilds').delete().match({ id: mine.id, version: mine.version }).select('id')); break }
+        if (other && mine.members.length + mine.invited.length >= GUILD.most) refuse('El gremio ya está completo.')
+        const next: Partial<Guild> = other ? { invited: [...new Set([...mine.invited, other.id])] }
+          : body.what === 'irse' ? { members, owner: mine.owner === my.id ? members[0]! : mine.owner }
+            : body.what === 'asaltar' ? { week: weekOf(now), points: { ...points, [my.id]: (points[my.id] ?? 0) + Number(out!.points) }, total: mine.total + Number(out!.points) } : {}
+        if (await saveGuild(mine, next)) break
+        mine = await guildOf(my.id)
+      }
+    }
+    return { ...(await view(me, body)), out }
   },
   async retar(body) {
     const me = await meOf(body.secret, body.build)

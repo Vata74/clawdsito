@@ -171,3 +171,24 @@ grant select, insert, update, delete on public.events to service_role;
 
 -- el dragón de Navidad es el 20
 alter table public.parties drop constraint parties_dungeon_check, add constraint parties_dungeon_check check (dungeon between 0 and 8 or dungeon = 20);
+
+-- gremios: hasta diez; `points` lleva lo que sumó cada uno en la semana `week`
+create table public.guilds (
+  id bigint generated always as identity primary key,
+  name text not null,
+  owner bigint not null,
+  members bigint[] not null,
+  invited bigint[] not null default '{}',
+  week int not null,
+  points jsonb not null default '{}',
+  total bigint not null default 0,
+  version int not null default 0,
+  created_at timestamptz not null default now(),
+  check (cardinality(members) between 1 and 10)
+);
+create unique index guilds_name on public.guilds (lower(name));
+create index guilds_members on public.guilds using gin (members);
+create index guilds_invited on public.guilds using gin (invited);
+alter table public.guilds enable row level security;
+revoke all on public.guilds from anon, authenticated;
+grant select, insert, update, delete on public.guilds to service_role;

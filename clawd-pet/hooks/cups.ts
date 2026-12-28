@@ -27,6 +27,9 @@ export const CUPS: Record<string, Cup> = {
   entrenar: cup('Varios', 'Entrenar', 'reloj', 'Aplicado', [5, 25, 100, 300, 800]),
   abrir: cup('Varios', 'Abrir cajas', 'caja0', 'Curioso', [5, 25, 100, 300, 800]),
   caballo: cup('Varios', 'Caballo de rango', 'caballo', 'Jinete', [1, 2, 3, 5, 8], g => g.horse?.tier ?? 0),
+  mascota: cup('Varios', 'Adoptar mascotas', 'gato', 'Amigo fiel', [1, 3, 8, 20, 40]),
+  torneoGanado: cup('Varios', 'Ganar torneos de mascotas', 'loro', 'Domador', [1, 3, 10, 30, 60]),
+  asalto: cup('Amigos', 'Asaltar con el gremio', 'castillo', 'Capitán', [1, 10, 40, 120, 300]),
   carreraGanada: cup('Varios', 'Ganar carreras', 'copa', 'Veloz', [1, 5, 20, 60, 150]),
   apuestaGanada: cup('Varios', 'Ganar apuestas', 'dado', 'Suertudo', [1, 10, 50, 200, 600]),
 }

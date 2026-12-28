@@ -8,6 +8,8 @@ import { asXmas, beatCandy, dress, findXmas, joinPresents, openDay, treeOf, unwr
 import type { Found, Xmas } from './xmas.ts'
 import { asHorse, breedHorse, type Horse, HORSE, horseBoost, levelCap, newHorse, otherKind, RACE_PRIZE, type Runner, runRace, trainCost } from './horse.ts'
 import { perkOf } from './careers.ts'
+import { asPets, asStray, befriendChance, contest, fuseChance, newStray, PET, type Pet, petHaul, rollSkill, soothe, type Stray } from './pets.ts'
+import { GOALS, guildLevel } from './guild.ts'
 import { asTable, type Table } from './bets.ts'
 import { titleText } from './cups.ts'
 import { type Called, type EventKind, eventPrize, type Prize } from './events.ts'
@@ -20,6 +22,7 @@ export const WAITS = {
   cazar: MIN, aventura: HOUR, trabajo: 5 * MIN, cultivar: 10 * MIN, entrenar: 15 * MIN,
   caja: 3 * HOUR, calabozo: 12 * HOUR, diario: 24 * HOUR - 10 * MIN, semanal: 7 * 24 * HOUR, mision: 3 * HOUR,
   criar: 12 * HOUR, carrera: 2 * HOUR, minijefe: 12 * HOUR, arena: 24 * HOUR - 10 * MIN, galleta: 2 * HOUR, apuesta: 20_000,
+  torneo: 12 * HOUR, asalto: 2 * HOUR,
 } as const
 export type Wait = keyof typeof WAITS
 
@@ -46,11 +49,13 @@ export type Game = {
   quest: Quest | null; streak: number; event: number; horse: Horse | null
   /** La experiencia de cada oficio, las monedas épicas, los escalones de logros ya cobrados, el título puesto, hasta cuándo dura el mega refuerzo y la mano de veintiuno. */
   jobs: Record<string, number>; epic: number; won: Record<string, number>; title: string; mega: number; table: Table | null
+  /** Las mascotas, la que está por decidirse, y la semana y los premios del gremio que ya cobró. */
+  pets: Pet[]; stray: Stray | null; guild: { week: number; met: number }
 }
 export const newGame = (): Game => ({
   v: 2, coins: 250, level: 1, xp: 0, life: 100, area: 1, here: 1, potions: 0, key: false, items: {}, gear: { espada: '', armadura: '' },
   enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0, horse: null,
-  jobs: {}, epic: 0, won: {}, title: '', mega: 0, table: null,
+  jobs: {}, epic: 0, won: {}, title: '', mega: 0, table: null, pets: [], stray: null, guild: { week: 0, met: 0 },
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -80,6 +85,7 @@ export function asGame(raw: unknown): Game {
     boxes: Array.isArray(g.boxes) ? g.boxes.filter((b: any) => count(b?.id) && count(b.n) && isGift(b.what)).map((b: any) => ({ id: count(b.id), giver: count(b.giver), what: b.what, n: count(b.n) })) : [],
     xmas: asXmas(g.xmas), quest: asQuest(g.quest), streak: count(g.streak), event: count(g.event), horse: asHorse(g.horse),
     jobs: counts(g.jobs), epic: count(g.epic), won: counts(g.won), title: titleText(g.title) ? g.title : '', mega: count(g.mega), table: asTable(g.table),
+    pets: asPets(g.pets), stray: asStray(g.stray), guild: { week: count(g.guild?.week), met: count(g.guild?.met) },
   }
   if (made.hat !== '' && !isHat(made.hat)) delete made.hat
   return { ...made, life: Math.max(1, count(g.life) || (g.life === undefined ? maxLife(made) : 1)) }
@@ -359,7 +365,7 @@ export const profileOf = (game: Game, now: number) => ({
   level: game.level, area: game.area, life: game.life, max: maxLife(game), attack: attackOf(game), defense: defenseOf(game), coins: game.coins,
   gear: (pieceOf(game, 'espada')?.stat ?? 0) + (pieceOf(game, 'armadura')?.stat ?? 0),
   enchant: (['espada', 'armadura'] as const).reduce((sum, slot) => sum + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0), 0),
-  ready: duoReady(game, now), candy: candyReady(game, now), can: partyReady(game, now), key: game.key, name: game.name, color: game.color, hat: game.hat ?? '', title: titleText(game.title), horse: game.horse?.tier ?? 0, horseLevel: game.horse?.level ?? 0,
+  ready: duoReady(game, now), candy: candyReady(game, now), can: partyReady(game, now), key: game.key, name: game.name, color: game.color, hat: game.hat ?? '', title: titleText(game.title), pet: bestPet(game)?.kind ?? '', petTier: bestPet(game)?.tier ?? 0, horse: game.horse?.tier ?? 0, horseLevel: game.horse?.level ?? 0,
 })
 /** Los regalos nuevos quedan cerrados hasta que los abre. Las versiones viejas del plugin no saben abrirlos: con `closed` en falso van derecho a la mochila. */
 export function takeGifts(game: Game, gifts: readonly { id: number; giver?: number; what: string; n: number }[], closed = true): Game | null {
@@ -420,6 +426,73 @@ export function race(game: Game, rivals: readonly Runner[], now: number, random:
   const coins = Math.round(RACE_PRIZE[place - 1]! * game.area ** 3)
   const after = rest(tally({ ...game, coins: game.coins + coins }, 'carrera'), 'carrera', now)
   return { order, place, coins, game: place === 1 ? tally(after, 'carreraGanada') : after }
+}
+// --- mascotas ---
+export const bestPet = (game: Game): Pet | null => game.pets.reduce<Pet | null>((best, p) => (!best || p.tier > best.tier ? p : best), null)
+/** A veces aparece una después de entrenar. La primera llega seguro a la tercera respuesta correcta. */
+export function meetStray(game: Game, random: () => number): Game | null {
+  if (game.stray || game.pets.length >= PET.most) return null
+  const first = !game.pets.length && !game.done.mascota && (game.done.acierto ?? 0) >= 3
+  return first || random() < PET.chance ? { ...game, stray: newStray(random) } : null
+}
+export const soothePet = (game: Game, how: 'acariciar' | 'alimentar', random: () => number): Game | null => {
+  const stray = game.stray && soothe(game.stray, how, random)
+  return stray ? { ...game, stray } : null
+}
+export function befriend(game: Game, random: () => number): { game: Game; won: boolean; kind: Pet['kind'] } | null {
+  const s = game.stray
+  if (!s || game.pets.length >= PET.most) return null
+  const won = random() < befriendChance(s)
+  const pet: Pet = { id: 1 + Math.max(0, ...game.pets.map(p => p.id)), kind: s.kind, tier: s.tier, skill: won ? rollSkill(random) : '', back: 0 }
+  return { won, kind: s.kind, game: won ? tally({ ...game, stray: null, pets: [...game.pets, pet] }, 'mascota') : { ...game, stray: null } }
+}
+/** Salen todas las que están en casa. */
+export const walkPets = (game: Game, now: number): Game | null =>
+  game.pets.some(p => !p.back) ? { ...game, pets: game.pets.map(p => (p.back ? p : { ...p, back: now + (p.skill === 'veloz' ? PET.fast : PET.trip) })) } : null
+export function welcomePets(game: Game, now: number, random: () => number): { game: Game; coins: number; items: Items; pets: number } | null {
+  const home = game.pets.filter(p => p.back && p.back <= now)
+  if (!home.length) return null
+  let coins = 0
+  let items: Items = {}
+  for (const p of home) {
+    const haul = petHaul(p, game.area, random)
+    coins += haul.coins
+    if (haul.box >= 0) items = add(items, { [BOXES[haul.box]!]: 1 })
+  }
+  return { coins, items, pets: home.length, game: tally({ ...game, coins: game.coins + coins, items: add(game.items, items), pets: game.pets.map(p => (home.includes(p) ? { ...p, back: 0 } : p)) }, 'paseo') }
+}
+/** Dos del mismo rango, las dos en casa. */
+export function fusePets(game: Game, a: number, b: number, random: () => number): { game: Game; won: boolean } | null {
+  const [one, two] = [a, b].map(id => game.pets.find(p => p.id === id && !p.back))
+  if (!one || !two || one === two || one.tier !== two.tier || one.tier >= PET.top) return null
+  const won = random() < fuseChance(one.tier)
+  const pets = game.pets.filter(p => p !== two).map(p => (p === one ? { ...one, tier: one.tier + (won ? 1 : 0), skill: one.skill || two.skill } : p))
+  return { won, game: tally({ ...game, pets }, won ? 'fusion' : 'fusionFallida') }
+}
+export const freePet = (game: Game, id: number): Game | null => (game.pets.some(p => p.id === id) ? { ...game, pets: game.pets.filter(p => p.id !== id) } : null)
+export function petContest(game: Game, rivals: readonly { name: string; tier: number }[], now: number, random: () => number) {
+  const pet = bestPet(game)
+  if (!pet || waitOf(game, 'torneo', now) > 0) return null
+  const { order, place } = contest(pet.tier, rivals, random)
+  const coins = Math.round(1.5 * RACE_PRIZE[place - 1]! * game.area ** 3)
+  const epic = place === 1 ? 1 : 0
+  const after = rest(tally({ ...game, coins: game.coins + coins, epic: game.epic + epic }, 'torneo'), 'torneo', now)
+  return { order, place, coins, epic, game: place === 1 ? tally(after, 'torneoGanado') : after }
+}
+
+// --- gremio ---
+export function raid(game: Game, now: number, random: () => number): { game: Game; points: number } | null {
+  if (waitOf(game, 'asalto', now) > 0) return null
+  return { points: between([8, 20], random), game: rest(tally(game, 'asalto'), 'asalto', now) }
+}
+/** Los premios de la semana que todavía no cobró. `met` y `total` los pone el servidor. */
+export function cashGuild(game: Game, week: number, met: number, total: number): { game: Game; coins: number; epic: number } | null {
+  const from = game.guild.week === week ? game.guild.met : 0
+  if (met <= from) return null
+  const steps = GOALS.slice(from, met)
+  const coins = Math.round(steps.length * 300 * game.area ** 3 * (1 + 0.05 * guildLevel(total)))
+  const epic = steps.reduce((sum, g) => sum + g.epic, 0)
+  return { coins, epic, game: { ...game, guild: { week, met }, coins: game.coins + coins, epic: game.epic + epic } }
 }
 /** Puede ir a un dragón 1 a 9, solo o en grupo: con la llave y sin esperas. */
 export const partyReady = (game: Game, now: number) => !!DUNGEONS[game.area - 1] && game.key && !game.fight && waitOf(game, 'calabozo', now) === 0

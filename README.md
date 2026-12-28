@@ -35,6 +35,8 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/oficios` | En qué se está haciendo bueno Clawd |
 | `/logros` | Los logros, que pagan monedas épicas y dejan títulos |
 | `/apuestas` | Dados, vasos, tragamonedas y veintiuno, con monedas del juego |
+| `/mascotas` | Las mascotas: pasearlas, fusionarlas y competir |
+| `/gremio` | El gremio: asaltar juntos y cobrar cada semana |
 | `/minijefe`, `/arena` | Llaman a los amigos a pelear juntos |
 | `/mision` | Pide una misión, muestra cómo va o la cobra |
 | `/navidad` | Regalos, árbol y calendario, del 1 de diciembre al 5 de enero |

@@ -11,12 +11,13 @@ import { GAME_HEADS, GAME_SPRITES, ICONS, PICTURED } from './game-sprites.ts'
 import { HEADS } from './hats.ts'
 import { WARDROBE as HATS } from './wardrobe.ts'
 import type { Hat } from './wardrobe.ts'
-import { dyeCost, HAT_LIST, isColor, isHat, ownsHat, progressOf, shadeOf, SKIN, SWATCHES } from './looks.ts'
+import { dyeCost, HAT_LIST, isColor, isHat, mixed, ownsHat, progressOf, shadeOf, SKIN, SWATCHES } from './looks.ts'
 import { play } from './play.ts'
 import type { Done } from './play.ts'
 import { BUILD } from './version.ts'
 import { agoText, asCrew, CREW_URL, ranking } from './crew.ts'
 import type { Crew, PartyView } from './crew.ts'
+import type { Art } from './mixer.tsx'
 import { duelHit, giftCap, WEAPONS } from './duel.ts'
 import type { Weapon } from './duel.ts'
 import { DUO, DUO_MOVES } from './duo.ts'
@@ -180,6 +181,27 @@ function portrait(hat: string, color: string): string {
     return moves > 1 ? `<g visibility="${i ? 'hidden' : 'visible'}"><animate attributeName="visibility" values="${values}" dur="${moves * 130}ms" calcMode="discrete" repeatCount="indefinite"/>${body}</g>` : body
   }).join('')
   return (portraits[key] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 11 30 30" shape-rendering="crispEdges">${groups}</svg>`)
+}
+
+/** Clawd standing with that hat, for the colour mixer: what is skin is left for it to paint. */
+function standing(hat: string | undefined): Art {
+  const { frames, colors } = dressed('Swaying', hat, '')
+  const rows: Art = []
+  const at = (x: number, y: number) => frames[0]![y * CW + x]!
+  const used = Array.from({ length: CW * CH }, (_, i) => i).filter(i => frames[0]![i] !== 255)
+  const [left, right] = [Math.min(...used.map(i => i % CW)), Math.max(...used.map(i => i % CW))]
+  for (let y = Math.floor(used[0]! / CW); y <= Math.floor(used.at(-1)! / CW); y++) {
+    const row: Art[number] = []
+    for (let x = left; x <= right; x++) {
+      const hex = at(x, y) === 255 ? '' : `#${colors[at(x, y)]!.toString(16).padStart(6, '0')}`
+      const tone = hex && (SKIN_TONES[hex] ?? hex)
+      const last = row.at(-1)
+      if (last?.[0] === tone) last[1]++
+      else row.push([tone, 1])
+    }
+    rows.push(row)
+  }
+  return rows
 }
 
 // --- terminal sub-pixels: a cell is 2x2 of them, each half a column wide and half a row tall ---
@@ -477,7 +499,7 @@ function svg(name: string, flip: boolean): string {
   let step = 1
   let out = svgOf(name, flip, step)
   while (out.length > 125_000 && step < 8) out = svgOf(name, flip, ++step)
-  svgCache[key] = out
+  if (!draft) svgCache[key] = out // a colour being tried passes by the dozen
   return out
 }
 
@@ -1945,8 +1967,6 @@ let bagTab: Tab = 'jugar'
 let selling = false // the backpack sells instead of counting
 /** Puts something on Clawd to see how it looks; nothing is bought, and it comes off by itself. */
 const RGB = ['#e0484d', '#3fb27f', '#4f9be8']
-/** A colour with one of its three parts (red, green, blue) changed. */
-const mixed = (color: string, part: number, value: number) => `#${[1, 3, 5].map((at, i) => (i === part ? Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, '0') : color.slice(at, at + 2))).join('')}`
 function tryOn($: Dollar, look: { color?: string; hat?: string }) {
   if (look.color !== undefined) draft = look.color
   if (look.hat !== undefined) trying = look.hat
@@ -2721,13 +2741,9 @@ export const register: Register = on => {
 
   // a click on the band: on Clawd, a pat; a flurry of them makes it dizzy
   on('ui.message', async ($, e, next) => {
-    const bar = /^barra-([0-2])$/.exec(e.element)
-    if (bar) {
-      const value = (e.data as { value?: unknown } | null)?.value
-      const now = game.color || SKIN
-      if (typeof value !== 'number' || !Number.isFinite(value)) return {}
-      const color = mixed(draft || now, Number(bar[1]), value)
-      tryOn($, { color: color === now ? '' : color })
+    if (e.element === 'mezcla') {
+      const color = (e.data as { color?: unknown } | null)?.color
+      if (typeof color === 'string' && /^#[0-9a-f]{6}$/.test(color)) tryOn($, { color: color === (game.color || SKIN) ? '' : color })
       return {}
     }
     if (e.element !== 'touch') return next(e)
@@ -3358,22 +3374,18 @@ export const register: Register = on => {
             ? <Button key={`muestra-${i}`} label={c} onPress={async () => { paint(c) }} />
             : <Button key={liveKey(`muestra-${i}`)} plain label={c} onPress={touch(`muestra-${i}`, () => paint(c))}>{dot(c, c === color)}</Button>)}
         </Box>,
-        ...(['Rojo', 'Verde', 'Azul'] as const).map((label, i) => (
-          <Box flexDirection="row" columnGap={1} alignItems="center">
-            {e.surface === 'desktop' ? [
-              <Box width="14%"><Text size="footnote">{label}</Text></Box>,
-              <Box width="70%"><Client key={`barra-${i}`} module="./slider.tsx" width="100%" height={1} props={{ value: rgb[i]!, color: RGB[i]! }} /></Box>,
-              <Text size="footnote" dimColor>{String(rgb[i])}</Text>,
-            ] : [
-              button(`${label}-menos`, '−', () => step(i, -8)),
-              <Box flexGrow={1}><Progress label={label} value={rgb[i]!} max={255} valueText={String(rgb[i])} color={RGB[i]!} /></Box>,
-              button(`${label}-mas`, '+', () => step(i, 8)),
-            ]}
-          </Box>
-        )),
+        ...(e.surface === 'desktop'
+          ? [<Client key="mezcla" module="./mixer.tsx" width="100%" height={4} props={{ color, art: standing(hatOn()) }} />]
+          : (['Rojo', 'Verde', 'Azul'] as const).map((label, i) => (
+            <Box flexDirection="row" columnGap={1} alignItems="center">
+              {button(`${label}-menos`, '−', () => step(i, -8))}
+              <Box flexGrow={1}><Progress label={label} value={rgb[i]!} max={255} valueText={String(rgb[i])} color={RGB[i]!} /></Box>
+              {button(`${label}-mas`, '+', () => step(i, 8))}
+            </Box>
+          ))),
         <Input key="color-escrito" label="Código: " placeholder={color} submitLabel="ver" onSubmit={async (value: string) => { const typed = `#${value.trim().toLowerCase().replace(/^#/, '')}`; if (/^#[0-9a-f]{6}$/.test(typed)) paint(typed); else tell($, 'El código de un color se escribe así: #3fb27f') }} />,
         isColor(color)
-          ? dim(draft ? `Probando ${color === SKIN ? 'el original' : color}. Miralo arriba, en Clawd.` : dyeCost(game) === 0 ? 'Tocá un color para probarlo. El primer cambio es gratis.' : `Tocá un color para probarlo. Cambiarlo sale ${num(dyeCost(game))} monedas; volver al original es gratis.`)
+          ? dim(draft ? `Probando ${color === SKIN ? 'el original' : color}` : dyeCost(game) === 0 ? 'Tocá un color para probarlo. El primer cambio es gratis.' : `Tocá un color para probarlo. Cambiarlo sale ${num(dyeCost(game))} monedas; volver al original es gratis.`)
           : warn('Muy oscuro: no se le verían los ojos.'),
         draft !== '' && line(
           isColor(color) && (cost <= game.coins ? button('pintar', cost ? `Pintarlo: ${num(cost)} monedas` : 'Pintarlo gratis', async () => { if (await trade($, 'color', { color })) { tryOn($, { color: '' }); react($, 'turning'); say($, '¡mirá mi color!') } }, true) : dim(`Te faltan ${num(cost - game.coins)} monedas`)),

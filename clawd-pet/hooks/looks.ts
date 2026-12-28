@@ -48,3 +48,5 @@ export const dyeCost = (game: Did) => (game.dyed === 0 ? 0 : 500 * game.area ** 
 export const SKIN = '#d97757'
 export const shadeOf = (color: string) => `#${channels(color).map(n => Math.round(n * 0.876).toString(16).padStart(2, '0')).join('')}`
 export const SWATCHES = ['#d97757', '#e0484d', '#ef8fb1', '#b06be0', '#6a6fe0', '#4f9be8', '#3dbec4', '#3fb27f', '#8bc34a', '#efc84a', '#a9774a', '#e9e6dc', '#8d939e', '#4b4f5c'] as const
+/** Un color con una de sus tres partes (rojo, verde, azul) cambiada. */
+export const mixed = (color: string, part: number, value: number) => `#${[1, 3, 5].map((at, i) => (i === part ? Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, '0') : color.slice(at, at + 2))).join('')}`

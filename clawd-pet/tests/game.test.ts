@@ -28,7 +28,7 @@ const panel = async ($: any, target: any) => {
     const drawn = (await bag.findAll({ type: 'Button' })).map((b: any) => b.key)
     return bag.press({ key: drawn.find((k: string) => k === key || k.startsWith(`${key}~`)) ?? key })
   }
-  return { press, ...Object.fromEntries(['drawn', 'find', 'findAll', 'input', 'pointer', 'key', 'unmount', 'update', 'redraw'].filter(name => bag[name]).map(name => [name, (...args: unknown[]) => bag[name](...args)])) } as any
+  return { press, ...Object.fromEntries(['drawn', 'find', 'findAll', 'input', 'pointer', 'post', 'key', 'unmount', 'update', 'redraw'].filter(name => bag[name]).map(name => [name, (...args: unknown[]) => bag[name](...args)])) } as any
 }
 
 function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | null } = {}) {
@@ -742,11 +742,16 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await bag.press({ key: 'ver-look' })
     await bag.press({ key: 'muestra-7' })
     if (surface === 'desktop') {
-      await bag.pointer({ in: 'barra-0', type: 'down', x: 0, y: 0, button: 'left' })
-      await bag.pointer({ in: 'barra-0', type: 'up', x: 0, y: 0, button: 'left' })
-      expect(await onBand()).toMatch(/#80b27f/) // la barra mide una columna acá: el medio
-      await bag.key({ in: 'barra-0', key: 'right' })
+      await bag.post({ color: '#80b27f' }, { in: 'mezcla' })
+      expect(await onBand()).toMatch(/#80b27f/)
+      await bag.key({ in: 'mezcla', key: 'right' })
       expect(await onBand()).toMatch(/#81b27f/)
+      await bag.key({ in: 'mezcla', key: 'down' })
+      await bag.key({ in: 'mezcla', key: 'left' })
+      expect(await onBand()).toMatch(/#81b17f/)
+      await bag.pointer({ in: 'mezcla', type: 'down', x: 0, y: 0, button: 'left' })
+      expect(await onBand()).not.toMatch(/#81b17f/) // apretar una barra pinta en el momento, antes de soltar
+      await bag.pointer({ in: 'mezcla', type: 'up', x: 0, y: 0, button: 'left' })
     } else if (surface !== 'terminal') await bag.press({ key: 'Rojo-mas' })
     await w.clock.advance(181_000) // y también solo
     expect(await has('pintar')).toBe(false)
@@ -1005,7 +1010,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 52
+  let build = 53
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return { text: '' } })

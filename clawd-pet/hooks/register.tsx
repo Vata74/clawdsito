@@ -1,10 +1,12 @@
 import type { Hook, Register, Timer } from 'claude-code'
 
+import { attackOf, bossWait, defenseOf, fightTurn, heal, HEAL, hunt, huntWait, lifeOf, maxLife, startFight, ZONES, zoneOf } from './battle'
+import type { Move } from './battle'
 import {
-  asGame, canPay, clockText, COFFEE, coinsOf, collect, costOf, drink, FOOD, ITEM_NAMES, JOB_NAMES, JOBS, jobWait, levelOf, listItems,
-  newGame, nextRank, priceOf, rankOf, sell, spend, TIERS, TOOL_NAMES, TURN_XP, upgrade, work,
+  asGame, canPay, clockText, COFFEE, coinsOf, collect, costOf, drink, DROP_NAMES, FOOD, ITEM_NAMES, JOB_NAMES, JOBS, jobWait, levelOf, listItems,
+  newGame, nextRank, priceOf, rankOf, sell, spend, tierOf, TIERS, TOOL_NAMES, TURN_XP, upgrade, work,
 } from './game'
-import type { Game, Item, Job, Tool } from './game'
+import type { Game, Gear, Item, Job, Tool } from './game'
 import { GAME_HEADS, GAME_SPRITES, ICONS } from './game-sprites'
 import { HATS, HEADS } from './hats'
 import { MUSIC_COMMANDS, parseSong, READ_SONG, songLine } from './music'
@@ -1472,7 +1474,7 @@ function tick($: Dollar) {
   // deep asleep: the frame on screen stays
   if (!changed && !shot && shownMood === 'sleep' && now - lastActive > DEEP_SLEEP_MS) return
   const f = frameNow(now)
-  const flip = facing < 0
+  const flip = facing < 0 && !onJob()
   const lift = liftAt(Math.round(x))
   const key = `${playing}:${anim(spriteOf(playing)).same[f]}:${Math.round(x)}:${flip}:${band.cols}:${lift}`
   if (key === lastPaint) return
@@ -1598,6 +1600,86 @@ function leveled($: Dollar, before: number) {
   $.ui.toast(`¡${nameOf()} llegó a nivel ${level}!${rank.name !== rankOf(old).name ? ` Ahora es ${rank.name}: ${rank.bonus}% más de monedas.` : ''}`)
 }
 
+/** Plays a job of the game: its clip, then how it went, then what there is to say. */
+function act($: Dollar, clip: string, next: string | undefined, doing: string, then: () => void) {
+  const now = clockNow()
+  pet.hidden = false
+  lastActive = now
+  facing = 1 // whatever it works on or fights is drawn on its right
+  shot = { clip, until: now + clipMs(clip), next }
+  playing = ''
+  const ms = clipMs(clip) + (next ? clipMs(next) : 0)
+  say($, doing, '#efb154', ms)
+  $.clock.after(ms, () => {
+    then()
+    $.ui.invalidate('ui.render')
+  })
+  kick($)
+}
+
+async function goHunt($: Dollar): Promise<string> {
+  await syncClock($)
+  const now = clockNow()
+  let no = ''
+  const before = game.xp
+  let trip: ReturnType<typeof hunt> | undefined
+  const done = await trade($, latest => {
+    if (latest.fight) no = `${nameOf()} está peleando con ${ZONES[latest.fight.zone]!.boss.name}. Primero hay que terminar esa pelea.`
+    else if (huntWait(latest, now) > 0) no = `${nameOf()} está recuperando el aliento. Puede cazar en ${clockText(huntWait(latest, now))}.`
+    if (no) return null
+    trip = hunt(latest, now)
+    return trip.game
+  })
+  if (!done || !trip) return no || 'No pude guardar la partida. Probá de nuevo.'
+  const { monster, fell, lost, coins, xp, items } = trip
+  const life = `${lifeOf(trip.game, now)} de ${maxLife(trip.game)} de vida`
+  const drop = listItems(items)
+  act($, `Hunt_${monster.id}`, fell ? 'Dizzy' : drop ? `Loot_${Object.keys(items)[0]}` : 'startHop', 'cazando…', () => {
+    say($, fell ? 'uf, me ganó' : `+${coins} monedas${drop ? ` +${drop}` : ''}`, fell ? '#e06c5a' : '#77c3ab', 5000)
+    leveled($, before)
+  })
+  if (fell) return `${nameOf()} se cruzó con ${monster.name} y no pudo. Volvió con ${life}, sin perder nada.`
+  return `${nameOf()} venció a ${monster.name} y perdió ${lost} de vida. +${coins} monedas, +${xp} de experiencia${drop ? `, +${drop}` : ''}. Le queda ${life}.`
+}
+
+const busyFighting = (now: number) => onJob() && now < shot!.until
+
+async function goFight($: Dollar) {
+  await syncClock($)
+  if (await trade($, latest => startFight(latest, clockNow()))) say($, `¡es ${ZONES[game.fight!.zone]!.boss.name}!`, '#efb154', 4000)
+}
+
+async function fightMove($: Dollar, move: Move) {
+  await syncClock($)
+  if (busyFighting(clockNow())) return // the last turn is still on screen
+  const now = clockNow()
+  const before = game.xp
+  let turn: ReturnType<typeof fightTurn> = null
+  if (!(await trade($, latest => (turn = fightTurn(latest, move, now))?.game ?? null))) return
+  const { end, text, zone, coins } = turn!
+  const id = zone.boss.id
+  if (end === 'huye') {
+    react($, or('run', 'walk'))
+    say($, 'mejor otro día', '#efb154')
+    return
+  }
+  const clip = end === 'gana' ? `Win_${id}` : move === 'defensa' || move === 'pocion' ? `Guard_${id}` : `Fight_${id}`
+  act($, clip, end === 'gana' ? or('confettiCine', 'startHop') : end === 'pierde' ? 'Dizzy' : undefined, 'peleando…', () => {
+    if (end === 'sigue') return
+    say($, end === 'gana' ? `¡vencí a ${zone.boss.name}!` : 'uf, me ganó', end === 'gana' ? '#77c3ab' : '#e06c5a', 6000)
+    $.ui.toast(end === 'gana' ? `${text} +${coins} monedas, +${zone.boss.xp} de experiencia, +3 ${ITEM_NAMES[zone.drop].toLowerCase()}.` : `${text} ${nameOf()} no perdió nada y puede volver en una hora.`)
+    leveled($, before)
+  })
+}
+
+async function takeCure($: Dollar, what: 'pocion' | 'manzana') {
+  await syncClock($)
+  if (!(await trade($, latest => (latest.fight ? null : heal(latest, clockNow(), what))))) return
+  react($, 'excitedPick')
+  say($, `+${HEAL[what]} de vida`, '#77c3ab')
+  kick($)
+}
+
 async function goWork($: Dollar, job: Job): Promise<string> {
   await syncClock($)
   const now = clockNow()
@@ -1623,19 +1705,10 @@ async function goWork($: Dollar, job: Job): Promise<string> {
     $.ui.invalidate('ui.render')
     return `${nameOf()} está descansando. Puede volver a trabajar en ${clockText(wait)}.`
   }
-  pet.hidden = false
-  lastActive = now
-  facing = 1 // the rock, the tree and the water are drawn on its right
-  const loot = `Loot_${haul.best}`
-  shot = { clip, until: now + clipMs(clip), next: loot }
-  playing = ''
-  const ms = clipMs(clip) + clipMs(loot)
-  say($, doing, '#efb154', ms)
-  $.clock.after(ms, () => {
+  act($, clip, `Loot_${haul.best}`, doing, () => {
     say($, `+${listItems(haul.items)}`, '#77c3ab', 6000)
     leveled($, before)
   })
-  kick($)
   return `${nameOf()} trajo ${listItems(haul.items)}. +${coins} monedas, +${haul.xp} de experiencia.`
 }
 
@@ -1657,10 +1730,10 @@ async function trade($: Dollar, change: (game: Game) => Game | null): Promise<bo
   return done
 }
 
-async function buyTool($: Dollar, tool: Tool) {
+async function buyTool($: Dollar, tool: Tool | Gear) {
   if (!(await trade($, latest => upgrade(latest, tool)))) return
   react($, or('sparkCine', 'startHop'))
-  say($, `¡${TOOL_NAMES[tool].toLowerCase()} ${TIERS[game.tools[tool]]}!`, '#efb154', 5000)
+  say($, `¡${TOOL_NAMES[tool].toLowerCase()} ${TIERS[tierOf(game, tool)]}!`, '#efb154', 5000)
   kick($)
 }
 
@@ -1681,7 +1754,7 @@ async function buyCoffee($: Dollar) {
   kick($)
 }
 
-let bagTab: 'mochila' | 'tienda' = 'mochila'
+let bagTab: 'mochila' | 'aventura' | 'tienda' = 'mochila'
 async function openBag($: Dollar, tab: typeof bagTab = 'mochila') {
   bagTab = tab
   await loadGame($).catch(err => $.ui.log(`clawd-pet: game load failed: ${err}`))
@@ -1726,6 +1799,8 @@ async function controlMusic($: Dollar, action: MusicAction): Promise<boolean> {
 
 const HELP = [
   '/minar | /talar | /pescar           sale a trabajar (cada 5 minutos, uno por vez)',
+  '/cazar                              sale a cazar (cada minuto; cuida la vida)',
+  '/jefe                               la aventura: zonas, vida y la pelea con el jefe',
   '/mochila                            abre la mochila: lo que juntó, monedas y nivel',
   '/tienda                             mejorar herramientas, comprar y vender',
   '/musica                             qué está sonando; /musica pausa | siguiente | anterior',
@@ -1931,6 +2006,8 @@ export const register: Register = on => {
     await $.command.register({ name: 'clawd-pet', description: 'Clawd: /clawd-pet help muestra los comandos' }).catch(err => $.ui.log(`clawd-pet: command unavailable: ${err}`))
     for (const job of JOB_NAMES)
       await $.command.register({ name: job, description: `Clawd sale a ${job} (un trabajo cada 5 minutos)` }).catch(err => $.ui.log(`clawd-pet: /${job} unavailable: ${err}`))
+    await $.command.register({ name: 'cazar', description: 'Clawd sale a cazar (cada minuto)' }).catch(err => $.ui.log(`clawd-pet: /cazar unavailable: ${err}`))
+    await $.command.register({ name: 'jefe', description: 'Abre la aventura de Clawd: zonas, vida y jefes' }).catch(err => $.ui.log(`clawd-pet: /jefe unavailable: ${err}`))
     await $.command.register({ name: 'tienda', description: 'Abre la tienda de Clawd' }).catch(err => $.ui.log(`clawd-pet: /tienda unavailable: ${err}`))
     await $.command.register({ name: 'mochila', description: 'Abre la mochila de Clawd' }).catch(err => $.ui.log(`clawd-pet: /mochila unavailable: ${err}`))
     const commands = await $.command.list().catch(() => [])
@@ -1967,6 +2044,13 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: ['minar', 'talar', 'pescar'] }, async ($, e) => ({ text: await goWork($, e.command as Job) }))
+  on('command.run', { command: 'cazar' }, async $ => ({ text: await goHunt($) }))
+  on('command.run', { command: 'jefe' }, async $ => {
+    await openBag($, 'aventura')
+    const wait = bossWait(game, clockNow())
+    const { boss, name } = game.fight ? ZONES[game.fight.zone]! : zoneOf(game)
+    return { text: game.fight ? `La pelea con ${boss.name} sigue en el panel.` : wait > 0 ? `El próximo jefe, en ${clockText(wait)}.` : `${boss.name} espera en ${name}. La pelea se maneja desde el panel.` }
+  })
   on('command.run', { command: 'tienda' }, async $ => {
     await openBag($, 'tienda')
     return { text: `La tienda está abierta. Tenés ${game.coins} monedas.` }
@@ -2326,7 +2410,7 @@ export const register: Register = on => {
     }
     band = { requestId: e.requestId, cols, rows, maxRows, x: Math.round(x), hop: hopRows(liftAt(Math.round(x))), laneLeft, image: hdOn() && cols - laneLeft >= 2 * drawingSize() }
     const f = frameNow(now)
-    const flip = facing < 0
+    const flip = facing < 0 && !onJob()
     const lift = liftAt(Math.round(x))
     lastPaint = `${playing}:${anim(spriteOf(playing)).same[f]}:${Math.round(x)}:${flip}:${cols}:${lift}`
     const pic = band.image ? picture($.plugin.root, spriteOf(playing), f, drawingSize(), flip) : null
@@ -2362,10 +2446,13 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: BAG }, async ($, e) => {
     await syncClock($)
-    const wait = jobWait(game, clockNow())
+    const now = clockNow()
+    const wait = jobWait(game, now)
+    const waits = [wait, huntWait(game, now), bossWait(game, now), game.hurt && lifeOf(game, now) < maxLife(game) && !game.fight ? 60_000 : 0].filter(ms => ms > 0)
+    const soon = Math.min(...waits)
     bagTimer?.cancel()
     // while Clawd rests the pane counts down, a redraw a second only as long as it is on screen
-    bagTimer = wait > 0 ? $.clock.after(Math.min(1000, wait), () => $.ui.invalidate('ui.render')) : undefined
+    bagTimer = waits.length ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
     const { Box, Text, Button, Progress } = $.ui.resolve(e)
     const { level, into, need } = levelOf(game.xp)
     const icon = (name: string, size: number) => {
@@ -2393,7 +2480,8 @@ export const register: Register = on => {
       </Box>
     )
     const held = (job: Job) => ([...JOBS[job].items] as Item[]).filter(item => game.items[item]).reverse()
-    const empty = JOB_NAMES.every(job => held(job).length === 0)
+    const drops = DROP_NAMES.filter(item => game.items[item]).reverse()
+    const empty = drops.length === 0 && JOB_NAMES.every(job => held(job).length === 0)
     const bag = () => (
       <Box flexDirection="column" rowGap={1}>
         <Progress label={`Nivel ${level} · ${rank.name}`} value={into} max={need} valueText={`${into} de ${need}`} color="#d97757" />
@@ -2415,11 +2503,72 @@ export const register: Register = on => {
             {held(job).map(item => row(item, ITEM_NAMES[item], <Text bold>{game.items[item]}</Text>))}
           </Box>
         ))}
+        {drops.length > 0 && <Text bold>De la caza</Text>}
+        {drops.map(item => row(item, ITEM_NAMES[item], <Text bold>{game.items[item]}</Text>))}
       </Box>
     )
-    const upgradeOf = (job: Job) => {
-      const tool: Tool = JOBS[job].tool
-      const tier = game.tools[tool]
+    const adventure = () => {
+      const life = lifeOf(game, now)
+      const max = maxLife(game)
+      const zone = game.fight ? ZONES[game.fight.zone]! : zoneOf(game)
+      const { boss } = zone
+      const lifeBar = <Progress label="Vida" value={life} max={max} valueText={`${life} de ${max}`} color={life < max * 0.3 ? '#e06c5a' : '#77c3ab'} />
+      const move = (id: Move, label: string, main = false) => <Button key={id} label={label} variant={main ? 'primary' : undefined} onPress={() => fightMove($, id)} />
+      if (game.fight)
+        return (
+          <Box flexDirection="column" rowGap={1}>
+            <Progress label={boss.name} value={game.fight.hp} max={boss.hp} valueText={`${game.fight.hp} de ${boss.hp}`} color="#c46685" />
+            {lifeBar}
+            {game.fight.text !== '' && <Text>{game.fight.text}</Text>}
+            <Text color={game.fight.heavy ? '#e06c5a' : undefined} dimColor={!game.fight.heavy}>
+              {game.fight.heavy ? `${boss.name} junta fuerza: el próximo golpe pega el doble.` : `${boss.name} se prepara para atacar.`}
+            </Text>
+            {busyFighting(now) ? <Text color="#efb154">Peleando…</Text> : (
+            <Box flexDirection="row" columnGap={1}>
+              {move('golpe', 'Golpe', true)}
+              {move('fuerte', 'Golpe fuerte')}
+              {move('defensa', 'Cubrirse')}
+            </Box>
+            )}
+            <Text dimColor>El fuerte pega el doble y acierta 6 de cada 10. Cubrirse baja el daño a un tercio y carga el próximo golpe.</Text>
+            {!busyFighting(now) && <Box flexDirection="row" columnGap={1}>
+              {game.potions > 0 && move('pocion', `Poción · ${game.potions}`)}
+              {move('huir', 'Huir')}
+            </Box>}
+          </Box>
+        )
+      const rest = huntWait(game, now)
+      const away = bossWait(game, now)
+      const cures = life < max && (game.potions > 0 || !!game.items.manzana)
+      return (
+        <Box flexDirection="column" rowGap={1}>
+          {lifeBar}
+          <Text dimColor>{`Ataque ${attackOf(game)} · Defensa ${defenseOf(game)}. La vida vuelve sola de a poco.`}</Text>
+          {cures && (
+            <Box flexDirection="row" columnGap={1}>
+              {game.potions > 0 && <Button key="curar-pocion" label={`Poción +${HEAL.pocion} · ${game.potions}`} onPress={() => takeCure($, 'pocion')} />}
+              {!!game.items.manzana && <Button key="curar-manzana" label={`Manzana +${HEAL.manzana} · ${game.items.manzana}`} onPress={() => takeCure($, 'manzana')} />}
+            </Box>
+          )}
+          <Text bold>Zona</Text>
+          <Box flexDirection="row" columnGap={1}>
+            {ZONES.slice(0, game.open + 1).map((z, i) => (
+              <Button key={`zona-${i}`} label={z.name} variant={z === zone ? 'primary' : undefined} onPress={async () => { await trade($, latest => (latest.fight || i > latest.open ? null : { ...latest, zone: i })) }} />
+            ))}
+          </Box>
+          <Text dimColor>{`Cada pelea saca entre ${Math.max(1, zone.hit[0] - defenseOf(game))} y ${Math.max(1, zone.hit[1] - defenseOf(game))} de vida. Puede dejar ${ITEM_NAMES[zone.drop].toLowerCase()}.`}</Text>
+          {rest > 0 ? <Text dimColor>Vuelve a cazar en {clockText(rest)}</Text> : <Button key="cazar" label="Cazar" variant="primary" onPress={() => goHunt($)} />}
+          <Text bold>{`Jefe: ${boss.name}`}</Text>
+          <Text dimColor>
+            {`${boss.hp} de vida. Conviene ir en nivel ${boss.level} o más${boss.gear ? `, con espada y armadura ${TIERS[boss.gear]}` : ''} y con pociones. Da ${boss.coins} monedas${ZONES.indexOf(zone) === game.open && game.open < ZONES.length - 1 ? ` y abre ${ZONES[game.open + 1]!.name}` : ''}.`}
+          </Text>
+          {game.beaten[boss.id] ? <Text color="#efb154">{`Vencido ${game.beaten[boss.id]} ${game.beaten[boss.id] === 1 ? 'vez' : 'veces'}`}</Text> : null}
+          {away > 0 ? <Text dimColor>Vuelve a pelear en {clockText(away)}</Text> : <Button key="pelear" label="Pelear" onPress={() => goFight($)} />}
+        </Box>
+      )
+    }
+    const upgradeOf = (tool: Tool | Gear) => {
+      const tier = tierOf(game, tool)
       const cost = costOf(game, tool)
       const name = `${TOOL_NAMES[tool]} ${TIERS[tier]}`
       if (!cost) return row(tool, name, <Text color="#77c3ab">Al máximo</Text>)
@@ -2441,13 +2590,18 @@ export const register: Register = on => {
       <Box flexDirection="column" rowGap={1}>
         <Text bold>Herramientas</Text>
         <Text dimColor>Cada mejora trae una unidad más de lo común y 25% más de chance de lo raro.</Text>
-        {JOB_NAMES.map(upgradeOf)}
+        {JOB_NAMES.map(job => upgradeOf(JOBS[job].tool))}
+        <Text bold>Equipo</Text>
+        <Text dimColor>La espada suma 12 de ataque por nivel; la armadura, 10 de defensa.</Text>
+        {upgradeOf('espada')}
+        {upgradeOf('armadura')}
         <Text bold>Comprar</Text>
         {row('comida', 'Comida', buy('comida', FOOD.price, pet.food < 95, 'Está lleno', () => buyFood($)), `+${FOOD.amount}% de comida`)}
         {row('cafe', 'Café', buy('cafe', COFFEE.price, wait > 0, 'No está cansado', () => buyCoffee($)), 'Corta el descanso')}
+        {row('pocion', `Poción · ${game.potions}`, buy('pocion', HEAL.price, true, '', async () => { await trade($, latest => { const paid = spend(latest, HEAL.price); return paid && { ...paid, potions: paid.potions + 1 } }) }), `+${HEAL.pocion} de vida`)}
         <Text bold>Vender</Text>
         {empty && <Text dimColor>No hay nada para vender.</Text>}
-        {JOB_NAMES.flatMap(held).map(item => {
+        {[...JOB_NAMES.flatMap(held), ...drops].map(item => {
           const n = game.items[item]!
           return row(item, `${ITEM_NAMES[item]} · ${n}`, (
             <Box flexDirection="row" columnGap={1} flexShrink={0}>
@@ -2469,9 +2623,10 @@ export const register: Register = on => {
         </Box>
         <Box flexDirection="row" columnGap={1}>
           {tab('mochila', 'Mochila')}
+          {tab('aventura', 'Aventura')}
           {tab('tienda', 'Tienda')}
         </Box>
-        {bagTab === 'tienda' ? shop() : bag()}
+        {bagTab === 'tienda' ? shop() : bagTab === 'aventura' ? adventure() : bag()}
         {bagTab === 'mochila' && song && (
           <Box flexDirection="column" rowGap={1}>
             <Text bold>{song.playing ? 'Sonando' : 'En pausa'}</Text>

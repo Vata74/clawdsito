@@ -1,6 +1,6 @@
 // Dibuja las animaciones propias del juego con las reglas de los sprites oficiales (cuerpo de
 // 16x12, costado en sombra, ojos de 2x2, 12 cuadros por segundo) y escribe hooks/game-sprites.ts
-// y las imágenes de frames/ y frames-hat/. Uso: node tools/gen_game.mjs [hoja.png] [qué animaciones]
+// y las imágenes de frames/ y frames-hat/ (sin espejar: en un trabajo Clawd siempre mira a la derecha). Uso: node tools/gen_game.mjs [hoja.png] [qué animaciones]
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -98,8 +98,18 @@ const FISHES = {
   dorado: { art: FISH, key: { w: 'gemLight', g: 'spark', G: 'goldDark', k: 'eye' } },
   perla: { art: ['.PPPPP.', 'PpPpPpP', '..www..', '.wwwgG.', 'P.wgG.P', '.PPPPP.'], key: { P: 'skin', p: 'shade', w: 'gemLight', g: 'pearl', G: 'pearlDark' } },
 }
+// lo que dejan los monstruos
+const DROPS = {
+  gel: { art: ['...w...', '..wgg..', '.wggggG', 'wwggggG', 'ggggggG', '.gGGGG.'], key: { w: 'leafLight', g: 'leaf', G: 'leafDark' } },
+  ala: { art: ['w......w.', 'gg....ggG', 'ggg..gggG', 'gGgggGggG', 'g.gGg.gG.', '...g...G.'], key: { w: 'octoLight', g: 'octo', G: 'octoDark' } },
+  tinta: { art: ['..kkk..', '...w...', '..wgg..', '.wgggG.', 'wggggGG', 'ggggGGG', '.gGGGG.'], key: { w: 'waterLight', g: 'coal', G: 'coalDark', k: 'woodDark' } },
+}
 const ICONS = {
-  ...ORES, ...WOODS, ...FISHES,
+  ...ORES, ...WOODS, ...FISHES, ...DROPS,
+  espada: { art: ['.......ww', '......wmM', '.....wmM.', '....wmM..', 'y..wmM...', '.ywmM....', '..yM.....', '.kkyy....', 'kk...y...'], key: { w: 'gemLight', m: 'metal', M: 'metalDark', y: 'spark', k: 'woodDark' } },
+  armadura: { art: ['mm.....mM', 'mmmwwmmMM', 'mmwmmmmMM', '..wmmmM..', '..mmymM..', '..mmmmM..', '..mmmMM..', '..MMMMM..'], key: { w: 'gemLight', m: 'metal', M: 'metalDark', y: 'spark' } },
+  pocion: { art: ['..kkk..', '..lgl..', '..l.l..', '.lwggG.', 'lwggggG', 'lggggGG', '.lGGGG.'], key: { k: 'woodDark', l: 'fishLight', w: 'redLight', g: 'red', G: 'redDark' } },
+  corazon: { art: ['.gg.gg.', 'gwggggG', 'ggggggG', '.ggggG.', '..ggG..', '...G...'], key: { w: 'redLight', g: 'red', G: 'redDark' } },
   pico: { art: ['.mmmmm...', 'M..MMmm..', '....kwMm.', '...kw..Mm', '..kw....m', '.kw.....m', 'kw.......', 'k........'], key: { m: 'metal', M: 'metalDark', w: 'wood', k: 'woodDark' } },
   hacha: { art: ['...mm....', '..mmMkw..', '.mmmMwk..', 'mmmMwkM..', '.mm.wk...', '...wk....', '..wk.....', '.wk......', 'wk.......'], key: { m: 'metal', M: 'metalDark', w: 'wood', k: 'woodDark' } },
   cana: { art: ['......wwl', '.....wk.l', '....wk..l', '...wk...l', '..wk....r', '.Mk.....R', 'wMM......', 'k........'], key: { w: 'wood', k: 'woodDark', l: 'gemLight', r: 'red', R: 'gemLight', M: 'metalDark' } },
@@ -293,6 +303,154 @@ function fishing() {
   return out
 }
 
+// --- cazar: Clawd con espada contra un monstruo ---
+Object.assign(C, { web: '#7d6a88', webDark: '#5a4a63', webLight: '#a593b0', jelly: '#c46685', jellyDark: '#8d4560', jellyLight: '#eab0c4' })
+/** Los monstruos, en dos cuadros cada uno, apoyados en el piso salvo los que vuelan (`up`). */
+const MONSTERS = {
+  baba: { key: { l: 'leafLight', g: 'leaf', d: 'leafDark', k: 'eye' }, art: [
+    ['...llll.....', '..lggggg....', '.lggggggdd..', '.lgkggkggdd.', 'lggkggkgggd.', 'lgggggggggdd', 'gggggggggddd', '.ddddddddd..'],
+    ['............', '............', '...lllllg...', '.llgggggggd.', 'lgkggkggggdd', 'lgkggkgggggd', 'gggggggggddd', 'dddddddddddd'],
+  ] },
+  hongo: { key: { l: 'redLight', g: 'red', d: 'redDark', w: 'gemLight', b: 'ironLight', B: 'iron', k: 'eye' }, art: [
+    ['...llggg....', '.lgwwgggdd..', 'lggwwggwwdd.', 'ggggggggwwdd', 'gwwggggggddd', '.dddddddddd.', '...bbbbB....', '...kbbkB....', '...kbbkB....', '...bbbbB....', '..bb..bB....'],
+    ['............', '...llggg....', '.lgwwgggdd..', 'lggwwggwwdd.', 'ggggggggwwdd', 'gwwggggggddd', '.dddddddddd.', '...kbbkB....', '...kbbkB....', '...bbbbB....', '...bb.bB....'],
+  ] },
+  murcielago: { up: 9, key: { l: 'octoLight', g: 'octo', d: 'octoDark', k: 'eye', w: 'gemLight' }, art: [
+    ['l..........d', 'gg..g..g..gd', 'ggg.gggg.ggd', 'ggggkggkgggd', '.ggggggggdd.', '..d.gwwg.d..', '.....dd.....', '............'],
+    ['............', '....g..g....', '....gggg....', '.gggkggkggd.', 'gggggggggggd', 'gg..gwwg..gd', 'g....dd....d', 'd..........d'],
+  ] },
+  arana: { key: { l: 'webLight', g: 'web', d: 'webDark', k: 'red' }, art: [
+    ['.d..llgg..d.', 'd.dlgggggd.d', 'd.lggggggd.d', '.dgkgkgggdd.', 'd.gkgkgggd.d', '.d.gggddd.d.', 'd..d.dd.d..d', 'd..d....d..d'],
+    ['....llgg....', '.ddlggggdd..', 'd.lggggggd.d', 'ddgkgkgggdd.', '..gkgkgggd.d', 'dd.gggddd.dd', 'd.d.d.d..d.d', '..d.d..d.d..'],
+  ] },
+  medusa: { up: 4, key: { l: 'jellyLight', g: 'jelly', d: 'jellyDark', k: 'eye' }, art: [
+    ['...llll....', '..lggggg...', '.lggggggd..', 'lggkggkggd.', 'lggkggkggd.', 'gggggggggd.', 'd.g.d.g.d..', 'g..g.g..g..', '.g.d..g.d..', 'g...g..g...'],
+    ['...llll....', '..lggggg...', '.lggggggd..', 'lggkggkggd.', 'lggkggkggd.', 'gggggggggd.', '.d.g.d.g...', 'g..g..g..g.', 'd.g..g.d...', '..g.g...g..'],
+  ] },
+  erizo: { key: { l: 'waterLight', g: 'waterDark', d: 'coalDark', k: 'gemLight' }, art: [
+    ['..l...l...l.', '...l..g..l..', 'l..dgggd....', '.ldggggggd.l', '..gkggkggdl.', 'llgkggkggd..', '..gggggggdll', '.ldgggggd...', 'l..ddddd.l..'],
+    ['l....l....l.', '.l...g...l..', '...dgggd....', 'lldggggggdl.', '..gkggkggd.l', '.lgkggkggdl.', 'l.gggggggd..', '..dgggggd.l.', '.l.ddddd..l.'],
+  ] },
+}
+const monster = name => (g, t) => { const m = MONSTERS[name], rows = m.art[Math.floor(t / 3) % 2]; art(g, 47 - rows[0].length, CH - rows.length - (m.up ?? 0), rows, m.key) }
+
+const disc = (g, cx, cy, rx, ry, [light, mid, dark], keep = () => true) => {
+  for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
+    const u = (x + .5 - cx) / rx, v = (y + .5 - cy) / ry
+    if (u * u + v * v < 1 && keep(x, y)) dot(g, x, y, (u + .5) ** 2 + (v + .55) ** 2 < .16 ? light : (u - .35) * .8 + (v - .1) * .7 > .42 ? dark : mid)
+  }
+}
+/** Los jefes: ocupan de la columna 26 a la 47. */
+const BOSSES = {
+  rey(g, t) {
+    const sq = Math.floor(t / 3) % 2
+    disc(g, 37, 41, 10.5, 17 - sq, [C.leafLight, C.leaf, C.leafDark], (x, y) => y < 40)
+    for (const x of [31, 37]) { rect(g, x, 31 + sq, 2, 4, C.eye); dot(g, x, 31 + sq, C.gemLight) }
+    rect(g, 32, 37, 6, 1, C.leafDark)
+    art(g, 32, 19 + sq, ['y....y....y', 'yy..yYy..yY', 'yyyyyyyyyYY', 'yyrryyyrrYY', '.YYYYYYYYY.'], { y: 'spark', Y: 'goldDark', r: 'red' })
+  },
+  golem(g, t) {
+    const b = Math.floor(t / 4) % 2
+    for (const x of [31, 39]) { rect(g, x, 34, 5, 6, C.rock); rect(g, x + 4, 34, 1, 6, C.rockDark) }
+    rect(g, 29, 20 + b, 17, 15 - b, C.rock); rect(g, 43, 20 + b, 3, 15 - b, C.rockDark); rect(g, 29, 20 + b, 14, 1, C.rockLight)
+    rect(g, 33, 12 + b, 9, 8, C.rock); rect(g, 40, 12 + b, 2, 8, C.rockDark); rect(g, 33, 12 + b, 7, 1, C.rockLight)
+    for (const x of [34, 37]) rect(g, x, 15 + b, 2, 2, C.gem)
+    rect(g, 34, 25 + b, 4, 4, C.gemDark); rect(g, 35, 26 + b, 2, 2, C.gemLight)
+    rect(g, 26, 21 + b, 4, 12, C.rock); rect(g, 26, 21 + b, 4, 1, C.rockLight); rect(g, 26, 31 + b, 4, 3, C.rockDark)
+    rect(g, 45, 22 + b, 3, 11, C.rockDark)
+    for (const [x, y] of [[40, 23], [41, 24], [40, 30], [32, 31], [33, 32], [39, 27]]) dot(g, x, y + b, C.rockDark)
+  },
+  kraken(g, t) {
+    for (const [i, x] of [27, 31, 35, 39, 43].entries()) for (let y = 27; y < 40; y++) {
+      const w = Math.round(Math.sin((y + t * 1.3 + i * 2) / 2.6) * 1.2)
+      rect(g, x + w, y, 3, 1, i % 2 ? C.octoDark : C.octo)
+      if (y % 3 === 0 && i % 2 === 0) dot(g, x + w, y, C.octoLight)
+    }
+    disc(g, 37, 20, 9.5, 11.5, [C.octoLight, C.octo, C.octoDark])
+    for (const x of [31, 37]) { rect(g, x, 20, 3, 4, C.gemLight); rect(g, x, 21, 2, 3, C.eye) }
+    rect(g, 31, 18, 2, 1, C.octoDark); rect(g, 38, 18, 2, 1, C.octoDark); rect(g, 33, 27, 4, 1, C.octoDark)
+  },
+}
+function sword(g, hx, hy, deg) {
+  const a = deg * Math.PI / 180, ux = Math.cos(a), uy = -Math.sin(a), vx = -uy, vy = ux
+  for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
+    const dx = x + .5 - hx, dy = y + .5 - hy, u = dx * ux + dy * uy, v = dx * vx + dy * vy
+    if (u > 1 && u < 2.4 && Math.abs(v) < 2.6) dot(g, x, y, C.spark)
+    else if (u >= 2.4 && u < 13 && Math.abs(v) < Math.min(1.3, (13.6 - u) * .8)) dot(g, x, y, v > .1 ? C.metal : v > -.6 ? C.gemLight : C.metalDark)
+    else if (u > -2.5 && u <= 1 && Math.abs(v) < 1) dot(g, x, y, C.woodDark)
+  }
+}
+const SLASH = [1, 2, 3, 6, 7, 8, 9, 10] // de los cuadros del golpe, sin las pausas largas
+/** La estela del filo, un cuadro apenas. */
+const trail = g => { for (let i = 0; i < 26; i++) { const a = (8 + i * 3) * Math.PI / 180; for (const k of [12, 13]) dot(g, Math.round(29 + k * Math.cos(a)), Math.round(27 - k * Math.sin(a)), i > 16 ? C.sparkLight : C.gemLight) } }
+const burst = (g, x, y) => { rect(g, x, y, 3, 3, C.sparkLight); for (const [i, j] of [[-2, -2], [4, -2], [-2, 4], [4, 4], [1, -3], [1, 5]]) dot(g, x + i, y + j, C.spark) }
+const PUFF = [[-5, -2], [0, -5], [5, -1], [-2, 3], [4, 4]]
+const puff = (g, x, y, t) => PUFF.forEach(([i, j], n) => { const k = .5 + t * .35, w = 4 - t; if (w > 0) rect(g, Math.round(x + i * k), Math.round(y + j * k), w, w, n % 2 ? C.rockLight : C.gemLight) })
+/** El rival corrido `dx`, `dy`; en blanco cuando recibe el golpe. */
+function foe(g, draw, t, { dx = 0, dy = 0, flash = false } = {}) {
+  const own = blank(); draw(own, t)
+  own.forEach((row, y) => row.forEach((c, x) => c && y + dy < CH && dot(g, x + dx, y + dy, flash ? C.gemLight : c)))
+}
+/** Clawd en guardia, `back` columnas más atrás: con espada, o cubierto con el escudo. */
+function hero(g, back, { deg = 60, hx = 29, hy = 27, lean = 0, top = 24, shut = false, shield = false }) {
+  const own = blank(), at = body(own, { lean, top, shut })
+  if (!shield) { sword(own, hx, hy, deg); arm(own, { lean, top }, hx, hy) }
+  else {
+    rect(own, 24 + lean, 28, 4, 4, C.skin)
+    art(own, 27 + lean, 23, ['.wwww..', 'wmmmmM.', 'wmyymMM', 'wmyyyMM', 'wmyyyMM', 'wmmymMM', 'wmmmmMM', 'wmmmmM.', '.mmmMM.', '..mMM..'], { w: 'gemLight', m: 'metal', M: 'metalDark', y: 'spark' })
+  }
+  own.forEach((row, y) => row.forEach((c, x) => c && dot(g, x - back, y, c)))
+  return [at[0] - 2 * back, at[1]]
+}
+const swingPose = k => { const [deg, hx, hy, lean, top, shut] = SWING[k]; return { deg, hx, hy, lean, top, shut } }
+function hunt(name) {
+  const draw = monster(name), out = [], mid = [40, 34 - (MONSTERS[name].up ?? 0)]
+  // gira mientras el monstruo entra a los saltos
+  for (const [i, n] of [2, 3, 4, 5, 6].entries()) { const f = official('Turning', n), g = blank(); foe(g, draw, i, { dx: [15, 11, 7, 3, 0][i], dy: -[0, 3, 0, 3, 0][i] }); f.g.forEach((row, y) => row.forEach((c, x) => c && dot(g, x, y, c))); out.push({ ...f, g }) }
+  const slash = last => SLASH.forEach((k, i) => {
+    const g = blank(), hit = i - 4
+    if (last && hit > 1) puff(g, ...mid, hit - 2)
+    else foe(g, draw, i, { dx: hit >= 0 && hit < 3 ? 2 - (hit === 2 ? 1 : 0) : 0, flash: hit === 0 || (last && hit === 1) })
+    const head = hero(g, 0, swingPose(k))
+    if (hit === 0) { trail(g); burst(g, mid[0] - 2, mid[1] - 2) }
+    out.push({ g, head })
+  })
+  slash(false)
+  // el monstruo contesta
+  for (let i = 0; i < 6; i++) {
+    const g = blank(), bump = i === 2 || i === 3
+    foe(g, draw, i, { dx: [1, -3, -6, -5, -2, 0][i], dy: -[0, 3, 1, 0, 2, 0][i] })
+    const head = hero(g, bump ? 2 : i === 4 ? 1 : 0, { lean: bump ? -1 : 0, shut: bump })
+    if (i === 2) burst(g, 27, 29)
+    out.push({ g, head })
+  }
+  slash(true)
+  for (let t = 2; t < 5; t++) { const g = blank(); puff(g, ...mid, t); out.push({ g, head: hero(g, 0, { deg: 60 }) }) }
+  return out
+}
+const BACK = 6 // contra un jefe, Clawd pelea más atrás para que entre entero
+function round(name, kind) {
+  const draw = BOSSES[name], out = []
+  const add = (t, boss, pose, back = BACK, after) => { const g = blank(); if (boss) foe(g, draw, t, boss); const head = hero(g, back, pose); after?.(g); out.push({ g, head }) }
+  const guard = kind === 'Guard'
+  for (let i = 0; i < 3; i++) add(i, { dx: [14, 6, 0][i] }, { shield: guard }, 2 * i + 2)
+  if (!guard) SLASH.forEach((k, i) => {
+    const hit = i - 4
+    add(i + 3, { dx: hit === 0 ? 2 : hit === 1 ? -1 : hit === 2 ? 1 : 0, flash: hit === 0 }, swingPose(k), BACK, g => { if (hit === 0) { const own = blank(); trail(own); own.forEach((row, y) => row.forEach((c, x) => c && dot(g, x - BACK, y, c))); burst(g, 32, 26) } })
+  })
+  if (kind === 'Win') {
+    // se tambalea, titila y se hunde entre nubes de polvo
+    for (let i = 0; i < 14; i++) add(i, i < 12 ? { dx: i % 2 ? 1 : -1, dy: Math.max(0, i - 2) * 3, flash: i % 3 === 0 } : null, { deg: i < 6 ? 60 : 95, hy: i < 6 ? 27 : 24, hx: i < 6 ? 29 : 28 }, BACK, g => { if (i > 1) { puff(g, 31, 36, i % 4); puff(g, 42, 35, (i + 2) % 4) } })
+    return out
+  }
+  // el jefe carga; con el escudo, Clawd apenas se corre
+  for (let i = 0; i < 9; i++) {
+    const bump = i >= 3 && i <= 5
+    add(i, { dx: [1, 2, 0, -5, -5, -4, -2, -1, 0][i], dy: -[0, 1, 3, 0, 0, 0, 0, 0, 0][i] }, guard ? { shield: true, lean: bump ? -1 : 0, shut: i === 3 } : { deg: bump ? 80 : 60, lean: bump ? -1 : 0, shut: bump }, BACK + (bump ? (guard ? 1 : 4) : i === 6 && !guard ? 2 : 0), g => { if (i === 3) burst(g, 22, guard ? 26 : 28) })
+  }
+  return out
+}
+
 /** Lo encontrado salta de los escombros por arriba de Clawd, que lo ataja con su salto oficial. */
 function loot(ore, { art: drawing, key }, ground) {
   return Array.from({ length: 16 }, (_, i) => {
@@ -322,7 +480,9 @@ const CLIPS = {
   Chopping: { fps: 12, frames: chopping() },
   Fishing: { fps: 12, frames: fishing() },
 }
-for (const [found, ground] of [[ORES, GROUND.rocks], [WOODS, GROUND.stump], [FISHES, GROUND.pond]])
+for (const name of Object.keys(MONSTERS)) CLIPS[`Hunt_${name}`] = { fps: 12, frames: hunt(name) }
+for (const name of Object.keys(BOSSES)) for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_${name}`] = { fps: 12, frames: round(name, kind) }
+for (const [found, ground] of [[DROPS, () => {}], [ORES, GROUND.rocks], [WOODS, GROUND.stump], [FISHES, GROUND.pond]])
   for (const [name, drawing] of Object.entries(found)) CLIPS[`Loot_${name}`] = { fps: 12, frames: loot(name, drawing, ground) }
 
 // --- salida ---
@@ -333,7 +493,7 @@ const chunk = (type, data) => {
   b.writeUInt32BE(data.length); b.write(type, 4); data.copy(b, 8); b.writeUInt32BE(crc(b.subarray(4, 8 + data.length)), 8 + data.length)
   return b
 }
-/** PNG RGBA de una grilla, cada pixel `s` veces; `x0` corre la imagen (la espejada lo usa). */
+/** PNG RGBA de una grilla, cada pixel `s` veces. */
 function png(rows, s, bg = null) {
   const h = rows.length * s, w = rows[0].length * s
   const raw = Buffer.alloc(h * (w * 4 + 1))
@@ -345,8 +505,6 @@ function png(rows, s, bg = null) {
   head.writeUInt32BE(w); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 6
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))])
 }
-// espejado alrededor del cuerpo: 8 columnas a la izquierda, como hace gen_hats.py
-const mirror = rows => rows.map(r => { const m = [...r].reverse(); return [...m.slice(8), ...Array(8).fill(null)] })
 function wear(g, hat, at) {
   const out = g.map(r => [...r])
   if (!at) return out
@@ -378,7 +536,6 @@ for (const [name, { fps, frames }] of Object.entries(CLIPS)) {
     frames.forEach((f, i) => {
       const rows = (hat ? wear(f.g, hat, heads[name][i]) : f.g).slice(CH - PIC_PX)
       fs.writeFileSync(`${to}/${i}.png`, png(rows, 4))
-      fs.writeFileSync(`${to}/${i}m.png`, png(mirror(rows), 4))
     })
   }
   if (process.argv[2]) console.log(name, frames.length, 'cuadros,', (frames.length / fps).toFixed(1), 's')

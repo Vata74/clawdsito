@@ -12,7 +12,9 @@ En Claude Code, escribí:
 /plugin install clawd-pet --marketplace Vata74/clawdsito
 ```
 
-Para que se actualice solo, una única vez: `/plugin`, Marketplaces, `clawdsito`, Enable auto-update. Desde ahí, cada versión nueva llega al abrir Claude Code.
+Para que se actualice solo, una única vez: `/plugin`, Marketplaces, `clawdsito`, Enable auto-update. Claude Code lo trae apagado para los plugins que no son de Anthropic. Desde ahí, la versión nueva se baja sola mientras lo usás y se carga la próxima vez que lo abrís, o en el momento con `/reload-plugins`.
+
+Si te quedaste con una versión vieja, el menú avisa. La partida no se desarma: con cuenta, la guarda y la decide el servidor.
 
 Si tu versión no acepta ese comando, son dos: `/plugin marketplace add Vata74/clawdsito` y después `/plugin install clawd-pet@clawdsito`.
 
@@ -46,6 +48,8 @@ Es una función de Supabase (`server/index.ts`, tablas en `server/schema.sql`) q
 ```ts
 import 'https://raw.githubusercontent.com/Vata74/clawdsito/COMMIT/server/index.ts'
 ```
+
+`clawd-pet/hooks/version.ts` va con cada versión: `BUILD` es el número del medio de `plugin.json`, y subir `OLDEST` deja afuera a las que ya no entienden las reglas.
 
 Para entrar con Google necesita dos secretos, `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`, de un cliente de tipo "TVs and Limited Input devices".
 

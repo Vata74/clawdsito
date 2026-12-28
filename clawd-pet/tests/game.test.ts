@@ -21,6 +21,15 @@ const NOW = 1_700_000_000_000
 const props = { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 160, scroll: { offset: 0, bodyRows: 20 }, view: {} }
 const BAND = { plugin: 'clawd-pet', component: 'AbovePrompt', props } as const
 const BAG = { plugin: 'clawd-pet', component: 'Pane', requestId: 'clawd', props: { title: 'Clawd', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } } as const
+/** The panel; a button keeps its name in the tests although its key changes once pressed. */
+const panel = async ($: any, target: any) => {
+  const bag = await $.ui.mount(target) as any
+  const press = async ({ key }: { key: string }) => {
+    const drawn = (await bag.findAll({ type: 'Button' })).map((b: any) => b.key)
+    return bag.press({ key: drawn.find((k: string) => k === key || k.startsWith(`${key}~`)) ?? key })
+  }
+  return { press, ...Object.fromEntries(['drawn', 'find', 'findAll', 'input', 'pointer', 'key', 'unmount', 'update', 'redraw'].filter(name => bag[name]).map(name => [name, (...args: unknown[]) => bag[name](...args)])) } as any
+}
 
 function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | null } = {}) {
   const clock = mock.clock(on, { now: NOW })
@@ -370,7 +379,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const band = await $.ui.mount({ ...BAND, surface } as never) as any
     await band.press({ key: 'menu' })
     expect(w.opened).toEqual(['clawd'])
-    const bag = await $.ui.mount({ ...BAG, surface } as never) as any
+    const bag = await panel($, { ...BAG, surface } as never) as any
     const shows = async (text: RegExp) => expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
     await shows(/^6\.700( monedas)?$/)
     await shows(/Ataque 9 \(tiene \d+\)/)
@@ -431,7 +440,7 @@ for (const part of [0, 1, 2])
     const w = world(on, { game: at(1) })
     await boot($)
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
-    const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+    const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
     for (let i = part; i < 9; i += 3) {
       const inside = enter({ ...ready(i), life: 5000, level: 900 }, NOW)!
       const d = DUNGEONS[i]!
@@ -462,7 +471,7 @@ test('entrenar pregunta en el panel y paga si acierta', async ($, on) => {
   await boot($)
   const text = await run($, 'entrenar')
   expect(text).toMatch(/Se contesta desde el panel/)
-  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
   const options = (await bag.findAll({ type: 'Button' })).map((b: any) => b.key).filter((k: any) => /^opcion-/.test(k ?? ''))
   expect(options.length).toBeGreaterThan(1)
   await bag.press({ key: options[0] })
@@ -606,7 +615,7 @@ test('sin cuenta no se manda nada; entrar con Google, elegir apodo y salir', { t
   await w.clock.advance(30 * 60_000)
   expect(s.asked).toEqual([])
   expect(await say($, 'amigos')).toMatch(/google\.com\/device.*este código: ABCD-EFGH/)
-  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
   expect(await bag.find({ type: 'Text', text: /^ABCD-EFGH$/ })).toBeDefined()
   await w.clock.advance(12_000)
   expect(w.store.has('cuenta')).toBe(false)
@@ -624,7 +633,7 @@ test('sin cuenta no se manda nada; entrar con Google, elegir apodo y salir', { t
   expect(await say($, 'cuenta')).toMatch(/usa tu cuenta, y tus amigos te ven como Vale/)
   expect(await say($, 'amigos')).toMatch(/Amigos\n1\. Beto: área 10, nivel 70\n2\. Vale: área 1/)
   // lo que se manda es solo del juego
-  expect(Object.keys(s.asked.at(-1)).sort()).toEqual(['doing', 'op', 'secret', 'seen'])
+  expect(Object.keys(s.asked.at(-1)).sort()).toEqual(['build', 'doing', 'op', 'secret', 'seen'])
   s.up = false
   expect(await run($, 'talar')).toMatch(/No hay conexión/)
   s.up = true
@@ -640,7 +649,7 @@ test('el código de Google vence, y una computadora desvinculada vuelve a su par
   const s = server(on, w)
   await boot($)
   await say($, 'cuenta')
-  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
   await w.clock.advance(31 * 60_000)
   expect(await bag.find({ type: 'Text', text: /código de Google venció/ })).toBeDefined()
   await bag.press({ key: 'entrar-cuenta' })
@@ -711,7 +720,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const w = world(on, { game: at(1, { coins: 600, done: { talar: 39 } }) })
     await boot($, surface)
     const band = await $.ui.mount({ ...BAND, surface } as never) as any
-    const bag = await $.ui.mount({ ...BAG, surface } as never) as any
+    const bag = await panel($, { ...BAG, surface } as never) as any
     await bag.press({ key: 'ver-look' })
     const onBand = async () => { await w.clock.advance(500); return JSON.stringify(await band.drawn()) }
     const has = async (key: string) => (await bag.findAll({ type: 'Button' })).some((b: any) => b.key === key)
@@ -726,7 +735,13 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     expect(await onBand()).toMatch(/#d97757/)
     await bag.press({ key: 'ver-look' })
     await bag.press({ key: 'muestra-7' })
-    await bag.press({ key: 'Rojo-mas' })
+    if (surface === 'desktop') {
+      await bag.pointer({ in: 'barra-0', type: 'down', x: 0, y: 0, button: 'left' })
+      await bag.pointer({ in: 'barra-0', type: 'up', x: 0, y: 0, button: 'left' })
+      expect(await onBand()).toMatch(/#80b27f/) // la barra mide una columna acá: el medio
+      await bag.key({ in: 'barra-0', key: 'right' })
+      expect(await onBand()).toMatch(/#81b27f/)
+    } else if (surface !== 'terminal') await bag.press({ key: 'Rojo-mas' })
     await w.clock.advance(181_000) // y también solo
     expect(await has('pintar')).toBe(false)
     await bag.input({ key: 'color-escrito', text: '#000000' })
@@ -766,7 +781,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const w = world(on)
     const s = server(on, w, at(10, { ...EXTREME, life: 395 }))
     await boot($, surface)
-    const bag = await $.ui.mount({ ...BAG, surface } as never) as any
+    const bag = await panel($, { ...BAG, surface } as never) as any
     const band = await $.ui.mount({ ...BAND, surface } as never) as any
     const shows = async (text: RegExp) => expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
     await bag.press({ key: 'ver-amigos' })
@@ -823,7 +838,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const s = server(on, w, at(1, { key: true, level: 5 }))
     s.beto = { ...s.beto, area: 1, ready: false }
     await boot($, surface)
-    const bag = await $.ui.mount({ ...BAG, surface } as never) as any
+    const bag = await panel($, { ...BAG, surface } as never) as any
     const shows = async (text: RegExp) => expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
     await bag.press({ key: 'ver-amigos' })
     await w.clock.advance(100)
@@ -853,7 +868,7 @@ test('el Clawd del menú hace lo mismo que el de arriba', async ($, on) => {
   const w = world(on, { game: at(1) })
   await boot($)
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
-  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
   const seen = new Set<string>()
   await run($, 'talar')
   for (let i = 0; i < 40; i++) {
@@ -867,11 +882,28 @@ test('el Clawd del menú hace lo mismo que el de arriba', async ($, on) => {
   await band.unmount()
 })
 
+test('un botón apretado cambia de clave: el foco no le queda, aun scrolleado', async ($, on) => {
+  world(on, { game: at(1, { coins: 5000 }) })
+  on('ui.scroll', async () => ({}))
+  await boot($)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  const keys = async (name: string) => (await bag.findAll({ type: 'Button' })).map((b: any) => b.key).filter((k: string) => k.split('~')[0] === name)
+  await bag.press({ key: 'ver-tienda' })
+  const [first] = await keys('ver-tienda')
+  expect(first).not.toBe('ver-tienda')
+  await ($ as any).ui.scroll({ component: 'Pane', requestId: BAG.requestId, offset: 6, by: 6, bodyRows: 30, contentRows: 80, origin: { kind: 'person' } })
+  await bag.press({ key: 'ver-tienda' }) // la que ya está abierta también
+  const now = await keys('ver-tienda')
+  expect(now).toHaveLength(1)
+  expect(now[0]).not.toBe(first)
+  await bag.unmount()
+})
+
 test('scrolleado, el menú no cambia solo; con una jugada sí, y arriba sigue', async ($, on) => {
   const w = world(on, { game: at(1, { coins: 5000 }) })
   on('ui.scroll', async () => ({ value: {} }))
   await boot($)
-  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
   await run($, 'talar')
   const drawn = async () => JSON.stringify(await bag.drawn())
   const changes = async () => { let n = 0; let last = await drawn(); for (let i = 0; i < 20; i++) { await w.clock.advance(1000); const now = await drawn(); if (now !== last) n++; last = now } return n }
@@ -882,6 +914,7 @@ test('scrolleado, el menú no cambia solo; con una jugada sí, y arriba sigue', 
   await bag.press({ key: 'ver-tienda' })
   expect(await bag.find({ type: 'Text', text: /^Cajas$/ })).toBeDefined()
   expect(await changes()).toBe(0)
+  await bag.press({ key: 'ver-jugar' }) // donde hay una espera corriendo
   await scroll(0)
   expect(await changes()).toBeGreaterThan(0)
   await bag.unmount()
@@ -900,6 +933,34 @@ test('una animación de una vez termina en un solo cuadro, sin otro encima', asy
   await band.unmount()
 })
 
+test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
+  const w = world(on)
+  let build = 48
+  on('http.fetch', async () => ({ value: { status: 409, ok: false, headers: {}, text: JSON.stringify({ build, error: 'Tu Clawd quedó viejo.' }) } }))
+  w.store.set('cuenta', { secret: KEY })
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await bag.press({ key: 'ver-amigos' })
+  expect(await bag.find({ type: 'Text', text: /^Hay una versión nueva/ })).toBeUndefined()
+  build = 1000
+  await bag.press({ key: 'ver-amigos' })
+  await w.clock.advance(100)
+  expect(await bag.find({ type: 'Text', text: /^Hay una versión nueva/ })).toBeDefined()
+  await bag.unmount()
+})
+
+test('la tienda dice cuántas pociones hay y cuánto sale la llave', async ($, on) => {
+  world(on, { game: at(1, { coins: 5000 }) })
+  await boot($)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await bag.press({ key: 'ver-tienda' })
+  const drawn = JSON.stringify(await bag.drawn())
+  expect(drawn).not.toMatch(/NaN|undefined/)
+  expect(drawn).toMatch(/Poción \(\d+\)/)
+  await bag.unmount()
+})
+
 test('un amigo que arma grupo avisa, y se puede sumar y salir', async ($, on) => {
   const w = world(on)
   const s = server(on, w, at(1, { key: true }))
@@ -908,7 +969,7 @@ test('un amigo que arma grupo avisa, y se puede sumar y salir', async ($, on) =>
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
   await boot($)
   await w.clock.advance(100)
-  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
   expect(await band.find({ type: 'Text', text: /^Beto te invitó a su grupo contra Dragón Abuelo/ })).toBeDefined()
   await bag.press({ key: 'ver-amigos' })
   await bag.press({ key: 'sumarse-7' })
@@ -925,7 +986,7 @@ test('una invitación avisa, y una pelea quieta deja de preguntar seguido', asyn
   s.fight = { id: 9, status: 'espera', role: 'defiende', mine: false, other: 2 }
   await boot($)
   await w.clock.advance(100)
-  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
   await bag.press({ key: 'ver-amigos' })
   expect(await bag.find({ type: 'Text', text: /Beto te invitó a pelear/ })).toBeDefined()
   await bag.press({ key: 'aceptar' })
@@ -946,7 +1007,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const w = world(on)
     const s = server(on, w, at(3, { coins: 100 }))
     await boot($, surface)
-    const bag = await $.ui.mount({ ...BAG, surface } as never) as any
+    const bag = await panel($, { ...BAG, surface } as never) as any
     const shows = async (text: RegExp) => expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
     await bag.press({ key: 'ver-amigos' })
     await w.clock.advance(100)
@@ -997,7 +1058,7 @@ test('regalos: salen una sola vez aunque se corte, no salen si no se puede, y se
   await w.clock.advance(30 * 60_000)
   expect(w.game().coins).toBe(3750)
   // un objeto, desde el menú
-  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
   await bag.press({ key: 'ver-amigos' })
   await bag.press({ key: 'regalar-2' })
   await bag.press({ key: 'dar-tronco' })
@@ -1010,7 +1071,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const w = world(on, { game: at(1, { ...EXTREME, level: 2, xp: 499, life: 100 }) })
     await boot($, surface)
     const band = await $.ui.mount({ ...BAND, surface } as never) as any
-    const bag = await $.ui.mount({ ...BAG, surface } as never) as any
+    const bag = await panel($, { ...BAG, surface } as never) as any
     await bag.press({ key: 'ver-look' })
     await bag.press({ key: 'parte-nombre' })
     await bag.press({ key: 'nombre' })
@@ -1101,7 +1162,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     if (wide) expect(await line()).toBe('Clawd Nivel 1 · ♪ El Perdón · Nicky Jam')
     else expect(await line()).toBe('Clawd · ♪ El Perdón')
     await $.prompt.submit({ text: 'hi' } as never)
-    const bag = await $.ui.mount({ ...BAG, surface } as never) as any
+    const bag = await panel($, { ...BAG, surface } as never) as any
     await bag.press({ key: 'ver-mochila' })
     expect(await bag.find({ type: 'Text', text: /Nicky/ })).toBeUndefined() // la música se ve en la línea, sin botones
     w.player.song = ''

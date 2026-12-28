@@ -8,6 +8,7 @@ import { DUNGEONS, hitParty, leaveParty, type Member, type Move, newParty, PARTY
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
 import { asGame, cashDuels, cashDuo, cashParty, type Game, giveAway, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
 import { play } from '../clawd-pet/hooks/play.ts'
+import { BUILD, OLDEST } from '../clawd-pet/hooks/version.ts'
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
 const MAX_PLAYERS = 12
@@ -499,7 +500,9 @@ Deno.serve(async req => {
     const body = JSON.parse(text)
     const op = typeof body?.op === 'string' && Object.hasOwn(OPS, body.op) ? OPS[body.op] : null
     if (!op) return reply(400, { error: 'No conozco ese pedido.' })
-    return reply(200, await op(body))
+    // las versiones anteriores a la 48 no dicen cuál son
+    if ((Number(body.build) || 0) < OLDEST) return reply(409, { build: BUILD, error: 'Tu Clawd quedó viejo. Escribí /plugin y actualizalo para seguir jugando. Tu partida está guardada.' })
+    return reply(200, { ...(await op(body) as object), build: BUILD })
   } catch (err) {
     if (err instanceof Refuse) return reply(409, { error: err.message })
     if (err instanceof SyntaxError) return reply(400, { error: 'No entendí el pedido.' })

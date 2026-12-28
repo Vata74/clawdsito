@@ -14,6 +14,7 @@ import type { Hat } from './wardrobe.ts'
 import { dyeCost, HAT_LIST, isColor, isHat, ownsHat, progressOf, shadeOf, SKIN, SWATCHES } from './looks.ts'
 import { play } from './play.ts'
 import type { Done } from './play.ts'
+import { BUILD } from './version.ts'
 import { agoText, asCrew, CREW_URL, ranking } from './crew.ts'
 import type { Crew, PartyView } from './crew.ts'
 import { duelHit, giftCap, WEAPONS } from './duel.ts'
@@ -332,7 +333,7 @@ const QUAD = [0x20, 0x2598, 0x259d, 0x2580, 0x2596, 0x258c, 0x259e, 0x259b, 0x25
  * colour fills the rest as background when the cell has no empty quadrant.
  */
 function scene(s: Sub, f: number, cols: number, rows: number, x: number, flip: boolean, lift = 0): string {
-  const frame = s.frames[f]!
+  const frame = s.frames[f] ?? s.frames[0]! // the clip may have just changed for a shorter one
   const out = new Uint32Array(cols * rows * 3)
   for (let i = 0; i < cols * rows; i++) out.set([SPACE, DEFAULT, DEFAULT], i * 3)
   const firstRow = s.rows - rows
@@ -1640,6 +1641,8 @@ async function rename($: Dollar, raw: string): Promise<string> {
 // --- the game: the save, mining, and the backpack's pane ---
 const BAG = 'clawd'
 const BAG_CELLS = 14 // the room the backpack's button takes at the band's right end
+/** The last button of the panel pressed there, and how many so far. */
+let pressed = { key: '', n: 0 }
 let bagTimer: Timer | undefined
 /**
  * The desktop app swaps the whole menu for each new drawing, and one that is scrolled down jumps back up. So while
@@ -1685,15 +1688,18 @@ async function loadGame($: Dollar) {
 }
 
 /** One request to the server; a string is what to tell when it could not be done. */
+/** The server already runs a newer version than this one. */
+let newBuild = false
 async function ask($: Dollar, op: string, body: Record<string, unknown> = {}): Promise<any> {
   let got: any = null
   try {
-    const { text } = await $.http.fetch(CREW_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, ...(account ? { secret: account } : {}), ...body }), timeoutMs: 15_000 })
+    const { text } = await $.http.fetch(CREW_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, build: BUILD, ...(account ? { secret: account } : {}), ...body }), timeoutMs: 15_000 })
     got = JSON.parse(text)
   } catch (err) {
     $.ui.log(`clawd-pet: request failed: ${err}`)
     return NO_LINK
   }
+  if (Number.isFinite(got?.build)) newBuild = got.build > BUILD
   if (typeof got?.error !== 'string') return got ?? NO_LINK
   if (got.error === UNLINKED) await unlink($)
   return got.error.replace(/[<>\n\r]/g, '').slice(0, 200)
@@ -1920,6 +1926,9 @@ type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos'
 let bagTab: Tab = 'jugar'
 let selling = false // the backpack sells instead of counting
 /** Puts something on Clawd to see how it looks; nothing is bought, and it comes off by itself. */
+const RGB = ['#e0484d', '#3fb27f', '#4f9be8']
+/** A colour with one of its three parts (red, green, blue) changed. */
+const mixed = (color: string, part: number, value: number) => `#${[1, 3, 5].map((at, i) => (i === part ? Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, '0') : color.slice(at, at + 2))).join('')}`
 function tryOn($: Dollar, look: { color?: string; hat?: string }) {
   if (look.color !== undefined) draft = look.color
   if (look.hat !== undefined) trying = look.hat
@@ -2621,6 +2630,15 @@ export const register: Register = on => {
 
   // a click on the band: on Clawd, a pat; a flurry of them makes it dizzy
   on('ui.message', async ($, e, next) => {
+    const bar = /^barra-([0-2])$/.exec(e.element)
+    if (bar) {
+      const value = (e.data as { value?: unknown } | null)?.value
+      const now = game.color || SKIN
+      if (typeof value !== 'number' || !Number.isFinite(value)) return {}
+      const color = mixed(draft || now, Number(bar[1]), value)
+      tryOn($, { color: color === now ? '' : color })
+      return {}
+    }
     if (e.element !== 'touch') return next(e)
     await syncClock($)
     const at = (e.data as { x?: number } | null)?.x ?? -1
@@ -2956,9 +2974,17 @@ export const register: Register = on => {
     bagTimer?.cancel()
     // while something counts down, a redraw a second only as long as the pane is on screen
     bagTimer = waits.length && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
-    const sign = JSON.stringify([e.surface, e.props.bodyColumns, bagTab, lookPart, draft, trying, naming, giftFor, crewError, playError, login?.code, copied, account !== null, waits.length, game, crew], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, bagTab, lookPart, draft, trying, naming, giftFor, crewError, playError, login?.code, copied, account !== null, waits.length, game, crew], (key, value) => (RESTLESS.has(key) ? undefined : value))
     if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign) return bagDrawn.tree
     const { Box, Text, Button, Input, Link, Progress } = $.ui.resolve(e)
+    // The app gives the pressed button its focus back at every redraw, and that breaks the wheel. Under
+    // another key it is not found, so the focus goes to the panel itself, as when its scroll bar is held.
+    const liveKey = (key: string) => (e.surface !== 'terminal' && pressed.key === key ? `${key}~${pressed.n}` : key)
+    const touch = (key: string, onPress: () => unknown) => async () => {
+      pressed = { key, n: pressed.n + 1 }
+      $.ui.invalidate('ui.render')
+      await onPress()
+    }
     const icon = (name: string, size: number) => {
       if (e.surface === 'terminal' || !ICONS[name]) return null
       const { Svg } = $.ui.resolve(e)
@@ -2996,7 +3022,7 @@ export const register: Register = on => {
       ? <Box flexDirection="column">{children}</Box>
       : <Box flexDirection="column" rowGap="sm" paddingX="sm" paddingY="sm" borderStyle="round" borderColor="promptBorder">{children}</Box>
     const line = (...children: unknown[]) => <Box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={0.5}>{children}</Box>
-    const button = (key: string, label: string, onPress: () => unknown, main = false) => <Button key={key} label={label} variant={main ? 'primary' : undefined} onPress={async () => { await onPress() }} />
+    const button = (key: string, label: string, onPress: () => unknown, main = false) => <Button key={liveKey(key)} label={label} variant={main ? 'primary' : undefined} onPress={touch(key, onPress)} />
     /** What can be picked: the picked one wears the same rounded shape the pointer lights. */
     const pick = (lit: boolean, ...children: unknown[]) => (
       <Box flexDirection="column" alignItems="center" paddingX="xs" paddingY="xs" borderStyle="round" borderColor={lit ? tint() : '#00000000'} backgroundColor={lit ? 'userMessageBackgroundHover' : undefined}>{children}</Box>
@@ -3005,7 +3031,7 @@ export const register: Register = on => {
       if (e.surface !== 'desktop') return button(`ver-${name}`, label, () => { if (draft || trying) tryOn($, { color: '', hat: '' }); return onPress() }, bagTab === name)
       return (
         <Box width="20%" flexDirection="column" alignItems="center">
-          <Button key={`ver-${name}`} plain label={label} onPress={async () => { if (draft || trying) tryOn($, { color: '', hat: '' }); await onPress() }}>
+          <Button key={liveKey(`ver-${name}`)} plain label={label} onPress={touch(`ver-${name}`, () => { if (draft || trying) tryOn($, { color: '', hat: '' }); return onPress() })}>
             {pick(bagTab === name, icon(picture, 22), <Text size="caption" weight={bagTab === name ? 'semibold' : 'regular'} dimColor={bagTab !== name}>{label}</Text>)}
           </Button>
         </Box>
@@ -3148,14 +3174,14 @@ export const register: Register = on => {
       const hunting = tripRange(game, 'cazar')
       const venture = tripRange(game, 'aventura')
       const outing = (kind: 'cazar' | 'aventura', label: string, verb: string, { lost, coins }: typeof hunting) => card(
-        row(kind === 'cazar' ? 'pelea' : 'aventura', label, action(kind, kind, verb, () => goTrip($, kind), kind === 'cazar'), stack(
+        row(kind === 'cazar' ? 'pelea' : 'aventura', label, action(kind, kind, verb, () => goTrip($, kind)), stack(
           dim(lost[1] === 0 ? 'No pierde vida' : `Pierde de ${lost[0]} a ${lost[1]} de vida`),
           dim(`Gana de ${num(coins[0])} a ${num(coins[1])} monedas`),
         )),
         lost[0] >= game.life ? warn('Con esta vida no aguanta: curalo antes.') : lost[1] >= game.life ? warn(`Peligroso: le quedan ${game.life} de vida y puede caer.`) : null,
       )
       const jobWait = waitOf(game, 'trabajo', now)
-      const JOB_GIVES: Record<Job, [string, string]> = { talar: ['tronco', 'Trae madera'], pescar: ['pez', 'Trae peces'], recoger: ['manzana', 'Trae frutas'], minar: ['pico', 'Trae monedas y rubíes'] }
+      const JOB_ICONS: Record<Job, string> = { talar: 'tronco', pescar: 'pez', recoger: 'manzana', minar: 'pico' }
       const { sword, armor } = profile()
       return (
         <Box flexDirection="column" rowGap={1}>
@@ -3170,10 +3196,10 @@ export const register: Register = on => {
             ),
             game.life < max && game.potions === 0 && !game.items.pan && dim(`Para curarlo, comprá una poción en la tienda: ${POTION} monedas.`),
           )}
-          {title('Pelear', 'Sin vida, baja un nivel')}
+          {title('Pelear', 'Al morir se pierde un nivel')}
           {game.area > 1 && stack(dim('Dónde pelear: más lejos hay más premio y más peligro.'), line(...AREAS.slice(0, game.area).map((_, i) => button(`area-${i + 1}`, `Área ${i + 1}`, () => trade($, 'viajar', { area: i + 1 }), game.here === i + 1))))}
           {outing('cazar', 'Cazar', 'Cazar', hunting)}
-          {outing('aventura', 'Aventura', 'Salir', venture)}
+          {outing('aventura', 'Aventura', 'Aventurarse', venture)}
           {game.quiz ? card(
             title('Entrenamiento'),
             <Text>{game.quiz.ask}</Text>,
@@ -3181,8 +3207,8 @@ export const register: Register = on => {
           ) : game.area >= 2 ? card(row('reloj', 'Entrenar', action('entrenar', 'entrenar', 'Entrenar', () => goTrain($)), 'Una pregunta fácil a cambio de experiencia')) : null}
           {title('Trabajar', jobWait > 0 ? `Descansa ${clockText(jobWait)}` : 'Uno cada 5 minutos')}
           {card(
-            ...JOB_NAMES.filter(job => tierOf(job, game.area) >= 0).map(job => row(JOB_GIVES[job][0], JOBS[job].label, jobWait > 0 ? null : button(job, JOBS[job].label, () => goWork($, job)), JOB_GIVES[job][1])),
-            game.area >= 4 && row('semilla', 'Plantar', game.items.semilla ? action('cultivar', 'cultivar', 'Plantar', () => goFarm($)) : null, game.items.semilla ? `Tenés ${countOf('semilla', game.items.semilla)}` : 'Necesita semillas de la tienda'),
+            ...JOB_NAMES.filter(job => tierOf(job, game.area) >= 0).map(job => row(JOB_ICONS[job], JOBS[job].label, jobWait > 0 ? null : button(job, JOBS[job].label, () => goWork($, job)))),
+            game.area >= 4 && row('semilla', `Plantar (${num(game.items.semilla ?? 0)})`, game.items.semilla ? action('cultivar', 'cultivar', 'Plantar', () => goFarm($)) : null, game.items.semilla ? undefined : 'Necesita semillas de la tienda'),
           )}
           {dungeonCard()}
           {title('Premios')}
@@ -3206,18 +3232,25 @@ export const register: Register = on => {
       const cost = color === SKIN ? 0 : dyeCost(game)
       const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))
       const paint = (next: string) => tryOn($, { color: next === now ? '' : next })
-      const step = (i: number, by: number) => paint(`#${rgb.map((n, j) => Math.max(0, Math.min(255, j === i ? n + by : n)).toString(16).padStart(2, '0')).join('')}`)
+      const step = (i: number, by: number) => paint(mixed(color, i, rgb[i]! + by))
+      const { Client } = $.ui.resolve(e) as { Client: any }
       return card(
         <Box flexDirection="row" flexWrap="wrap" columnGap="xs" rowGap="xs">
           {SWATCHES.map((c, i) => e.surface === 'terminal'
             ? <Button key={`muestra-${i}`} label={c} onPress={async () => { paint(c) }} />
-            : <Button key={`muestra-${i}`} plain label={c} onPress={async () => { paint(c) }}>{dot(c, c === color)}</Button>)}
+            : <Button key={liveKey(`muestra-${i}`)} plain label={c} onPress={touch(`muestra-${i}`, () => paint(c))}>{dot(c, c === color)}</Button>)}
         </Box>,
         ...(['Rojo', 'Verde', 'Azul'] as const).map((label, i) => (
           <Box flexDirection="row" columnGap={1} alignItems="center">
-            {button(`${label}-menos`, '−', () => step(i, -16))}
-            <Box flexGrow={1}><Progress label={label} value={rgb[i]!} max={255} valueText={String(rgb[i])} color={['#e0484d', '#3fb27f', '#4f9be8'][i]!} /></Box>
-            {button(`${label}-mas`, '+', () => step(i, 16))}
+            {e.surface === 'desktop' ? [
+              <Box width="14%"><Text size="footnote">{label}</Text></Box>,
+              <Box width="70%"><Client key={`barra-${i}`} module="./slider.tsx" width="100%" height={1} props={{ value: rgb[i]!, color: RGB[i]! }} /></Box>,
+              <Text size="footnote" dimColor>{String(rgb[i])}</Text>,
+            ] : [
+              button(`${label}-menos`, '−', () => step(i, -8)),
+              <Box flexGrow={1}><Progress label={label} value={rgb[i]!} max={255} valueText={String(rgb[i])} color={RGB[i]!} /></Box>,
+              button(`${label}-mas`, '+', () => step(i, 8)),
+            ]}
           </Box>
         )),
         <Input key="color-escrito" label="Código: " placeholder={color} submitLabel="ver" onSubmit={async (value: string) => { const typed = `#${value.trim().toLowerCase().replace(/^#/, '')}`; if (/^#[0-9a-f]{6}$/.test(typed)) paint(typed); else tell($, 'El código de un color se escribe así: #3fb27f') }} />,
@@ -3244,7 +3277,7 @@ export const register: Register = on => {
             const lit = trying ? trying === id : put === id
             return e.surface === 'terminal' ? button(`sombrero-${id}`, `${label}${note(id) ? ` (${note(id)})` : ''}`, press, lit) : (
               <Box width="25%" flexDirection="column" alignItems="center">
-                <Button key={`sombrero-${id}`} plain label={label} onPress={press}>
+                <Button key={liveKey(`sombrero-${id}`)} plain label={label} onPress={touch(`sombrero-${id}`, press)}>
                   {pick(lit, face(id, colorOn(), 44), note(id) !== '' && dim(note(id)))}
                 </Button>
               </Box>
@@ -3366,7 +3399,7 @@ export const register: Register = on => {
           const made = Math.floor((game.items[part.of] ?? 0) / part.n)
           const own = game.items[item] ?? 0
           return [
-            row(item, `Juntar ${countOf(part.of, part.n)}`, many(`juntar-${item}`, made, 'Juntar', 'juntar', { item }), stack(dim(`Da ${countOf(item, 1)}`), made === 0 && dim(`Tenés ${num(game.items[part.of] ?? 0)}`))),
+            row(item, `Juntar ${countOf(part.of, part.n)}`, many(`juntar-${item}`, made, 'Juntar', 'juntar', { item }), stack(dim(`Da ${countOf(item, 1)}`), made === 0 && dim(`Te faltan ${num(part.n - (game.items[part.of] ?? 0))}`))),
             own > 0 && row(part.of, `Separar ${countOf(item, 1)}`, many(`desarmar-${item}`, own, 'Separar', 'separar', { item }), `Da ${countOf(part.of, part.back)}`),
           ]
         }), !game.items.tronco && !game.items.pez && dim('Con troncos y peces se arman materiales mejores.'))}
@@ -3383,9 +3416,9 @@ export const register: Register = on => {
     const shop = () => (
       <Box flexDirection="column" rowGap={1}>
         {card(
-          row('pocion', 'Poción', line(buy('pocion', POTION, () => trade($, 'pociones', { n: 1 })), game.coins >= POTION * 10 && button('pocion-10', '×10', () => trade($, 'pociones', { n: 10 }))), stack(dim('Llena la vida'), dim(`Tenés ${num(game.potions)}`))),
+          row('pocion', `Poción (${num(game.potions)})`, line(buy('pocion', POTION, () => trade($, 'pociones', { n: 1 })), game.coins >= POTION * 10 && button('pocion-10', '×10', () => trade($, 'pociones', { n: 10 }))), 'Llena la vida'),
           row('comida', 'Comida', buy('comida', FOOD.price, () => buyFood($), pet.food < 95 ? '' : 'Está lleno'), 'Le saca el hambre'),
-          game.area >= 4 && row('semilla', 'Semilla', buy('semilla', SEED, () => trade($, 'semilla')), `Para plantar. Tenés ${num(game.items.semilla ?? 0)}`),
+          game.area >= 4 && row('semilla', `Semilla (${num(game.items.semilla ?? 0)})`, buy('semilla', SEED, () => trade($, 'semilla')), 'Se planta en Jugar'),
           row('llave', 'Llave del dragón', buy('comprar-llave', keyOf(game), () => trade($, 'llave'), game.key ? 'Ya la tenés' : ''), `Para pelear con ${DUNGEONS[game.area - 1]?.name ?? DUO.name}`),
         )}
         {title('Cajas', boxWait > 0 ? `Otra en ${clockText(boxWait)}` : 'Una cada 3 horas')}
@@ -3567,6 +3600,7 @@ export const register: Register = on => {
           {tab('tienda', 'Tienda', 'tienda')}
           {tab('amigos', calls() ? `Amigos (${calls()})` : 'Amigos', 'amigos', openFriends)}
         </Box>
+        {newBuild && card(<Text weight="medium">Hay una versión nueva de Clawd</Text>, dim('Escribí /plugin, y en Installed elegí clawd-pet y Update now. Después, /reload-plugins. Tu partida no cambia.'))}
         {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends }[bagTab]()}
       </Box>
     )

@@ -683,6 +683,19 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await bag.unmount()
   })
 
+test('una animación de una vez termina en un solo cuadro, sin otro encima', async ($, on) => {
+  const w = world(on, { game: at(1) })
+  await boot($)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
+  await run($, 'talar')
+  await w.clock.advance(300)
+  const { source } = await clip(band)
+  const plays = source.match(/<animate [^>]*>/g)
+  expect(plays.length).toBeGreaterThan(10)
+  for (const play of plays) expect(play).toMatch(/repeatCount="1" fill="freeze"/)
+  await band.unmount()
+})
+
 test('un amigo que arma grupo avisa, y se puede sumar y salir', async ($, on) => {
   const w = world(on, { game: at(1, { key: true }) })
   const s = server(on)

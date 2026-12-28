@@ -427,9 +427,9 @@ function svgOf(name: string, flip: boolean, step: number): string {
         .map(([v, d]) => `<path fill="#${a.colors[+v]!.toString(16).padStart(6, '0')}" d="${d}"/>`)
         .join('')
       const values = frames.map((_, j) => (j === i ? 'visible' : 'hidden')).join(';')
-      // a clip played once holds its last frame
-      const last = i === n - 1 && !c.loop ? ' fill="freeze"' : ''
-      const flipper = n > 1 ? `<animate attributeName="visibility" values="${values}" dur="${dur}ms" calcMode="discrete" repeatCount="${repeat}"${last}/>` : ''
+      // a clip played once holds its last frame; the others must hold too, or the first one shows again over it
+      const held = c.loop ? '' : ' fill="freeze"'
+      const flipper = n > 1 ? `<animate attributeName="visibility" values="${values}" dur="${dur}ms" calcMode="discrete" repeatCount="${repeat}"${held}/>` : ''
       return `<g visibility="${i === 0 ? 'visible' : 'hidden'}">${flipper}${body}</g>`
     })
     .join('')

@@ -11,7 +11,7 @@ import { play } from '../clawd-pet/hooks/play.ts'
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
 const MAX_PLAYERS = 12
-const MAX_GROUPS = 20
+const EVERYONE = 'CLAWD' // un solo grupo: quien entra con Google y elige apodo ya está con todos
 const MAX_DEVICES = 5
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
@@ -68,15 +68,15 @@ async function friendOf(me: Me, id: unknown): Promise<{ id: number; nick: string
 async function join(account: number, groupId: number, nick: string): Promise<Player> {
   const { count: n, error } = await db.from('players').select('id', { count: 'exact', head: true }).eq('group_id', groupId)
   if (error) throw error
-  if ((n ?? 0) >= MAX_PLAYERS) refuse('Ya no entra nadie más con ese código.')
+  if ((n ?? 0) >= MAX_PLAYERS) refuse('No entra nadie más: ya están todos los lugares ocupados.')
   const made = await db.from('players').insert({ group_id: groupId, account_id: account, nick }).select(PLAYER).single()
   if (made.error?.code === '23505') refuse('Ya hay alguien con ese apodo. Elegí otro.')
   return ok(made) as Player
 }
-const codeOf = (raw: unknown) => String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20)
-const groupOf = async (code: string): Promise<{ id: number } | null> => (code ? ok(await db.from('groups').select('id').eq('code', code).maybeSingle()) : null)
-/** Un pase de un solo uso para quien empieza sin el código de un amigo; deja traer la partida que ya tenía. */
-const passOf = async (code: string) => (code ? ok(await db.from('passes').select('code_hash').eq('code_hash', await hash(code)).is('used_at', null).maybeSingle()) : null)
+async function everyone(): Promise<number> {
+  ok(await db.from('groups').upsert({ code: EVERYONE, name: 'Amigos' }, { onConflict: 'code', ignoreDuplicates: true }))
+  return ok(await db.from('groups').select('id').eq('code', EVERYONE).single())!.id
+}
 /** El mismo premio cada vez que se pregunta por la misma pelea. */
 const luck = (what: number, who: number) => () => ((what * 7919 + who * 104_729) % 997) / 997
 
@@ -184,7 +184,7 @@ async function view(me: Me, body: any = {}) {
     db.from('gifts').select('id,giver,what,n').eq('taker', id).gt('id', seen('gifted')).order('id').limit(20).then(ok),
     db.from('duels').select('host,guest,updated_at').eq('group_id', group_id).eq('status', 'fin').gt('updated_at', recent).then(ok),
     db.from('parties').select('*').contains('invited', [id]).eq('status', 'espera').gt('updated_at', new Date(Date.now() - 12 * 3_600_000).toISOString()).limit(5).then(ok),
-    db.from('groups').select('name,code').eq('id', group_id).single().then(ok),
+    db.from('groups').select('name').eq('id', group_id).single().then(ok),
     db.from('players').select('id,nick,doing,seen_at,accounts(game)').eq('group_id', group_id).then(ok),
   ])
   const now = Date.now()
@@ -226,28 +226,23 @@ function subOf(token: unknown): string {
   } catch { /* sigue abajo */ }
   return refuse('Google contestó algo que no entiendo. Probá de nuevo.')
 }
-/** La cuenta de esa persona; si es nueva, hace falta el código de un amigo o un pase. */
+/** La cuenta de esa persona. La primera de todas trae la partida que ya tenía; las demás empiezan de cero. */
 async function accountOf(who: string, body: any): Promise<number> {
-  const old = ok(await db.from('accounts').select('id').eq('google_hash', who).maybeSingle())
+  const find = async () => ok(await db.from('accounts').select('id').eq('google_hash', who).maybeSingle())
+  const old = await find()
   if (old) return old.id
-  const code = codeOf(body.code)
-  const [group, pass] = await Promise.all([groupOf(code), passOf(code)])
-  if (!group && !pass) return refuse(code ? 'Ese código no sirve.' : 'Esa cuenta todavía no tiene un Clawd. Para empezar hace falta el código de un amigo.')
-  if (pass && !ok(await db.from('passes').update({ used_at: new Date().toISOString() }).eq('code_hash', pass.code_hash).is('used_at', null).select('code_hash'))!.length) return refuse('Ese código ya se usó.')
-  const game = pass && body.game ? { ...asGame(body.game), duo: 0, party: 0, dueled: 0, gifted: 0 } : newGame()
-  return ok(await db.from('accounts').insert({ google_hash: who, game }).select('id').single())!.id
+  const { count: n, error } = await db.from('accounts').select('id', { count: 'exact', head: true })
+  if (error) throw error
+  if ((n ?? 0) >= MAX_PLAYERS) refuse('No entra nadie más: ya están todos los lugares ocupados.')
+  const game = n === 0 && body.game ? { ...asGame(body.game), duo: 0, party: 0, dueled: 0, gifted: 0 } : newGame()
+  const made = await db.from('accounts').insert({ google_hash: who, game }).select('id').single()
+  if (made.error?.code === '23505') return (await find())!.id // la misma persona, a la vez en dos computadoras
+  return ok(made)!.id
 }
 
 const OPS: Record<string, (body: any) => Promise<unknown>> = {
-  async acceso(body) {
+  async acceso() {
     if (!GOOGLE.id || !GOOGLE.secret) refuse('Todavía no se puede entrar con Google: falta configurarlo en el servidor.')
-    const code = codeOf(body.code)
-    if (code) {
-      const [group, pass] = await Promise.all([groupOf(code), passOf(code)])
-      if (!group && !pass) refuse('Ese código no sirve.')
-      if (group && !clean(body.nick, 20)) refuse('Falta tu apodo.')
-      if (group && ok(await db.from('players').select('id').eq('group_id', group.id).ilike('nick', clean(body.nick, 20).replace(/_/g, '\\_')).limit(1))!.length) refuse('Ya hay alguien con ese apodo. Elegí otro.')
-    }
     const got = await google('device/code', { scope: 'openid' })
     if (!got.device_code) { console.error('google', got.error); refuse('Google no contestó. Probá de nuevo.') }
     return { device: got.device_code, code: got.user_code, url: 'https://www.google.com/device', every: count(got.interval, 60) || 5, left: count(got.expires_in, 3600) }
@@ -263,37 +258,18 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     ok(await db.from('devices').insert({ account_id: account, secret_hash: await hash(secret) }).select('id'))
     const all = ok(await db.from('devices').select('id').eq('account_id', account).order('seen_at', { ascending: false }).order('id', { ascending: false }))!
     if (all.length > MAX_DEVICES) await db.from('devices').delete().in('id', all.slice(MAX_DEVICES).map((d: any) => d.id))
-    let me = await meOf(secret)
-    const group = await groupOf(codeOf(body.code))
-    let note = ''
-    if (group && !me.player) {
-      try { await join(account, group.id, clean(body.nick, 20) || refuse('Falta tu apodo.')) } catch (err) { if (!(err instanceof Refuse)) throw err; note = err.message }
-      me = await meOf(secret)
-    }
-    return { secret, note, ...(await view(me, body)) }
+    return { secret, ...(await view(await meOf(secret), body)) }
   },
   async cerrar(body) {
     const me = await meOf(body.secret)
     await db.from('devices').delete().eq('id', me.device)
     return { left: true }
   },
-  async crear(body) {
-    const me = await meOf(body.secret)
-    if (me.player) refuse('Ya estás con tus amigos.')
-    const nick = clean(body.nick, 20) || refuse('Falta tu apodo.')
-    const { count: n, error } = await db.from('groups').select('id', { count: 'exact', head: true })
-    if (error) throw error
-    if ((n ?? 0) >= MAX_GROUPS) refuse('No entran más grupos de amigos en este servidor.')
-    const group = ok(await db.from('groups').insert({ name: `Amigos de ${nick}`.slice(0, 30), code: random(10, LETTERS) }).select('id').single())!
-    me.player = await join(me.account, group.id, nick)
-    return view(me, body)
-  },
   async entrar(body) {
     const me = await meOf(body.secret)
     if (me.player) refuse('Ya estás con tus amigos.')
     const nick = clean(body.nick, 20) || refuse('Falta tu apodo.')
-    const group = (await groupOf(codeOf(body.code))) ?? refuse('Ese código no sirve.')
-    me.player = await join(me.account, group!.id, nick)
+    me.player = await join(me.account, await everyone(), nick)
     return view(me, body)
   },
   async ver(body) {
@@ -509,8 +485,6 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     if ((await settle(me))?.fighting) refuse('Primero hay que terminar la pelea.')
     await quitParty(my.id)
     ok(await db.from('players').delete().eq('id', my.id).select('id'))
-    const { count: n } = await db.from('players').select('id', { count: 'exact', head: true }).eq('group_id', my.group_id)
-    if (n === 0) await db.from('groups').delete().eq('id', my.group_id)
     me.player = null
     return { gone: true, ...shown(me) }
   },

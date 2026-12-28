@@ -18,7 +18,7 @@ export type PartyView = {
   id: number; status: 'espera' | 'pelea'; host: number; dungeon: number; invited: number[]; members: { id: number; life: number; max: number; gone: boolean }[]
   turn: number; step: number; hp: number; max: number; at: number; text: string; left: number
 }
-export type Crew = { me: number; nick: string; name: string; code: string; players: Friend[]; fight: DuoFight | null
+export type Crew = { me: number; nick: string; name: string; players: Friend[]; fight: DuoFight | null
   ended: { id: number; won: boolean; other: number; text: string; coins: number } | null
   party: PartyView | null; lobbies: PartyView[]; parties: (PastParty & { coins: number })[]
   duel: OpenDuel | null; duels: PastDuel[]; gifts: { id: number; giver: number; what: string; n: number }[]
@@ -37,7 +37,7 @@ export function asCrew(raw: any): Crew | null {
   const f = raw.fight
   const d = raw.duel
   return {
-    me: count(raw.me), nick: text(raw.nick, 20), name: text(raw.group.name, 30), code: text(raw.group.code, 20),
+    me: count(raw.me), nick: text(raw.nick, 20), name: text(raw.group.name, 30),
     players: raw.players.slice(0, 20).map((p: any) => ({
       id: count(p?.id), nick: text(p?.nick, 20), level: count(p?.level), area: count(p?.area), attack: count(p?.attack), defense: count(p?.defense),
       life: count(p?.life), max: count(p?.max), ready: p?.ready === true, can: p?.can === true, key: p?.key === true,

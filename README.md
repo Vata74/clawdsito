@@ -26,14 +26,14 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/cazar`, `/aventura` | Pelea con monstruos |
 | `/talar`, `/pescar`, `/recoger`, `/minar` | Junta materiales |
 | `/cuenta` | Entra con Google |
-| `/amigos entrar CÓDIGO APODO` | Se suma a tus amigos |
+| `/amigos` | Muestra a tus amigos; la primera vez, `/amigos APODO` |
 | `/grupo APODO` | Invita a un amigo a pelear juntos con el dragón |
 | `/personalizar` | Color, sombrero y nombre |
 | `/clawd-pet help` | Todos los demás |
 
 ## Cuenta
 
-Sin cuenta se juega solo y la partida queda en esa computadora. Con cuenta hay un solo Clawd, el mismo en todas tus computadoras, y podés jugar con amigos. Para crearla hace falta el código de un amigo.
+Sin cuenta se juega solo y la partida queda en esa computadora. Con cuenta hay un solo Clawd, el mismo en todas tus computadoras, y podés jugar con amigos. Para crearla, **Menú**, Amigos, **Entrar con Google**: se abre la página de Google, pegás el código que ya quedó copiado y elegís tu apodo.
 
 Con cuenta, cada jugada la decide el servidor con su propio reloj: cambiar la hora o editar los archivos de tu computadora no cambia nada.
 

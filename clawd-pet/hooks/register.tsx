@@ -1,4 +1,4 @@
-import type { Hook, Register, Timer } from 'claude-code'
+import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
 import {
   asGame, attackOf, canCraft, clockText, dailyOf, dealsOf, defenseOf, duoReady, enchantCost, FOOD, fromFirst, has, isGift, JOB_NAMES, JOBS, JUICE, keyOf, listItems, maxLife, needOf, newGame,
@@ -1641,6 +1641,13 @@ async function rename($: Dollar, raw: string): Promise<string> {
 const BAG = 'clawd'
 const BAG_CELLS = 14 // the room the backpack's button takes at the band's right end
 let bagTimer: Timer | undefined
+/**
+ * The desktop app swaps the whole menu for each new drawing, and one that is scrolled down jumps back up. So while
+ * it is, only what matters redraws it: not Clawd's next move (out of sight up there), nor a clock's next second.
+ */
+let bagRow = 0
+let bagDrawn: { sign: string; tree: RenderElement } | null = null
+const RESTLESS = new Set(['xp', 'ago', 'left', 'duelWait', 'doing'])
 const COMMANDS = [
   ['cazar', 'Clawd sale a cazar (cada minuto)'], ['aventura', 'Clawd pelea con algo grande (cada hora)'], ['curar', 'Clawd toma una poción'],
   ['talar', 'Clawd trae madera (un trabajo cada 5 minutos)'], ['pescar', 'Clawd trae peces (un trabajo cada 5 minutos)'],
@@ -1649,7 +1656,7 @@ const COMMANDS = [
   ['diario', 'El premio de cada día'], ['semanal', 'El premio de cada semana'], ['esperas', 'Qué puede hacer Clawd ahora y cuánto falta para el resto'],
   ['perfil', 'Nivel, vida, ataque, defensa y equipo de Clawd'], ['menu', 'Abre el menú de Clawd en el panel'], ['jugar', 'Abre el menú de Clawd en el panel'],
   ['cuenta', 'Entra con Google para jugar con amigos y seguir la misma partida en otra computadora; /cuenta salir la desvincula'],
-  ['amigos', 'Tus amigos: /amigos entrar CÓDIGO APODO, /amigos crear APODO, /amigos salir'],
+  ['amigos', 'Tus amigos; la primera vez, /amigos APODO para que te vean con ese nombre; /amigos salir'],
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
@@ -1941,7 +1948,7 @@ const TWIN_PX = 86
 let lookPart: 'color' | 'sombreros' | 'nombre' = 'color'
 let tryTimer: Timer | undefined
 let crewDoing = '' // what Clawd did last, for the friends to see
-let joining = '' // the friends' code typed in the menu, waiting for a nickname
+let copied = false // Google's code is on the clipboard
 type Seen = { duo: number; party: number; dueled: number; gifted: number }
 let seen: Seen = { duo: 0, party: 0, dueled: 0, gifted: 0 }
 const seenIn = (g: Game): Seen => ({ duo: g.duo, party: g.party, dueled: g.dueled, gifted: g.gifted })
@@ -2071,7 +2078,7 @@ async function namedFriend($: Dollar, nick: string): Promise<number | string> {
   return found?.id ?? (nick.trim() ? `No hay nadie con ese apodo. Tus amigos: ${crew.players.filter(p => p.id !== crew!.me).map(p => p.nick).join(', ') || 'todavía ninguno'}.` : 'Falta el apodo de tu amigo.')
 }
 
-const NO_FRIENDS = 'Todavía no estás con tus amigos. Pedile el código a uno y escribí /amigos entrar CÓDIGO APODO.'
+const NO_FRIENDS = 'Falta tu apodo. Elegilo en Amigos, en el menú, o escribí /amigos APODO.'
 /** Runs one request at a time and plans the next look: seconds in a fight, minutes otherwise. */
 const crewQueue = { last: Promise.resolve() as Promise<unknown> }
 function readCrew($: Dollar, op = 'ver', body: Record<string, unknown> = {}): Promise<string> {
@@ -2100,22 +2107,30 @@ function readCrew($: Dollar, op = 'ver', body: Record<string, unknown> = {}): Pr
 
 // --- the account: a short code typed at google.com/device, as a TV does; Google never tells who it is ---
 const GOOGLE_URL = 'https://www.google.com/device'
-type Login = { device: string; code: string; until: number; every: number; join: string; nick: string }
+type Login = { device: string; code: string; until: number; every: number }
 let login: Login | null = null
 let loginTimer: Timer | undefined
-async function startLogin($: Dollar, code = '', nick = ''): Promise<string> {
+/** Opens Google's page in this computer's browser. Where it cannot, the menu has the link. */
+async function openGoogle($: Dollar) {
+  for (const argv of [['setsid', '-f', 'xdg-open', GOOGLE_URL], ['open', GOOGLE_URL], ['cmd', '/c', 'start', '', GOOGLE_URL]]) {
+    const done = await $.process.run(argv, { timeoutMs: 4000 }).catch(() => null)
+    if (done?.exitCode === 0) return
+  }
+}
+async function startLogin($: Dollar): Promise<string> {
   await loadGame($)
   if (account) return 'Esta computadora ya está vinculada a tu cuenta.'
-  const got = await ask($, 'acceso', { code, nick })
+  const got = await ask($, 'acceso')
   if (typeof got === 'string') return (crewError = got)
   if (typeof got.device !== 'string' || typeof got.code !== 'string') return (crewError = 'El servidor contestó algo que no entiendo.')
   crewError = ''
-  joining = ''
-  login = { device: got.device, code: got.code.replace(/[^\w-]/g, '').slice(0, 20), until: clockNow() + Math.min(1800, Number(got.left) || 900) * 1000, every: Math.max(5, Number(got.every) || 5) * 1000, join: code, nick }
+  login = { device: got.device, code: got.code.replace(/[^\w-]/g, '').slice(0, 20), until: clockNow() + Math.min(1800, Number(got.left) || 900) * 1000, every: Math.max(5, Number(got.every) || 5) * 1000 }
   loginTimer?.cancel()
   loginTimer = $.clock.after(login.every, () => void waitLogin($))
+  copied = await $.ui.copy({ text: login.code }).then(it => it.isCopied, () => false)
   await openBag($, 'amigos')
-  return `Entrá a ${GOOGLE_URL} y escribí este código: ${login.code}`
+  void openGoogle($)
+  return `Se abre ${GOOGLE_URL}. ${copied ? 'Pegá' : 'Escribí'} ahí este código: ${login.code}`
 }
 function endLogin($: Dollar, error = '') {
   login = null
@@ -2127,7 +2142,7 @@ async function waitLogin($: Dollar) {
   const mine = login
   if (!mine) return
   if (clockNow() > mine.until) return endLogin($, 'El código de Google venció. Empezá de nuevo.')
-  const got = await ask($, 'esperar', { device: mine.device, code: mine.join, nick: mine.nick, ...(mine.join ? { game } : {}) })
+  const got = await ask($, 'esperar', { device: mine.device, game })
   if (login !== mine) return
   if (typeof got === 'string' && got !== NO_LINK) return endLogin($, got)
   if (typeof got === 'string' || got.wait) {
@@ -2144,7 +2159,7 @@ async function waitLogin($: Dollar) {
   endLogin($, typeof got.note === 'string' ? got.note : '')
   await hearCrew($, got)
   react($, or('sparkCine', 'startHop'))
-  tell($, 'Listo: tu Clawd ya está en tu cuenta. En otra computadora, entrá con /cuenta.')
+  tell($, crew ? 'Listo: acá sigue el mismo Clawd de tu cuenta.' : 'Ya entraste. Falta elegir tu apodo, en Amigos.')
   await readCrew($)
 }
 
@@ -2159,24 +2174,19 @@ async function goAccount($: Dollar, args: string): Promise<string> {
     await unlink($)
     return 'Esta computadora ya no usa tu cuenta. Tu Clawd sigue guardado: volvés con /cuenta. Acá queda la partida que había antes.'
   }
+  if (account && !crew) {
+    await openBag($, 'amigos')
+    return NO_FRIENDS
+  }
   if (account) return `Esta computadora usa tu cuenta${crew ? `, y tus amigos te ven como ${crew.nick}` : ''}. En otra, escribí /cuenta y entrá con el mismo Google.`
-  return startLogin($, verb)
+  return startLogin($)
 }
 
 async function goCrew($: Dollar, args: string): Promise<string> {
   await syncClock($)
   await loadGame($)
-  const [verb = '', ...rest] = args.trim().split(/\s+/).filter(Boolean)
-  if (verb === 'crear' || verb === 'entrar') {
-    const code = verb === 'entrar' ? (rest.shift() ?? '') : ''
-    const nick = rest.join(' ')
-    if (!nick) return verb === 'crear' ? 'Falta tu apodo: /amigos crear APODO.' : 'Faltan datos: /amigos entrar CÓDIGO APODO.'
-    if (!account) return verb === 'entrar' ? startLogin($, code, nick) : 'Primero entrá con tu cuenta: /cuenta.'
-    const error = await readCrew($, verb, { nick, code })
-    if (error) return error
-    await openBag($, 'amigos')
-    return verb === 'crear' ? `Listo. Pasales este código a tus amigos: ${crew?.code}. Entran con /amigos entrar ${crew?.code} APODO.` : `Entraste a ${crew?.name}. Ya son ${crew?.players.length}.`
-  }
+  const verb = args.trim()
+  if (!account) return startLogin($)
   if (verb === 'salir') {
     const error = await readCrew($, 'salir')
     if (error) return error
@@ -2184,10 +2194,11 @@ async function goCrew($: Dollar, args: string): Promise<string> {
     $.ui.invalidate('ui.render')
     return 'Dejaste ese grupo de amigos. Tu partida sigue igual.'
   }
-  const error = await readCrew($)
+  let error = await readCrew($)
+  if (!crew && !error && verb) error = await readCrew($, 'entrar', { nick: verb })
   await openBag($, 'amigos')
   if (!crew) return error || NO_FRIENDS
-  return [`${crew.name} · código ${crew.code}`, ...ranking(crew).map((p, i) => `${i + 1}. ${p.nick}: área ${p.area}, nivel ${p.level}`)].join('\n')
+  return [crew.name, ...ranking(crew).map((p, i) => `${i + 1}. ${p.nick}: área ${p.area}, nivel ${p.level}`)].join('\n')
 }
 /** Invites a friend to the group for the dragon; without a name, it starts one. */
 async function goParty($: Dollar, nick: string): Promise<string> {
@@ -2227,7 +2238,7 @@ const HELP = [
   '/minar | /talar | /pescar           sale a trabajar (cada 5 minutos, uno por vez)',
   '/menu                               abre el menú: jugar, mochila, taller, tienda y amigos',
   '/cuenta                             entrar con Google: misma partida en todas tus computadoras | salir',
-  '/amigos                             /amigos entrar CÓDIGO APODO | crear APODO | salir',
+  '/amigos                             tus amigos | APODO (la primera vez) | salir',
   '/grupo APODO                        invitar a un amigo a pelear juntos con el dragón',
   '/personalizar                       color, sombrero y nombre',
   '/cazar  /aventura  /curar           pelear y curarse',
@@ -2925,7 +2936,16 @@ export const register: Register = on => {
   })
 
   on('ui.close', async ($, e, next) => {
-    if (e.id === BAG && (draft || trying)) tryOn($, { color: '', hat: '' })
+    if (e.id === BAG) {
+      bagRow = 0
+      if (draft || trying) tryOn($, { color: '', hat: '' })
+    }
+    return next(e)
+  })
+  on('ui.scroll', { requestId: BAG }, async ($, e, next) => {
+    const was = bagRow
+    bagRow = e.offset
+    if (was > 0 && bagRow === 0) $.ui.invalidate('ui.render')
     return next(e)
   })
   on('ui.render', { component: 'Pane', requestId: BAG }, async ($, e) => {
@@ -2936,6 +2956,8 @@ export const register: Register = on => {
     bagTimer?.cancel()
     // while something counts down, a redraw a second only as long as the pane is on screen
     bagTimer = waits.length && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
+    const sign = JSON.stringify([e.surface, e.props.bodyColumns, bagTab, lookPart, draft, trying, naming, giftFor, crewError, playError, login?.code, copied, account !== null, waits.length, game, crew], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign) return bagDrawn.tree
     const { Box, Text, Button, Input, Link, Progress } = $.ui.resolve(e)
     const icon = (name: string, size: number) => {
       if (e.surface === 'terminal' || !ICONS[name]) return null
@@ -2975,15 +2997,16 @@ export const register: Register = on => {
       : <Box flexDirection="column" rowGap="sm" paddingX="sm" paddingY="sm" borderStyle="round" borderColor="promptBorder">{children}</Box>
     const line = (...children: unknown[]) => <Box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={0.5}>{children}</Box>
     const button = (key: string, label: string, onPress: () => unknown, main = false) => <Button key={key} label={label} variant={main ? 'primary' : undefined} onPress={async () => { await onPress() }} />
+    /** What can be picked: the picked one wears the same rounded shape the pointer lights. */
+    const pick = (lit: boolean, ...children: unknown[]) => (
+      <Box flexDirection="column" alignItems="center" paddingX="xs" paddingY="xs" borderStyle="round" borderColor={lit ? tint() : '#00000000'} backgroundColor={lit ? 'userMessageBackgroundHover' : undefined}>{children}</Box>
+    )
     const tab = (name: Tab, label: string, picture: string, onPress: () => unknown = () => { bagTab = name; $.ui.invalidate('ui.render') }) => {
       if (e.surface !== 'desktop') return button(`ver-${name}`, label, () => { if (draft || trying) tryOn($, { color: '', hat: '' }); return onPress() }, bagTab === name)
       return (
         <Box width="20%" flexDirection="column" alignItems="center">
           <Button key={`ver-${name}`} plain label={label} onPress={async () => { if (draft || trying) tryOn($, { color: '', hat: '' }); await onPress() }}>
-            <Box flexDirection="column" alignItems="center" paddingX="xs" paddingY="xs" backgroundColor={bagTab === name ? 'promptBorder' : undefined}>
-              {icon(picture, 22)}
-              <Text size="caption" weight={bagTab === name ? 'semibold' : 'regular'} dimColor={bagTab !== name}>{label}</Text>
-            </Box>
+            {pick(bagTab === name, icon(picture, 22), <Text size="caption" weight={bagTab === name ? 'semibold' : 'regular'} dimColor={bagTab !== name}>{label}</Text>)}
           </Button>
         </Box>
       )
@@ -3172,6 +3195,11 @@ export const register: Register = on => {
     }
 
     /** Colour, hats and name, one at a time: short enough to need little scrolling. */
+    const dot = (color: string, lit: boolean) => {
+      if (e.surface === 'terminal') return null
+      const { Svg } = $.ui.resolve(e)
+      return <Svg source={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28"><circle cx="14" cy="14" r="${lit ? 8.5 : 10}" fill="${color}"/>${lit ? `<circle cx="14" cy="14" r="12" fill="none" stroke="${color}" stroke-width="2"/>` : ''}</svg>`} alt="" width={28} height={28} />
+    }
     const colorPart = () => {
       const now = game.color || SKIN
       const color = draft || now
@@ -3183,7 +3211,7 @@ export const register: Register = on => {
         <Box flexDirection="row" flexWrap="wrap" columnGap="xs" rowGap="xs">
           {SWATCHES.map((c, i) => e.surface === 'terminal'
             ? <Button key={`muestra-${i}`} label={c} onPress={async () => { paint(c) }} />
-            : <Button key={`muestra-${i}`} plain label={c} onPress={async () => { paint(c) }}><Box width={3} height={1.4} backgroundColor={c} borderStyle={c === color ? 'round' : undefined} /></Button>)}
+            : <Button key={`muestra-${i}`} plain label={c} onPress={async () => { paint(c) }}>{dot(c, c === color)}</Button>)}
         </Box>,
         ...(['Rojo', 'Verde', 'Azul'] as const).map((label, i) => (
           <Box flexDirection="row" columnGap={1} alignItems="center">
@@ -3217,10 +3245,7 @@ export const register: Register = on => {
             return e.surface === 'terminal' ? button(`sombrero-${id}`, `${label}${note(id) ? ` (${note(id)})` : ''}`, press, lit) : (
               <Box width="25%" flexDirection="column" alignItems="center">
                 <Button key={`sombrero-${id}`} plain label={label} onPress={press}>
-                  <Box flexDirection="column" alignItems="center" paddingX="xs" paddingY="xs" backgroundColor={lit ? 'promptBorder' : undefined}>
-                    {face(id, colorOn(), 44)}
-                    {note(id) !== '' && dim(note(id))}
-                  </Box>
+                  {pick(lit, face(id, colorOn(), 44), note(id) !== '' && dim(note(id)))}
                 </Button>
               </Box>
             )
@@ -3379,34 +3404,31 @@ export const register: Register = on => {
         <Box flexDirection="column" rowGap={1}>
           {title('Entrar con Google')}
           {card(
-            <Text>1. Abrí esta página:</Text>,
-            <Link href={GOOGLE_URL} label="google.com/device" />,
-            <Text>2. Escribí este código:</Text>,
-            <Text weight="bold" size="heading" color="claude">{login.code}</Text>,
-            dim(`Esperando que lo escribas. Vence en ${clockText(Math.max(0, login.until - now))}.`),
+            <Text>{copied ? 'Pegá este código en la página de Google que se abrió. Ya está copiado.' : 'Escribí este código en la página de Google que se abrió:'}</Text>,
+            <Text weight="bold" size="heading" color={tint()}>{login.code}</Text>,
+            <Link href={GOOGLE_URL} label="¿No se abrió? Abrila acá" />,
+            dim(`Cuando aceptes, seguimos solos. Vence en ${clockText(Math.max(0, login.until - now))}.`),
           )}
           {line(button('cancelar-cuenta', 'Cancelar', () => endLogin($)))}
         </Box>
       )
-      /** The code first, then the nickname. */
-      const withCode = (done: (code: string, nick: string) => unknown) => joining
-        ? stack(<Text weight="medium">¿Cómo te van a ver tus amigos?</Text>, field('apodo', 'Apodo: ', 'Vata', 'entrar', nick => done(joining, nick)), line(button('otro-codigo', 'Usar otro código', () => { joining = ''; crewError = ''; $.ui.invalidate('ui.render') })))
-        : stack(<Text weight="medium">¿Te pasaron un código?</Text>, field('codigo', 'Código: ', 'ABCDE23456', 'seguir', code => { joining = code; crewError = '' }))
       if (!account) return (
         <Box flexDirection="column" rowGap={1}>
           {title('Jugar con amigos')}
           {trouble}
-          {card(withCode((code, nick) => startLogin($, code, nick)))}
-          {card(<Text weight="medium">¿Ya tenés tu Clawd en otra computadora?</Text>, dim('Entrá con el mismo Google y seguís esa partida acá.'), line(button('entrar-cuenta', 'Entrar con Google', () => startLogin($), true)))}
-          {dim('Google solo confirma que sos vos: no nos dice tu nombre ni tu email. Hasta que entres, la partida queda en esta computadora y no pasa a la cuenta.')}
+          {card(
+            <Text>Entrá con Google, elegí tu apodo y ya estás con todos.</Text>,
+            line(button('entrar-cuenta', 'Entrar con Google', () => startLogin($), true)),
+            dim('Si ya entraste en otra computadora, seguís con el mismo Clawd.'),
+          )}
+          {dim('Google solo confirma que sos vos: no nos dice tu nombre ni tu email. La cuenta tiene su propia partida: la de esta computadora queda guardada acá.')}
         </Box>
       )
       if (!crew) return (
         <Box flexDirection="column" rowGap={1}>
-          {title('Jugar con amigos')}
+          {title('Elegí tu apodo')}
           {trouble}
-          {card(withCode((code, nick) => readCrew($, 'entrar', { code, nick })))}
-          {!joining && card(<Text weight="medium">Empezar un grupo de amigos</Text>, dim('Elegí tu apodo y te damos un código para pasarles.'), field('crear-amigos', 'Apodo: ', 'Vata', 'crear', nick => readCrew($, 'crear', { nick })))}
+          {card(<Text>Así te van a ver tus amigos.</Text>, field('apodo', 'Apodo: ', 'Vata', 'listo', nick => readCrew($, 'entrar', { nick })))}
           {dim('Tus amigos ven tu apodo, tu Clawd, tu nivel, tu equipo y qué está haciendo. Nunca tus chats ni tu código.')}
         </Box>
       )
@@ -3514,8 +3536,7 @@ export const register: Register = on => {
               giftFor === p.id && giftCard(p),
             )
           ))}
-          {title('Sumar a un amigo')}
-          {card(<Text weight="semibold">{crew.code}</Text>, dim('Tu amigo lo escribe en Amigos, en su menú, y elige un apodo.'))}
+          {crew.players.length === 1 && dim('Cuando un amigo instale Clawd y entre con Google, aparece acá.')}
           {!open && title(DUO.name, 'De a dos')}
           {!open && (ready ? good('Estás listo. Podés invitar a quien también lo esté.') : dim(`Se abre en el área 10. Cada uno necesita la espada y la armadura extremas y una llave de ${num(DUO.key)} monedas.`))}
           {!open && dim('Uno carga la espada hasta 100% justo y ahí ataca. El otro lo protege.')}
@@ -3523,7 +3544,7 @@ export const register: Register = on => {
         </Box>
       )
     }
-    return (
+    const tree = (
       <Box flexDirection="column" rowGap={1} paddingX={1} width="100%">
         <Box flexDirection="row" justifyContent="space-between" alignItems="center">
           <Box flexDirection="row" columnGap={1} alignItems="center">
@@ -3549,5 +3570,7 @@ export const register: Register = on => {
         {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends }[bagTab]()}
       </Box>
     )
+    bagDrawn = { sign, tree }
+    return tree
   })
 }

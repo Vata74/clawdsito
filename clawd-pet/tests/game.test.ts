@@ -537,13 +537,12 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
     const body = JSON.parse(e.init?.body ?? e.body)
     s.asked.push(body)
     const say = (status: number, value: unknown) => ({ value: { status, ok: status === 200, headers: {}, text: JSON.stringify(value) } })
-    if (['acceso', 'entrar'].includes(body.op) && body.code && body.code !== 'CODIGO2345') return say(409, { error: 'Ese código no sirve.' })
+    if (body.op === 'entrar' && body.nick === 'beto') return say(409, { error: 'Ya hay alguien con ese apodo. Elegí otro.' })
     if (body.op === 'acceso') return say(200, { device: 'aparato', code: 'ABCD-EFGH', every: 5, left: 1800 })
     if (body.op === 'esperar' && !s.signed) return say(200, { wait: true })
-    if (body.op === 'esperar') s.circle ||= !!body.code
-    else if (s.gone || body.secret !== KEY) return say(409, { error: 'Esta computadora ya no está vinculada.' })
+    if (body.op !== 'esperar' && (s.gone || body.secret !== KEY)) return say(409, { error: 'Esta computadora ya no está vinculada.' })
     if (body.op === 'cerrar') return say(200, { left: true })
-    if (body.op === 'crear' || body.op === 'entrar') s.circle = true
+    if (body.op === 'entrar') s.circle = true
     if (body.op === 'salir') s.circle = false
     if (body.op === 'duelo') s.duel = { id: 31, status: 'espera', mine: true, other: 2, weapons: [], picked: '', left: 600_000 }
     if (body.op === 'batirse') s.duel = { ...s.duel, status: 'pelea', weapons: ['daga', 'regla', 'iman'] }
@@ -586,7 +585,7 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
     if (body.op === 'jugada') return say(200, { ...shown, out: out && { ...out, game: undefined } })
     if (!s.circle) return say(200, shown)
     return say(200, {
-      ...shown, me: 1, nick: 'Vale', group: { name: 'Amigos de Vale', code: 'CODIGO2345' }, players: [{ ...profileOf(s.game, s.now()), id: 1, nick: 'Vale', ago: 0 }, s.beto],
+      ...shown, me: 1, nick: 'Vale', group: { name: 'Amigos' }, players: [{ ...profileOf(s.game, s.now()), id: 1, nick: 'Vale', ago: 0 }, s.beto],
       party: s.group?.in.includes(1) ? { ...s.group, ...(s.group.status === 'pelea' ? { ...s.state, left: 290_000 } : { members: s.group.in.map(fighter) }) } : null,
       lobbies: s.group && !s.group.in.includes(1) ? [{ ...s.group, members: s.group.in.map(fighter) }] : [], parties: s.past.filter(p => p.id > body.seen?.party),
       duel: s.duel, duels: s.duels.filter(d => d.id > body.seen?.dueled), gifts: s.gifts.filter(g => g.id > body.seen?.gifted),
@@ -598,7 +597,7 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
 }
 const say = async ($: any, command: string, args = '') => (await $.command.run({ command, args } as never) as any).text as string
 
-test('sin cuenta no se manda nada; entrar con Google, con código de amigos, y salir', { timeoutMs: 20_000 }, async ($, on) => {
+test('sin cuenta no se manda nada; entrar con Google, elegir apodo y salir', { timeoutMs: 20_000 }, async ($, on) => {
   const w = world(on, { game: at(2, { coins: 77 }) })
   const s = server(on, w)
   s.circle = false
@@ -606,10 +605,7 @@ test('sin cuenta no se manda nada; entrar con Google, con código de amigos, y s
   await run($, 'talar')
   await w.clock.advance(30 * 60_000)
   expect(s.asked).toEqual([])
-  expect(await say($, 'amigos')).toMatch(/Primero entrá con tu cuenta/)
-  expect(await say($, 'amigos', 'entrar MALO Vale')).toBe('Ese código no sirve.')
-  expect(await say($, 'amigos', 'entrar CODIGO2345')).toMatch(/Faltan datos/)
-  expect(await say($, 'amigos', 'entrar CODIGO2345 Vale')).toMatch(/google\.com\/device y escribí este código: ABCD-EFGH/)
+  expect(await say($, 'amigos')).toMatch(/google\.com\/device.*este código: ABCD-EFGH/)
   const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
   expect(await bag.find({ type: 'Text', text: /^ABCD-EFGH$/ })).toBeDefined()
   await w.clock.advance(12_000)
@@ -617,11 +613,16 @@ test('sin cuenta no se manda nada; entrar con Google, con código de amigos, y s
   s.signed = true
   await w.clock.advance(6_000)
   expect(w.store.get('cuenta')).toEqual({ secret: KEY })
+  expect(await bag.find({ type: 'Text', text: /1\. Beto/ })).toBeUndefined()
+  expect(await say($, 'cuenta')).toMatch(/Falta tu apodo/)
+  await bag.input({ key: 'apodo', text: 'beto' })
+  expect(await bag.find({ type: 'Text', text: /Ya hay alguien con ese apodo/ })).toBeDefined()
+  await bag.input({ key: 'apodo', text: 'Vale' })
   expect(await bag.find({ type: 'Text', text: /1\. Beto/ })).toBeDefined()
   expect(w.game()).toMatchObject({ coins: 250, area: 1 }) // la partida de la cuenta, no la de esta computadora
   await bag.unmount()
   expect(await say($, 'cuenta')).toMatch(/usa tu cuenta, y tus amigos te ven como Vale/)
-  expect(await say($, 'amigos')).toMatch(/código CODIGO2345\n1\. Beto: área 10, nivel 70\n2\. Vale: área 1/)
+  expect(await say($, 'amigos')).toMatch(/Amigos\n1\. Beto: área 10, nivel 70\n2\. Vale: área 1/)
   // lo que se manda es solo del juego
   expect(Object.keys(s.asked.at(-1)).sort()).toEqual(['doing', 'op', 'secret', 'seen'])
   s.up = false
@@ -864,6 +865,26 @@ test('el Clawd del menú hace lo mismo que el de arriba', async ($, on) => {
   expect(seen.size).toBeGreaterThan(2)
   await bag.unmount()
   await band.unmount()
+})
+
+test('scrolleado, el menú no cambia solo; con una jugada sí, y arriba sigue', async ($, on) => {
+  const w = world(on, { game: at(1, { coins: 5000 }) })
+  on('ui.scroll', async () => ({ value: {} }))
+  await boot($)
+  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  await run($, 'talar')
+  const drawn = async () => JSON.stringify(await bag.drawn())
+  const changes = async () => { let n = 0; let last = await drawn(); for (let i = 0; i < 20; i++) { await w.clock.advance(1000); const now = await drawn(); if (now !== last) n++; last = now } return n }
+  expect(await changes()).toBeGreaterThan(5)
+  const scroll = (offset: number) => ($ as any).ui.scroll({ component: 'Pane', requestId: BAG.requestId, offset, by: offset || -6, bodyRows: 30, contentRows: 80, origin: { kind: 'person' } })
+  await scroll(6)
+  expect(await changes()).toBe(0)
+  await bag.press({ key: 'ver-tienda' })
+  expect(await bag.find({ type: 'Text', text: /^Cajas$/ })).toBeDefined()
+  expect(await changes()).toBe(0)
+  await scroll(0)
+  expect(await changes()).toBeGreaterThan(0)
+  await bag.unmount()
 })
 
 test('una animación de una vez termina en un solo cuadro, sin otro encima', async ($, on) => {

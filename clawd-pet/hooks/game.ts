@@ -1,7 +1,8 @@
 // Las reglas del juego, sin dibujo ni reloj propio: quien llama trae la hora y el azar. Cada acción
 // devuelve la partida que queda, o null si no se puede.
-import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, DUNGEONS, ENCHANTS, GEAR, ITEMS, MOVES, PARTS, priceOf, RATES, WEEKLY_BOX } from './world'
+import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, DUNGEONS, ENCHANTS, GEAR, ITEMS, PARTS, priceOf, RATES, WEEKLY_BOX } from './world'
 import { DUO } from './duo'
+import { clash } from './dragons'
 import type { BoxId, Dungeon, Foe, Item, Items, Move, Piece, Range, Slot } from './world'
 
 const MIN = 60_000
@@ -25,15 +26,15 @@ export const JOB_NAMES = Object.keys(JOBS) as Job[]
 export const tierOf = (job: Job, area: number) => JOBS[job].tiers.filter(from => from <= area).length - 1
 
 export type Fight = { dungeon: number; hp: number; max: number; at: number; second: boolean; text: string }
-/** `area`: la última abierta; `here`: donde caza. `life` puede pasar el máximo por un refuerzo. `next`: cuándo se puede volver a cada cosa. `juice`: los jugos que tomó. `duo`, `dueled` y `gifted`: lo último ya cobrado. `outbox`: un regalo que salió de acá y todavía no se sabe si llegó. */
+/** `area`: la última abierta; `here`: donde caza. `life` puede pasar el máximo por un refuerzo. `next`: cuándo se puede volver a cada cosa. `juice`: los jugos que tomó. `duo`, `party`, `dueled` y `gifted`: lo último ya cobrado. `outbox`: un regalo que salió de acá y todavía no se sabe si llegó. */
 export type Game = {
   v: 2; coins: number; level: number; xp: number; life: number; area: number; here: number; potions: number; key: boolean
   items: Items; gear: Record<Slot, string>; enchant: Record<Slot, number>; next: Partial<Record<Wait, number>>
-  done: Record<string, number>; juice: number; duo: number; dueled: number; gifted: number; outbox: Gift | null; fight: Fight | null
+  done: Record<string, number>; juice: number; duo: number; party: number; dueled: number; gifted: number; outbox: Gift | null; fight: Fight | null
 }
 export const newGame = (): Game => ({
   v: 2, coins: 250, level: 1, xp: 0, life: 100, area: 1, here: 1, potions: 0, key: false, items: {}, gear: { espada: '', armadura: '' },
-  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, dueled: 0, gifted: 0, outbox: null, fight: null,
+  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, outbox: null, fight: null,
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -57,7 +58,7 @@ export function asGame(raw: unknown): Game {
     here: Math.min(area, Math.max(1, count(g.here))), potions: count(g.potions), key: g.key === true, items: counts(g.items) as Items,
     gear: { espada: slot('espada'), armadura: slot('armadura') },
     enchant: { espada: Math.min(ENCHANTS.length, count(g.enchant?.espada)), armadura: Math.min(ENCHANTS.length, count(g.enchant?.armadura)) },
-    next: counts(g.next), done: counts(g.done), juice: Math.min(JUICE.max, count(g.juice)), duo: count(g.duo), dueled: count(g.dueled), gifted: count(g.gifted),
+    next: counts(g.next), done: counts(g.done), juice: Math.min(JUICE.max, count(g.juice)), duo: count(g.duo), party: count(g.party), dueled: count(g.dueled), gifted: count(g.gifted),
     outbox: g.outbox && typeof g.outbox.nonce === 'string' && count(g.outbox.n) && isGift(g.outbox.what) ? { nonce: g.outbox.nonce, other: count(g.outbox.other), what: g.outbox.what, n: count(g.outbox.n), value: count(g.outbox.value) } : null,
     fight: f && count(f.hp) && DUNGEONS[count(f.dungeon)] ? { dungeon: count(f.dungeon), hp: count(f.hp), max: Math.max(count(f.hp), count(f.max)), at: count(f.at), second: f.second === true, text: typeof f.text === 'string' ? f.text : '' } : null,
   }
@@ -252,52 +253,23 @@ export function enter(game: Game, now: number): Game | null {
   if (!dungeon || !game.key || game.fight || waitOf(game, 'calabozo', now) > 0) return null
   return { ...rest(game, 'calabozo', now), key: false, fight: { dungeon: game.area - 1, hp: dungeon.hp, max: dungeon.hp, at: dungeon.at, second: false, text: '' } }
 }
+/** Venció al dragón `dungeon`: se abre el área que sigue. */
+const passed = (game: Game, dungeon: number): Game => {
+  const area = Math.min(AREAS.length, Math.max(game.area, dungeon + 2))
+  return tally({ ...game, area, here: area }, `calabozo${dungeon + 1}`)
+}
 /** Un turno: Clawd hace lo suyo y el dragón contesta con su ataque menos la defensa. */
 export function strike(game: Game, move: Move, random: () => number = Math.random): Turn | null {
   const fight = game.fight
   const dungeon = fight && DUNGEONS[fight.dungeon]
   if (!fight || !dungeon?.moves.includes(move)) return null
-  const { chance, hit } = MOVES[move]
-  const lands = chance === 1 || random() < chance
-  let { hp, at, second } = fight
-  let life = game.life
-  let text = ''
-  const dealt = lands ? Math.round(attackOf(game) * hit) : 0
-  hp -= dealt
-  if (!lands) text = 'El golpe falló.'
-  else if (move === 'cura') {
-    const healed = Math.max(0, Math.min(maxLife(game) - life, Math.round(maxLife(game) * 0.2)))
-    life += healed
-    text = `Recuperó ${healed} de vida.`
-  } else text = move === 'esquiva' ? `Esquivó, y su golpe sacó ${dealt}.` : `Su golpe sacó ${dealt}.`
-
-  // cosas raras que pasan cada tanto
-  const luck = random()
-  if (hp <= 0 && !second && luck < 0.03) {
-    second = true
-    hp = Math.round(fight.max * 1.2)
-    at = Math.round(at * 2.5)
-    text += ` ¡${dungeon.name} pasó a la segunda fase!`
-  } else if (hp > 0 && luck < 0.01) {
-    hp = 0
-    text += ` ¡${dungeon.name} se quedó dormido!`
-  } else if (hp > 0 && luck < 0.02) {
-    hp = fight.max
-    text += ` ${dungeon.name} tomó una poción y se llenó de vida.`
-  } else if (hp > 0 && luck < 0.035) {
-    at = Math.round(at * 1.5)
-    text += ` ${dungeon.name} se comió una manzana: ahora pega más.`
-  }
-  if (hp <= 0) {
+  const { life, lost, dragon, text } = clash({ attack: attackOf(game), defense: defenseOf(game), life: game.life, max: maxLife(game) }, fight, dungeon.name, move, random)
+  if (dragon.hp === 0) {
     const coins = between(dungeon.coins, random)
-    const area = Math.min(AREAS.length, game.area + 1)
-    return { end: 'gana', text, hurt: false, dungeon, coins, game: tally({ ...game, life, coins: game.coins + coins, area, here: area, fight: null }, `calabozo${fight.dungeon + 1}`) }
+    return { end: 'gana', text, hurt: false, dungeon, coins, game: passed({ ...game, life, coins: game.coins + coins, fight: null }, fight.dungeon) }
   }
-  const lost = move === 'esquiva' && lands ? 0 : Math.max(0, Math.round((at - defenseOf(game)) * (0.9 + 0.2 * random())))
-  life -= lost
-  if (!(move === 'esquiva' && lands)) text += lost ? ` El de ${dungeon.name} sacó ${lost}.` : ` ${dungeon.name} no le hizo nada.`
   if (life <= 0) return { end: 'pierde', text, hurt: true, dungeon, coins: 0, game: { ...game, life: 1, fight: null } }
-  return { end: 'sigue', text, hurt: lost > 0, dungeon, coins: 0, game: { ...game, life, fight: { ...fight, hp, at, second, text } } }
+  return { end: 'sigue', text, hurt: lost > 0, dungeon, coins: 0, game: { ...game, life, fight: { ...dragon, text } } }
 }
 
 // --- taller ---
@@ -382,6 +354,17 @@ export function cashDuo(game: Game, id: number, won: boolean, now: number, rando
   const coins = won ? between(DUO.coins, random) : 0
   const after = { ...rest(game, 'calabozo', now), duo: id, key: false, coins: game.coins + coins, life: won ? game.life : 1 }
   return { coins, game: won ? tally(after, 'calabozo10') : after }
+}
+/** Puede ir a un dragón 1 a 9, solo o en grupo: con la llave y sin esperas. */
+export const partyReady = (game: Game, now: number) => !!DUNGEONS[game.area - 1] && game.key && !game.fight && waitOf(game, 'calabozo', now) === 0
+export type PastParty = { id: number; dungeon: number; won: boolean; life: number; text: string }
+/** Cobra una pelea en grupo que terminó, una sola vez aunque la vean varias sesiones. */
+export function cashParty(game: Game, past: PastParty, now: number, random: () => number = Math.random): { game: Game; coins: number } | null {
+  const dungeon = DUNGEONS[past.dungeon]
+  if (past.id <= game.party || !dungeon) return null
+  const coins = past.won ? between(dungeon.coins, random) : 0
+  const after = { ...rest(game, 'calabozo', now), party: past.id, key: false, coins: game.coins + coins, life: past.won ? Math.max(1, past.life) : 1 }
+  return { coins, game: past.won ? passed(after, past.dungeon) : after }
 }
 export function buyKey(game: Game): Game | null {
   const paid = !game.key && !game.fight ? spend(game, keyOf(game)) : null

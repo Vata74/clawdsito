@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import {
   asGame, attackOf, buyBoost, buyBox, buyKey, buyPotions, collect, cook, craft, daily, dealsOf, defenseOf, duoReady, enchant, enter, farm, fromFirst, heal, JOB_NAMES, JOBS, join, JUICE,
-  learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuo, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
+  learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuo, cashParty, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
 } from '../hooks/game'
 import { AREAS, areaOf, BOXES, countOf, DUNGEONS, GEAR, ITEMS, KINDS, PARTS } from '../hooks/world'
 import { parseSong, songLine } from '../hooks/music'
@@ -10,6 +10,8 @@ import { parseSong, songLine } from '../hooks/music'
 import { newDuo, pickDuo } from '../hooks/duo'
 import { drawWeapons, duelHit, duelPrize } from '../hooks/duel'
 import type { Duo, DuoMove } from '../hooks/duo'
+import { hitParty, leaveParty, newParty, partyWon } from '../hooks/dragons'
+import type { Member, Party } from '../hooks/dragons'
 import { GAME_SPRITES, ICONS } from '../hooks/game-sprites'
 
 const NOW = 1_700_000_000_000
@@ -252,7 +254,7 @@ test('el calabozo: llave, turnos, premio y derrota', async () => {
 test('cada calabozo se puede con lo que recomienda y cuesta sin el nivel', async () => {
   const rate = (i: number, level: number) => {
     let wins = 0
-    for (let n = 0; n < 400; n++) {
+    for (let n = 0; n < 2000; n++) {
       let g = enter(ready(i, level), NOW)!
       for (;;) {
         const d = DUNGEONS[i]!
@@ -263,7 +265,7 @@ test('cada calabozo se puede con lo que recomienda y cuesta sin el nivel', async
         if (turn.end !== 'sigue') { if (turn.end === 'gana') wins++; break }
       }
     }
-    return wins / 400
+    return wins / 2000
   }
   const table = DUNGEONS.map((d, i) => [rate(i, d.level), rate(i, Math.max(1, d.level - 4))])
   for (const [now] of table) expect(now!).toBeGreaterThan(0.4)
@@ -514,9 +516,10 @@ test('la pelea de a dos se cobra una sola vez, con espera', async () => {
   expect(asGame(JSON.parse(JSON.stringify(won.game)))).toEqual(won.game)
 })
 
+const fighter = (id: number): Member => ({ id, nick: id === 1 ? 'Vale' : 'Beto', attack: 9, defense: 14, life: 100, max: 100, gone: false })
 /** Un servidor de mentira con un amigo, Beto, que juega solo. */
 function server(on: any) {
-  const s = { asked: [] as any[], up: true, gone: false, lost: false, refuse: '', duel: null as any, duels: [] as any[], gifts: [] as any[], got: new Map<string, any>(), fight: null as any, duo: newDuo() as Duo, beto: { id: 2, nick: 'Beto', level: 70, area: 10, attack: 400, defense: 400, ready: true, doing: 'pescando', ago: 5000 } }
+  const s = { asked: [] as any[], up: true, gone: false, lost: false, refuse: '', duel: null as any, duels: [] as any[], gifts: [] as any[], group: null as any, state: null as Party | null, past: [] as any[], got: new Map<string, any>(), fight: null as any, duo: newDuo() as Duo, beto: { id: 2, nick: 'Beto', level: 70, area: 10, attack: 400, defense: 400, ready: true, doing: 'pescando', ago: 5000 } }
   on('http.fetch', async (_: any, e: any) => {
     if (!s.up) throw new Error('sin red')
     const body = JSON.parse(e.init?.body ?? e.body)
@@ -534,6 +537,15 @@ function server(on: any) {
       s.got.set(body.nonce, body)
       if (s.lost) throw new Error('se cortó antes de la respuesta')
     }
+    if (body.op === 'juntar') s.group = { id: 7, status: 'espera', host: 1, dungeon: s.beto.area - 1, in: [1] }
+    if (body.op === 'sumarse') s.group.in = [2, 1]
+    if (body.op === 'dejar') s.group = null
+    if (body.op === 'empezar') { s.group.status = 'pelea'; s.state = newParty(s.group.dungeon, [1, 2].map(fighter), 1_000) }
+    if (body.op === 'golpe') {
+      s.state = hitParty(s.state!, 1, body.step, body.move, () => 0.5) ?? s.state
+      if (!s.state!.end) s.state = hitParty(s.state!, 2, s.state!.step, 'mordida', () => 0.5)!
+      if (s.state!.end) { s.past = [{ id: 7, dungeon: s.group.dungeon, won: s.state!.end === 'gana', life: s.state!.members[0]!.life, text: s.state!.text }]; s.group = null }
+    }
     if (body.op === 'retar') s.fight = { id: 5, status: 'espera', role: body.role, mine: true, other: 2 }
     if (body.op === 'aceptar') s.fight.status = 'pelea'
     if (body.op === 'irse') s.fight = null
@@ -545,6 +557,8 @@ function server(on: any) {
     return say(200, {
       ...(body.op === 'crear' || body.op === 'entrar' ? { secret: 'S'.repeat(40) } : {}),
       me: 1, nick: 'Vale', group: { name: 'Grupo de Vale', code: 'CODIGO2345' }, players: [{ id: 1, nick: 'Vale', level: 60, area: 10, ago: 0 }, s.beto],
+      party: s.group?.in.includes(1) ? { ...s.group, ...(s.group.status === 'pelea' ? { ...s.state, left: 290_000 } : { members: s.group.in.map(fighter) }) } : null,
+      lobbies: s.group && !s.group.in.includes(1) ? [{ ...s.group, members: s.group.in.map(fighter) }] : [], parties: s.past.filter(p => p.id > body.partied),
       duel: s.duel, duels: s.duels.filter(d => d.id > body.dueled), gifts: s.gifts.filter(g => g.id > body.gifted),
       ended: ['gana', 'pierde'].includes(s.fight?.status) ? { id: s.fight.id, won: s.fight.status === 'gana', other: 2, text: s.duo.text } : null,
       fight: s.fight && { ...s.fight, round: s.duo.round, charge: s.duo.charge, life: s.duo.life, text: s.duo.text, shielded: s.duo.shielded, picked: false, waiting: true },
@@ -567,7 +581,7 @@ test('sin grupo no se manda nada; crear, entrar, salir y sin red', async ($, on)
   expect(await grupo('crear Otro')).toMatch(/Ya estás en un grupo/)
   expect(await grupo()).toBe('Grupo de Vale · código CODIGO2345\n1. Beto: área 10, nivel 70\n2. Vale: área 10, nivel 60')
   // lo que se manda es solo del juego
-  expect(Object.keys(s.asked.at(-1).profile).sort()).toEqual(['area', 'attack', 'coins', 'defense', 'doing', 'enchant', 'gear', 'level', 'life', 'max', 'ready'])
+  expect(Object.keys(s.asked.at(-1).profile).sort()).toEqual(['area', 'attack', 'can', 'coins', 'defense', 'doing', 'enchant', 'gear', 'level', 'life', 'max', 'ready'])
   s.up = false
   expect(await grupo()).toMatch(/No pude conectarme/)
   expect(await run($, 'talar')).toMatch(/trajo/) // el juego propio sigue
@@ -614,6 +628,78 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await bag.unmount()
     await band.unmount()
   })
+
+test('el dragón en grupo: vida, turnos, caídas, irse y cobrar', () => {
+  const four = [1, 2, 3, 4].map(fighter)
+  expect([2, 3, 4].map(n => newParty(0, four.slice(0, n), 0)).map(p => [p.max, p.until])).toEqual([[50, 300_000], [75, 450_000], [100, 600_000]]) // la wiki
+  let p = newParty(0, four.slice(0, 3), 0)
+  expect(hitParty(p, 2, 0, 'mordida')).toBe(null)
+  expect(hitParty(p, 1, 1, 'mordida')).toBe(null)
+  expect(hitParty(p, 1, 0, 'cura')).toBe(null)
+  p = hitParty(p, 1, 0, 'mordida', () => 0.5)!
+  expect([p.turn, p.step, p.hp, p.members[0]!.life]).toEqual([2, 1, 64, 77])
+  p = leaveParty(p, 2)
+  expect(p.turn).toBe(3)
+  p = hitParty({ ...p, members: p.members.map(m => (m.id === 3 ? { ...m, life: 1 } : m)) }, 3, p.step, 'mordida', () => 0.5)!
+  expect([p.turn, p.end]).toEqual([1, '']) // el 3 cayó y el 2 se fue: vuelve el 1
+  const won = hitParty({ ...p, hp: 1 }, 1, p.step, 'mordida', () => 0.5)!
+  expect([won.end, partyWon(won, 1), partyWon(won, 2), partyWon(won, 3)]).toEqual(['gana', true, false, true])
+  expect(leaveParty(p, 1).end).toBe('pierde')
+  const g = at(1, { key: true, life: 80 })
+  const paid = cashParty(g, { id: 4, dungeon: 0, won: true, life: 0, text: '' }, NOW, () => 0)!
+  expect(paid.game).toMatchObject({ area: 2, here: 2, key: false, life: 1, party: 4, coins: g.coins + 10_000, done: { calabozo1: 1 } })
+  expect(cashParty(paid.game, { id: 4, dungeon: 0, won: true, life: 9, text: '' }, NOW)).toBe(null)
+  expect(waitOf(paid.game, 'calabozo', NOW)).toBe(WAITS.calabozo)
+  expect(cashParty(g, { id: 4, dungeon: 0, won: false, life: 50, text: '' }, NOW)!.game).toMatchObject({ area: 1, key: false, life: 1 })
+})
+
+for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
+  test(`el dragón en grupo desde el menú: ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
+    const w = world(on, { game: at(1, { key: true, level: 5 }) })
+    const s = server(on)
+    s.beto = { ...s.beto, area: 1, ready: false }
+    w.store.set('amigos', { secret: 'S'.repeat(40) })
+    await boot($, surface)
+    const bag = await $.ui.mount({ ...BAG, surface } as never) as any
+    const shows = async (text: RegExp) => expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
+    await bag.press({ key: 'ver-amigos' })
+    await w.clock.advance(100)
+    await bag.press({ key: 'ver-jugar' })
+    await bag.press({ key: 'juntar' })
+    await shows(/Esperando que se sume alguien del área 1/)
+    expect((await bag.findAll({ type: 'Button' })).some((b: any) => b.key === 'empezar' || b.key === 'entrar')).toBe(false)
+    s.group.in = [1, 2] // Beto se suma
+    await w.clock.advance(6000)
+    await shows(/^Beto$/)
+    await bag.press({ key: 'empezar' })
+    await shows(/Te toca: elegí un golpe/)
+    await shows(/Pelea en grupo/)
+    for (let i = 0; i < 9 && !s.past.length; i++) await bag.press({ key: 'grupo-mordida' })
+    expect(w.game()).toMatchObject({ area: 2, key: false, party: 7, done: { calabozo1: 1 } })
+    const { coins } = w.game()
+    await w.clock.advance(130_000)
+    expect(w.game().coins).toBe(coins)
+    await shows(/Dragón Bisabuelo/)
+    await bag.unmount()
+  })
+
+test('un amigo que arma grupo avisa, y se puede sumar y salir', async ($, on) => {
+  const w = world(on, { game: at(1, { key: true }) })
+  const s = server(on)
+  s.beto = { ...s.beto, area: 1, ready: false }
+  s.group = { id: 7, status: 'espera', host: 2, dungeon: 0, in: [2] }
+  w.store.set('amigos', { secret: 'S'.repeat(40) })
+  await boot($)
+  await w.clock.advance(100)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
+  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  await bag.press({ key: 'sumarse-7' })
+  expect(await bag.find({ type: 'Text', text: /Empieza cuando Beto quiera/ })).toBeDefined()
+  await bag.press({ key: 'dejar' })
+  expect(await bag.find({ type: 'Text', text: /Empieza cuando/ })).toBeUndefined()
+  await bag.unmount()
+  await band.unmount()
+})
 
 test('una invitación avisa, y una pelea quieta deja de preguntar seguido', async ($, on) => {
   const w = world(on, { game: at(10, { ...EXTREME }) })

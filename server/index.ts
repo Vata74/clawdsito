@@ -1,7 +1,8 @@
-// La función `clawd` de Supabase. Se publica con duo.ts y duel.ts, de clawd-pet/hooks, al lado.
+// La función `clawd` de Supabase. Se publica con duo.ts, duel.ts y dragons.ts, de clawd-pet/hooks, al lado.
 // No usa los usuarios de Supabase: cada jugador tiene una clave propia y acá se guarda solo su huella.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { DUEL_PICK, DUEL_WAIT, drawWeapons, duelHit, duelPrize, giftCap, type Weapon } from './duel.ts'
+import { DUNGEONS, hitParty, leaveParty, type Member, type Move, newParty, PARTY, partyWon, type Party } from './dragons.ts'
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from './duo.ts'
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
@@ -20,7 +21,7 @@ const clean = (raw: unknown, max: number) => (typeof raw === 'string' ? raw.norm
 const count = (raw: unknown, max: number) => (typeof raw === 'number' && Number.isFinite(raw) ? Math.min(max, Math.max(0, Math.floor(raw))) : 0)
 const profileOf = (raw: any) => ({
   level: count(raw?.level, 100_000), area: count(raw?.area, 20), attack: count(raw?.attack, 1e6), defense: count(raw?.defense, 1e6),
-  life: count(raw?.life, 1e6), max: count(raw?.max, 1e6), coins: count(raw?.coins, 1e15), gear: count(raw?.gear, 1e6), enchant: count(raw?.enchant, 1e4), ready: raw?.ready === true, doing: clean(raw?.doing, 40),
+  life: count(raw?.life, 1e6), max: count(raw?.max, 1e6), coins: count(raw?.coins, 1e15), gear: count(raw?.gear, 1e6), enchant: count(raw?.enchant, 1e4), ready: raw?.ready === true, can: raw?.can === true, doing: clean(raw?.doing, 40),
 })
 
 type Player = { id: number; group_id: number; nick: string; profile: any; seen_at: string }
@@ -69,6 +70,32 @@ async function lateDuel(d: Duel | null) {
   return d
 }
 
+type Group = { id: number; group_id: number; host: number; dungeon: number; players: number[]; status: string; state: Party | null; version: number; updated_at: string }
+const saveParty = async (p: Group, change: Partial<Group>) =>
+  ok(await db.from('parties').update({ ...change, version: p.version + 1, updated_at: new Date().toISOString() }).eq('id', p.id).eq('version', p.version).select('id'))!.length > 0
+/** El grupo donde está esta persona, juntándose o peleando. Cierra lo que venció: una hora sin empezar, o el tiempo de la pelea. */
+async function openParty(id: number): Promise<Group | null> {
+  const p = ok(await db.from('parties').select('*').contains('players', [id]).in('status', ['espera', 'pelea']).order('id', { ascending: false }).limit(1).maybeSingle()) as Group | null
+  if (p?.status === 'espera' && Date.now() - Date.parse(p.updated_at) > 3_600_000) { await saveParty(p, { status: 'cancelada' }); return null }
+  if (p?.status === 'pelea' && Date.now() > p.state!.until) { await saveParty(p, { status: 'pierde', state: { ...p.state!, end: 'pierde', text: 'Se acabó el tiempo.' } }); return null }
+  return p
+}
+const partyView = (p: Group, profiles: any[]) => ({
+  id: p.id, status: p.status, host: p.host, dungeon: p.dungeon, turn: p.state?.turn, step: p.state?.step, hp: p.state?.hp, max: p.state?.max, at: p.state?.at, text: p.state?.text,
+  left: p.state ? Math.max(0, p.state.until - Date.now()) : 0,
+  members: p.state?.members.map(m => ({ id: m.id, life: m.life, max: m.max, gone: m.gone })) ?? p.players.map(id => { const it = profiles.find(x => x.id === id)?.profile; return { id, life: it?.life, max: it?.max, gone: false } }),
+})
+
+async function quitParty(id: number) {
+  for (let i = 0; i < 4; i++) {
+    const p = await openParty(id)
+    if (!p) return
+    const state = p.state && leaveParty(p.state, id)
+    const change = state ? { state, status: state.end || 'pelea' } : p.host === id ? { status: 'cancelada' } : { players: p.players.filter(x => x !== id) }
+    if (await saveParty(p, change)) return
+  }
+}
+
 async function view(me: Player, body: any = {}) {
   const duel = await lateDuel(await openDuel(me.id))
   const recent = new Date(Date.now() - DUEL_WAIT).toISOString()
@@ -80,6 +107,11 @@ async function view(me: Player, body: any = {}) {
   ])
   const waitOf = (id: number) => Math.max(0, ...late!.filter((d: any) => d.host === id || d.guest === id).map((d: any) => Date.parse(d.updated_at) + DUEL_WAIT - Date.now()))
   const last = ended![0] as Fight | undefined
+  const party = await openParty(me.id)
+  const [lobbies, parties] = await Promise.all([
+    party ? [] : db.from('parties').select('*').eq('group_id', me.group_id).eq('status', 'espera').eq('dungeon', (me.profile?.area ?? 0) - 1).gt('updated_at', new Date(Date.now() - 3_600_000).toISOString()).limit(5).then(ok),
+    db.from('parties').select('*').contains('players', [me.id]).in('status', ['gana', 'pierde']).gt('id', count(body.partied, 1e15)).order('id').limit(5).then(ok),
+  ])
   const [group, players, fights] = await Promise.all([
     db.from('groups').select('name,code').eq('id', me.group_id).single().then(ok),
     db.from('players').select('id,nick,profile,seen_at').eq('group_id', me.group_id).then(ok),
@@ -95,6 +127,9 @@ async function view(me: Player, body: any = {}) {
     me: me.id, nick: me.nick, group,
     players: players!.map((p: any) => ({ id: p.id, nick: p.nick, ...p.profile, coins: undefined, duelWait: waitOf(p.id), ago: Math.max(0, Date.now() - Date.parse(p.seen_at)) })),
     ended: last ? { id: last.id, won: last.status === 'gana', other: last.attacker === me.id ? last.defender : last.attacker, text: last.state.text } : null,
+    party: party && partyView(party, players!),
+    lobbies: (lobbies as Group[]).map(p => partyView(p, players!)),
+    parties: (parties as Group[]).map(p => ({ id: p.id, dungeon: p.dungeon, won: partyWon(p.state!, me.id), life: p.state!.members.find(m => m.id === me.id)?.life ?? 0, text: p.state!.text })),
     duel: duel ? {
       id: duel.id, status: duel.status, mine: duel.host === me.id, other: duel.host === me.id ? duel.guest : duel.host, weapons: duel.status === 'pelea' ? duel.state.weapons : [],
       picked: duel.state.picks[me.id] ?? '', left: Math.max(0, Date.parse(duel.updated_at) + DUEL_PICK - Date.now()),
@@ -176,6 +211,56 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     }
     return view(me, body)
   },
+  async juntar(body) {
+    const me = await playerOf(body.secret)
+    if (!me.profile?.can || !DUNGEONS[me.profile.area - 1]) refuse('Te falta la llave, o todavía estás esperando para volver a entrar.')
+    if (await openParty(me.id)) refuse('Ya estás en un grupo para el dragón.')
+    ok(await db.from('parties').insert({ group_id: me.group_id, host: me.id, dungeon: me.profile.area - 1, players: [me.id] }).select('id'))
+    return view(me, body)
+  },
+  async sumarse(body) {
+    const me = await playerOf(body.secret)
+    if (!me.profile?.can) refuse('Te falta la llave, o todavía estás esperando para volver a entrar.')
+    if (await openParty(me.id)) refuse('Ya estás en un grupo para el dragón.')
+    for (let i = 0; i < 4; i++) {
+      const p = ok(await db.from('parties').select('*').eq('id', count(body.party, 1e15)).eq('group_id', me.group_id).eq('status', 'espera').maybeSingle()) as Group | null
+      if (!p) return refuse('Ese grupo ya no está.')
+      if (p.dungeon !== me.profile.area - 1) refuse('Tienen que estar todos en la misma área.')
+      if (p.players.length >= PARTY.most) refuse('Ese grupo ya está completo.')
+      if (await saveParty(p, { players: [...p.players, me.id] })) break
+    }
+    return view(me, body)
+  },
+  async empezar(body) {
+    const me = await playerOf(body.secret)
+    const p = await openParty(me.id)
+    if (p?.status !== 'espera' || p.host !== me.id) return refuse('Solo empieza quien armó el grupo.')
+    const all = ok(await db.from('players').select('id,nick,profile,seen_at').in('id', p.players))!
+    // el que se desconectó o ya no puede entrar no va: su turno trabaría a los demás
+    const members: Member[] = p.players.flatMap(id => {
+      const it = all.find((x: any) => x.id === id)
+      const { attack, defense, life, max, can, area } = it?.profile ?? {}
+      return it && can && life > 0 && area === p.dungeon + 1 && Date.now() - Date.parse(it.seen_at) < 120_000 ? [{ id, nick: it.nick, attack, defense, life, max, gone: false }] : []
+    })
+    if (members.length < 2 || members[0]!.id !== me.id) refuse('Hacen falta al menos dos conectados, con la llave.')
+    if (!(await saveParty(p, { status: 'pelea', players: members.map(m => m.id), state: newParty(p.dungeon, members, Date.now()) }))) refuse('El grupo acaba de cambiar. Probá de nuevo.')
+    return view(me, body)
+  },
+  async golpe(body) {
+    const me = await playerOf(body.secret)
+    for (let i = 0; i < 4; i++) {
+      const p = await openParty(me.id)
+      if (p?.status !== 'pelea' || p.id !== body.party) break
+      const state = hitParty(p.state!, me.id, body.step, body.move as Move)
+      if (!state || (await saveParty(p, { state, status: state.end || 'pelea' }))) break
+    }
+    return view(me, body)
+  },
+  async dejar(body) {
+    const me = await playerOf(body.secret)
+    await quitParty(me.id)
+    return view(me, body)
+  },
   async duelo(body) {
     const me = await playerOf(body.secret)
     const other = ok(await db.from('players').select('id,nick').eq('id', count(body.other, 1e15)).eq('group_id', me.group_id).neq('id', me.id).maybeSingle()) ?? refuse('Esa persona no está en el grupo.')
@@ -231,6 +316,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
   },
   async salir(body) {
     const me = await playerOf(body.secret)
+    await quitParty(me.id)
     ok(await db.from('players').delete().eq('id', me.id).select('id'))
     const { count: n } = await db.from('players').select('id', { count: 'exact', head: true }).eq('group_id', me.group_id)
     if (n === 0) await db.from('groups').delete().eq('id', me.group_id)

@@ -61,32 +61,8 @@ export const AREAS: readonly Area[] = [
   { hunt: [foe('robot', 'un robot asesino'), foe('manticora', 'una mantícora'), foe('dullahan', 'un jinete sin cabeza')], adventure: [foe('ogro5', 'un titán'), foe('kraken2', 'un tifón')], power: [755, 835], drop: 'chip' },
 ]
 
-export type Move = 'mordida' | 'estocada' | 'poder' | 'pina' | 'cura' | 'esquiva'
-/** `chance` de que salga y `hit`, el daño en veces el ataque. */
-export const MOVES: Record<Move, { label: string; chance: number; hit: number; about: string }> = {
-  mordida: { label: 'Mordida', chance: 1, hit: 1.2, about: 'pega 120% y nunca falla' },
-  estocada: { label: 'Estocada', chance: 0.7, hit: 2, about: 'pega 200%, acierta 70%' },
-  poder: { label: 'Poder', chance: 0.4, hit: 4, about: 'pega 400%, acierta 40%' },
-  pina: { label: 'Piña épica', chance: 0.05, hit: 40, about: 'pega 4000%, acierta 5%' },
-  cura: { label: 'Hechizo', chance: 0.9, hit: 0, about: 'cura 20% de la vida, sale 90%' },
-  esquiva: { label: 'Esquivar', chance: 0.5, hit: 1.5, about: 'evita el golpe y pega 150%, sale 50%' },
-}
-const BASIC: readonly Move[] = ['mordida', 'estocada', 'poder']
-export type Dungeon = { name: string; key: number; hp: number; at: number; coins: Range; moves: readonly Move[]; level: number; attack: number; defense: number }
-const dungeon = (name: string, key: number, hp: number, at: number, coins: Range, extra: Move | null, level: number, attack: number, defense: number): Dungeon =>
-  ({ name, key, hp, at, coins, moves: extra ? [...BASIC, extra] : BASIC, level, attack, defense })
-/** Uno por área; vencerlo abre la que sigue. Los últimos tres números, con qué conviene entrar. */
-export const DUNGEONS: readonly Dungeon[] = [
-  dungeon('Dragón Abuelo', 5_000, 50, 37, [10_000, 45_000], null, 5, 9, 14),
-  dungeon('Dragón Bisabuelo', 25_000, 225, 71, [30_000, 50_000], 'pina', 10, 37, 48),
-  dungeon('Dragón Tatarabuelo', 60_000, 425, 109, [50_000, 70_000], 'pina', 15, 93, 91),
-  dungeon('Dragón Violeta', 150_000, 625, 143, [75_000, 110_000], 'cura', 20, 101, 105),
-  dungeon('Dragón Ni Idea', 350_000, 1_500, 179, [90_000, 150_000], 'cura', 30, 167, 130),
-  dungeon('Dragón Risueño', 600_000, 2_500, 215, [120_000, 190_000], 'cura', 30, 214, 176),
-  dungeon('Dragón Retro', 1_000_000, 4_000, 253, [140_000, 220_000], 'esquiva', 40, 257, 234),
-  dungeon('Dragón Meme', 1_500_000, 6_000, 286, [170_000, 270_000], 'esquiva', 55, 282, 262),
-  dungeon('Dragón Uwu', 2_500_000, 15_000, 283, [210_000, 310_000], 'esquiva', 55, 282, 459),
-]
+export { DUNGEONS, MOVES } from './dragons'
+export type { Dungeon, Move } from './dragons'
 
 export type Slot = 'espada' | 'armadura'
 export type Piece = { id: string; name: string; stat: number; level: number; coins: number; items: Items }

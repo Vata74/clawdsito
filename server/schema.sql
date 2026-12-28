@@ -70,3 +70,23 @@ alter table public.duels enable row level security;
 alter table public.gifts enable row level security;
 revoke all on public.duels, public.gifts from anon, authenticated;
 grant select, insert, update, delete on public.duels, public.gifts to service_role;
+
+-- dragones 1 a 9 en grupo; `players` lleva los ids de los que están adentro
+create table public.parties (
+  id bigint generated always as identity primary key,
+  group_id bigint not null references public.groups on delete cascade,
+  host bigint references public.players on delete set null,
+  dungeon int not null check (dungeon between 0 and 8),
+  players bigint[] not null,
+  status text not null default 'espera' check (status in ('espera','pelea','gana','pierde','cancelada')),
+  state jsonb,
+  version int not null default 0,
+  updated_at timestamptz not null default now(),
+  check (cardinality(players) between 1 and 4)
+);
+create index parties_group on public.parties (group_id, status);
+create index parties_host on public.parties (host);
+create index parties_players on public.parties using gin (players);
+alter table public.parties enable row level security;
+revoke all on public.parties from anon, authenticated;
+grant select, insert, update, delete on public.parties to service_role;

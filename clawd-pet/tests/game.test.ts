@@ -15,7 +15,7 @@ import { GAME_SPRITES, ICONS } from '../hooks/game-sprites'
 const NOW = 1_700_000_000_000
 const props = { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 160, scroll: { offset: 0, bodyRows: 20 }, view: {} }
 const BAND = { plugin: 'clawd-pet', component: 'AbovePrompt', props } as const
-const BAG = { plugin: 'clawd-pet', component: 'Pane', requestId: 'clawd-mochila', props: { title: 'Mochila', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } } as const
+const BAG = { plugin: 'clawd-pet', component: 'Pane', requestId: 'clawd', props: { title: 'Clawd', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } } as const
 
 function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | null } = {}) {
   const clock = mock.clock(on, { now: NOW })
@@ -364,7 +364,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await boot($, surface)
     const band = await $.ui.mount({ ...BAND, surface } as never) as any
     await band.press({ key: 'menu' })
-    expect(w.opened).toEqual(['clawd-mochila'])
+    expect(w.opened).toEqual(['clawd'])
     const bag = await $.ui.mount({ ...BAG, surface } as never) as any
     const shows = async (text: RegExp) => expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
     await shows(/^6\.700( monedas)?$/)

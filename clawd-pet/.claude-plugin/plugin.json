@@ -1,6 +1,6 @@
 {
   "name": "clawd-pet",
-  "version": "0.43.0",
+  "version": "0.43.1",
   "description": "Clawd vive arriba del prompt, reacciona a lo que hace Claude y juega un RPG: /menu abre el panel, /grupo para jugar con amigos, /cazar, /aventura, /talar, /calabozo y más. /clawd-pet help muestra todo.",
   "author": {
     "name": "yanyan"

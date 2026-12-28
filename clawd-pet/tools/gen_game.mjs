@@ -154,6 +154,7 @@ const ICONS = {
     key: { w: 'ironLight', g: 'skin', G: 'shade', k: 'woodDark', y: 'spark' },
   },
   // los del menú: una pestaña, una acción o un arma cada uno
+  menu: { art: ['.gggggggg.', 'gggggggggG', '..........', '..........', '.gggggggg.', 'gggggggggG', '..........', '..........', '.gggggggg.', 'gggggggggG'], key: { g: 'skin', G: 'shade' } },
   clawd: { art: ['..gggggggg..', '..gkggggkg..', '..gkggggkg..', 'gggggggggggg', 'gggggggggggg', '..gggggggg..', '..gggggggg..', '..g.g..g.g..', '..g.g..g.g..'], key: { g: 'skin', k: 'eye' } },
   pelea: { art: ['ww........ww', 'wmM......Mmw', '.mmM....Mmm.', '..mmM..Mmm..', '...mmMMmm...', '....mmmm....', '....MmmM....', '.y.MmMMmM.y.', '..ymM..Mmy..', '..kyy..yyk..', '.kk..y.y.kk.', 'kk........kk'], key: { w: 'gemLight', m: 'metal', M: 'metalDark', y: 'spark', k: 'woodDark' } },
   aventura: { art: ['.....krr....', '.....krrrr..', '.....krr....', '.....k......', '....www.....', '...wwwgG....', '...wggGG....', '..wggggGG...', '..gggGgGGg..', '.wggGGggGGG.', '.ggggGgggGG.', 'gggGGGgggGGG'], key: { r: 'red', k: 'woodDark', w: 'gemLight', g: 'rock', G: 'rockDark' } },

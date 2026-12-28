@@ -1607,7 +1607,7 @@ async function rename($: Dollar, raw: string): Promise<string> {
 }
 
 // --- the game: the save, mining, and the backpack's pane ---
-const BAG = 'clawd-mochila'
+const BAG = 'clawd'
 const BAG_CELLS = 14 // the room the backpack's button takes at the band's right end
 let bagTimer: Timer | undefined
 const COMMANDS = [
@@ -1860,7 +1860,7 @@ let selling = false // the backpack sells instead of counting
 async function openBag($: Dollar, tab: Tab = 'jugar') {
   bagTab = tab
   await loadGame($).catch(err => $.ui.log(`clawd-pet: game load failed: ${err}`))
-  await $.ui.open({ id: BAG, title: `Menú de ${nameOf()}` })
+  await $.ui.open({ id: BAG, title: 'Clawd' })
   $.ui.invalidate('ui.render')
 }
 
@@ -2626,7 +2626,7 @@ export const register: Register = on => {
         <Box flexShrink={0} alignSelf="center">
           <Button key="menu" plain label="Menú" onPress={() => openBag($)}>
             <Box flexDirection="row" columnGap={1} alignItems="center">
-              <Svg source={ICONS.mochila!} alt="" width={22} height={22} />
+              <Svg source={ICONS.menu!} alt="" width={22} height={22} />
               <Text>Menú</Text>
             </Box>
           </Button>

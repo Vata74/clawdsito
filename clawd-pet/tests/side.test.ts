@@ -41,7 +41,7 @@ test('the forecast and Clawd\'s caption share one line; Clawd strolls from its e
   for (const columns of [120, 160]) {
     const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: columns } })
     // one Text holds both: the readout, then Clawd's name, level and what it is doing
-    const line = await ui.find({ type: 'Text', text: /Clear · 19% · 186k\/1M · ▂▂▂ \+34\.4k │ \S+ Lv\.\d+ \w+ · / })
+    const line = await ui.find({ type: 'Text', text: /Clear · 19% · 186k\/1M · ▂▂▂ \+34\.4k │ \S+ Nv\.\d+ \S+ · / })
     expect(line).toBeDefined()
     // the band is as wide as the terminal; Clawd's range starts just past the line's end
     // blocks draw a Raster as wide as the band; a picture is an Image in a Box placed at its left
@@ -56,7 +56,7 @@ test('the forecast and Clawd\'s caption share one line; Clawd strolls from its e
 
   // narrow: the compact forecast and the caption still share the one line
   const narrow = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 50 } })
-  expect(await narrow.find({ type: 'Text', text: /Clear │ \S+ Lv\.\d+/ })).toBeDefined()
+  expect(await narrow.find({ type: 'Text', text: /Clear │ \S+ Nv\.\d+/ })).toBeDefined()
   await narrow.unmount()
 })
 
@@ -68,7 +68,7 @@ test('on the desktop the forecast rides on Clawd\'s line too', { plugins: [{ nam
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 160 } })
   expect(await ui.find({ type: 'Text', text: /Clear · 19%/ })).toBeDefined()
   expect(await ui.find({ type: 'Svg' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /Lv\.\d+/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Nv\.\d+/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -119,7 +119,7 @@ test('hud-pane\'s two rows are one line just above the readout, laid over the ba
   await $.turn.complete({ answer: 'done' } as never)
   const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 160 } })
   expect(await ui.find({ type: 'Text', text: /LOS ANGELES \| ☀️ 33°C.* · demo git:\(main\)/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /Clear · 19%.*│ \S+ Lv\.\d+/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Clear · 19%.*│ \S+ Nv\.\d+/ })).toBeDefined()
   await ui.unmount()
 })
 

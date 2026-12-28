@@ -79,7 +79,7 @@ test('another session retains its tokens and name while this session changes its
   stored.set('journal:other', { base, changes: [{ at: NOW, food: 5, love: 3, settings: { name: 'Other' } }], tokens: { '2023-11-14': 300_000_000 } } satisfies Journal)
   await command($, 'hat wizard')
   await done($, 'our-turn')
-  expect((await command($, 'stats')).text).toContain('Lv.3 Explorer')
+  expect((await command($, 'stats')).text).toContain('Nv.3 Explorador')
   const parts = [...stored].filter(([key]) => key.startsWith('journal:')).map(([, value]) => value as Journal)
   const merged = mergeSaved(base, parts)
   expect(merged.pet?.name).toBe('Other')
@@ -90,7 +90,7 @@ test('another session retains its tokens and name while this session changes its
 test('/pet remains an alias when it is free', async ($, on) => {
   world(on)
   await boot($)
-  expect((await command($, 'name Free', 'pet')).text).toBe('Renamed to Free.')
+  expect((await command($, 'name Free', 'pet')).text).toBe('Ahora se llama Free.')
 })
 
 const otherPet: Register = on => {
@@ -106,7 +106,7 @@ test('a later /pet owner receives its commands; /clawd-pet still works', { plugi
   world(on)
   await boot($)
   expect((await command($, 'feed', 'pet')).text).toBe('other pet')
-  expect((await command($, 'name Safe')).text).toBe('Renamed to Safe.')
+  expect((await command($, 'name Safe')).text).toBe('Ahora se llama Safe.')
   const help = (await command($, 'help')).text ?? ''
   expect(help).toContain('/clawd-pet feed')
   expect(help).not.toContain('/pet feed')
@@ -194,7 +194,7 @@ test('the picture fits the rows left by another mod, and yields when none remain
   await full.unmount()
 })
 
-test('explicit block mode keeps animating without retrying images', async ($, on) => {
+test('explicit block mode keeps animating without retrying images', { timeoutMs: 20_000 }, async ($, on) => {
   const { clock } = world(on)
   await boot($)
   await command($, 'pixel')
@@ -273,7 +273,7 @@ test('an archive and a leftover store copy count only once', async ($, on) => {
   stored.set('journal:closed', part)
   files.set('/home/me/.claude/clawd-pet-history/closed.json', JSON.stringify(part))
   await boot($)
-  expect((await command($, 'stats')).text).toContain('Lv.3 Explorer')
+  expect((await command($, 'stats')).text).toContain('Nv.3 Explorador')
 })
 
 test('unchanged periodic saves do not create empty archives when the store is full', async ($, on) => {

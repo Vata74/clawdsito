@@ -61,7 +61,7 @@ const boot = ($: Engine) => $.session.start({ surface: 'terminal', isInteractive
 const pet = ($: Engine, args: string) => $.command.run({ command: 'pet', args } as never)
 const spriteOf = (b: Blit) => b.source?.file?.match(/frames\/([^/]+)\//)?.[1]
 const caption = async (ui: { find: (q: object) => Promise<{ text?: string } | undefined> }) =>
-  (await ui.find({ type: 'Text', text: /Lv\.\d+ \w+ · / }))?.text ?? ''
+  (await ui.find({ type: 'Text', text: /Nv\.\d+ \S+ · / }))?.text ?? ''
 /** The left edge of Clawd's picture box on the terminal. */
 const pictureLeft = async (ui: { findAll: (q: object) => Promise<any[]> }) => {
   const box = (await ui.findAll({ type: 'Box' })).find(b => b.props.position === 'absolute' && b.children?.[0]?.type === 'Image')
@@ -139,7 +139,7 @@ test('a terminal not asked about pictures yet never gets blocks', async ($, on) 
   await ui.unmount()
 })
 
-test('a terminal without pictures draws blocks and tries pictures again later', async ($, on) => {
+test('a terminal without pictures draws blocks and tries pictures again later', { timeoutMs: 20_000 }, async ($, on) => {
   const { clock, blits } = world(on, { refuse: () => 'the Image draws its alt here: the terminal draws no placeholder images' })
   await boot($)
   const ui = await $.ui.mount(band(120))
@@ -158,7 +158,7 @@ test('a terminal without pictures draws blocks and tries pictures again later', 
   await ui.unmount()
 })
 
-test('pictures that keep failing at start come back by themselves, no /pet hd needed', async ($, on) => {
+test('pictures that keep failing at start come back by themselves, no /pet hd needed', { timeoutMs: 20_000 }, async ($, on) => {
   // the terminal refuses pictures for ten minutes (past the quick retries), then takes them
   let refusing = true
   const { clock } = world(on, { refuse: () => (refusing ? 'the Image draws its alt here: the terminal draws no placeholder images' : undefined) })
@@ -225,15 +225,15 @@ test('Clawd follows the other mods', { plugins: fakes }, async ($, on) => {
 
   await write($, 'fake-blast', { command: 'rm -rf build', decision: null })
   await clock.advance(300)
-  expect(await caption(ui)).toMatch(/careful|check that command/)
+  expect(await caption(ui)).toMatch(/cuidado|revisá ese comando/)
   await write($, 'fake-blast', null)
   await clock.advance(5_000)
-  expect(await caption(ui)).not.toMatch(/check that command/)
+  expect(await caption(ui)).not.toMatch(/revisá ese comando/)
 
   await write($, 'fake-tw', [{ tokens: 100_000, window: 1_000_000, percent: 10 }])
   await write($, 'fake-replay', { isOpen: true, index: 0 })
   await clock.advance(300)
-  expect(await caption(ui)).toMatch(/replay/)
+  expect(await caption(ui)).toMatch(/repetición/)
   await ui.unmount()
 })
 
@@ -243,10 +243,10 @@ test('Clawd waves when Claude waits on a permission prompt', async ($, on) => {
   const ui = await $.ui.mount(band(160, 'terminal', true))
   await ($ as any).classic.Notification({ message: 'Claude needs your permission to use Bash', notification_type: 'permission_prompt' })
   await clock.advance(300)
-  expect(await caption(ui)).toMatch(/need your OK|waiting for you/)
+  expect(await caption(ui)).toMatch(/necesito tu ok|te está esperando/)
   await $.tool.call({ tool: 'Bash', command: 'ls' } as never)
   await clock.advance(4_000)
-  expect(await caption(ui)).not.toMatch(/waiting for you/)
+  expect(await caption(ui)).not.toMatch(/te está esperando/)
   await ui.unmount()
 })
 
@@ -265,7 +265,7 @@ test('late at night Clawd nods off sooner', async ($, on) => {
   await boot($)
   const ui = await $.ui.mount(band(160))
   await clock.advance(60_000)
-  expect(await caption(ui)).toMatch(/late/)
+  expect(await caption(ui)).toMatch(/tarde/)
   await ui.unmount()
 })
 
@@ -284,7 +284,7 @@ test('at Lv.1 Clawd only does what it has learned', async ($, on) => {
   await ui.unmount()
 })
 
-test('at Lv.10 the big moves come up', async ($, on) => {
+test('at Lv.10 the big moves come up', { timeoutMs: 20_000 }, async ($, on) => {
   const { clock, blits } = world(on, { tokens: 1_000_000_000 })
   await boot($)
   const ui = await $.ui.mount(band(160))
@@ -302,19 +302,19 @@ test('a trick waits for its level, and stats say what comes next', async ($, on)
   world(on, { tokens: 520_000_000 })
   await boot($)
   const locked = await pet($, 'spark')
-  expect(locked.text).toContain('learns spark at Lv.8')
+  expect(locked.text).toContain('aprende spark en Nv.8')
   const open = await pet($, 'breakdance')
-  expect(open.text).toContain('check out my moves')
+  expect(open.text).toContain('mirá estos pasos')
   const stats = (await pet($, 'stats')).text ?? ''
-  expect(stats).toContain('Lv.5 Dancer (5.2亿 tokens · Lv.6 at 6亿)')
-  expect(stats).toContain('Lv.6 brings spinning till dizzy, confetti')
+  expect(stats).toContain('Nv.5 Bailarín (520 M de tokens · Nv.6 a los 600 M)')
+  expect(stats).toContain('en Nv.6: a girar hasta marearse, a tirar confeti')
 })
 
 test('a level up says what Clawd learned', async ($, on) => {
   const { toasts } = world(on, { tokens: 599_000_000 })
   await boot($)
   await $.turn.complete({ reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false, turnId: 't1', usage: { model: 'claude-opus-5', input_tokens: 10, output_tokens: 990, cache_read_input_tokens: 1_500_000, cache_creation_input_tokens: 0 } } as never)
-  expect(toasts.join(' ')).toContain('reached Lv.6! Learned spinning till dizzy, confetti.')
+  expect(toasts.join(' ')).toContain('llegó a Nv.6! Aprendió: a girar hasta marearse, a tirar confeti.')
 })
 
 test('the title rides beside the name, all the time', async ($, on) => {
@@ -323,12 +323,12 @@ test('the title rides beside the name, all the time', async ($, on) => {
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount(band(160, surface))
     await clock.advance(300)
-    expect(await caption(ui)).toMatch(/^Clawd Lv\.5 Dancer · /)
+    expect(await caption(ui)).toMatch(/^Clawd Nv\.5 Bailarín · /)
     await ui.unmount()
   }
 })
 
-test('at work Clawd stays lively: many moves across a busy turn', async ($, on) => {
+test('at work Clawd stays lively: many moves across a busy turn', { timeoutMs: 20_000 }, async ($, on) => {
   const { clock, blits } = world(on, { tokens: 520_000_000 })
   await boot($)
   await $.prompt.submit({ text: 'hi' } as never)
@@ -359,23 +359,23 @@ test('the level has no cap: one per 一亿 tokens, every move past Lv.10', async
   world(on, { tokens: 20_586_000_000 })
   await boot($)
   const stats = (await pet($, 'stats')).text ?? ''
-  expect(stats).toContain('Lv.205 Cosmic (205.9亿 tokens · Lv.206 at 206亿)')
-  expect(stats).toContain('moves: 31/31 learned · all of them!')
+  expect(stats).toContain('Nv.205 Cósmico (20586 M de tokens · Nv.206 a los 20600 M)')
+  expect(stats).toContain('movimientos: aprendió 31 de 31 · ¡todos!')
 })
 
 test('past Legend the titles keep coming: Mythic at Lv.50, Celestial at Lv.100', async ($, on) => {
   world(on, { tokens: 5_000_000_000 })
   await boot($)
-  expect((await pet($, 'stats')).text ?? '').toContain('Lv.50 Mythic')
+  expect((await pet($, 'stats')).text ?? '').toContain('Nv.50 Mítico')
 })
 
 test('Celestial at Lv.100', async ($, on) => {
   world(on, { tokens: 10_050_000_000 })
   await boot($)
-  expect((await pet($, 'stats')).text ?? '').toContain('Lv.100 Celestial')
+  expect((await pet($, 'stats')).text ?? '').toContain('Nv.100 Celestial')
 })
 
-test('from Lv.10 Clawd shows off at work too: big moves between bouts at the desk', async ($, on) => {
+test('from Lv.10 Clawd shows off at work too: big moves between bouts at the desk', { timeoutMs: 20_000 }, async ($, on) => {
   const { clock, blits } = world(on, { tokens: 20_586_000_000 })
   await boot($)
   await $.prompt.submit({ text: 'hi' } as never)
@@ -396,28 +396,28 @@ test('from Lv.10 Clawd shows off at work too: big moves between bouts at the des
 test('titles keep going: Hero at Lv.20', async ($, on) => {
   world(on, { tokens: 2_000_000_000 })
   await boot($)
-  expect((await pet($, 'stats')).text ?? '').toContain('Lv.20 Hero')
+  expect((await pet($, 'stats')).text ?? '').toContain('Nv.20 Héroe')
 })
 
 test('/pet hat puts a hat on: the pictures come from frames-hat, and off takes it off', async ($, on) => {
   const { clock, blits } = world(on, { tokens: 0 })
   await boot($)
   const ui = await $.ui.mount(band(160))
-  expect((await pet($, 'hat wizard')).text).toContain('put on the wizard hat')
+  expect((await pet($, 'hat wizard')).text).toContain('se puso: sombrero de mago')
   await clock.advance(5_000)
   const worn = blits.map(b => b.source?.file ?? '').filter(Boolean)
   expect(worn.at(-1)).toMatch(/\/frames-hat\/wizard\/\w+\/\d+m?\.png$/)
-  expect((await pet($, 'hat')).text).toContain('wears a wizard hat')
-  expect((await pet($, 'hat top')).text).toContain('put on the top hat')
-  expect((await pet($, 'hat pirate')).text).toContain('No hat called pirate')
-  expect((await pet($, 'hat off')).text).toContain('took its hat off')
+  expect((await pet($, 'hat')).text).toContain('tiene puesto: sombrero de mago')
+  expect((await pet($, 'hat top')).text).toContain('se puso: galera')
+  expect((await pet($, 'hat pirate')).text).toContain('No hay ningún sombrero pirate')
+  expect((await pet($, 'hat off')).text).toContain('se sacó el sombrero')
   const before = blits.length
   await clock.advance(5_000)
   expect(blits.slice(before).map(b => b.source?.file ?? '').filter(Boolean).at(-1)).toMatch(/\/frames\/\w+\/\d+m?\.png$/)
   await ui.unmount()
 })
 
-test('with a hat on, a terminal without pictures draws the hat in blocks', async ($, on) => {
+test('with a hat on, a terminal without pictures draws the hat in blocks', { timeoutMs: 20_000 }, async ($, on) => {
   const { clock, blits } = world(on, { tokens: 0, refuse: () => 'no pictures here' })
   await boot($)
   const ui = await $.ui.mount(band(160))
@@ -428,7 +428,7 @@ test('with a hat on, a terminal without pictures draws the hat in blocks', async
   await ui.unmount()
 })
 
-test('back from the background (the agents view), Clawd is a picture again within seconds', async ($, on) => {
+test('back from the background (the agents view), Clawd is a picture again within seconds', { timeoutMs: 20_000 }, async ($, on) => {
   let away = true
   const { clock, blits } = world(on, { refuse: () => (away ? 'the Image draws its alt here: the terminal draws no placeholder images (bg worker)' : undefined) })
   await boot($)

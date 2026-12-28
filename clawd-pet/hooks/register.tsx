@@ -1,5 +1,8 @@
 import type { Hook, Register, Timer } from 'claude-code'
 
+import { asGame, clockText, dig, levelOf, listItems, mine, mineWait, newGame, ORE_NAMES, ORES, TURN_XP } from './game'
+import type { Game } from './game'
+import { GAME_HEADS, GAME_SPRITES, ICONS } from './game-sprites'
 import { HATS, HEADS } from './hats'
 import { CLIPS, SPRITES } from './sprites'
 import { mergeSaved } from './storage'
@@ -59,7 +62,7 @@ function anim(name: string): Anim {
   const key = `${name}|${hatOn() ?? ''}`
   const hit = decoded[key]
   if (hit) return hit
-  const t = SPRITES[name]!
+  const t = (GAME_SPRITES[name] ?? SPRITES[name])!
   const a = t.a0[2]! > 0 ? t.a0 : [0, 0, t.w, t.h]
   const ox = Math.round(AX - (a[0]! + a[2]! / 2))
   const oy = AY - (a[1]! + a[3]!)
@@ -88,13 +91,14 @@ function anim(name: string): Anim {
   const colors = t.palette.map(c => parseInt(c.slice(1), 16))
   const dark = new Set(colors.map((c, i) => (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) < 120 ? i : -1)).filter(i => i >= 0))
   const hat = hatOn()
-  if (hat) wear(frames, colors, HATS[hat]!, HEADS[name] ?? [])
+  if (hat) wear(frames, colors, HATS[hat]!, GAME_HEADS[name] ?? HEADS[name] ?? [])
   const made = { name, fps: t.fps, colors, dark, frames, same }
   decoded[key] = made
   return made
 }
 
 // --- hats: art and head positions from tools/gen_hats.py, which also draws frames-hat/ ---
+const HAT_NAMES: Record<string, string> = { wizard: 'sombrero de mago', ninja: 'vincha ninja', tophat: 'galera', cowboy: 'sombrero de vaquero', astronaut: 'casco de astronauta', crown: 'corona' }
 const hatOn = () => (pet.hat && HATS[pet.hat] ? pet.hat : undefined)
 
 /** Puts the hat on every frame where Clawd's head was found; its colours join the palette. */
@@ -441,6 +445,7 @@ function clipOf(name: string): Clip {
   if (name === 'glance') return { sp: 'Turning', start: 5, end: 10, fps: 14, loop: false } // eyes to the way it is facing
   if (name === 'laptop') return { sp: 'Laptop', start: 2, end: 33, fps: 12, loop: true }
   if (name === 'desktop') return { sp: 'Desktop', start: 2, end: 75, fps: 12, loop: true }
+  if (GAME_SPRITES[name]) return { sp: name, start: 0, end: last(name), fps: anim(name).fps, loop: false }
   const c = CLIPS[name]
   if (c) return { sp: c.sp, start: c.start, end: c.end ?? last(c.sp), fps: c.fps, loop: c.end === undefined }
   return { sp: name, start: 0, end: last(name), fps: anim(name).fps, loop: true }
@@ -485,22 +490,22 @@ const BEAT_GAP_MS = 3000
 // it knows from the start; the showiest moves come last. Every pick of a move goes through
 // `knows`, so a move Clawd has not learned never plays, idle, at work or as a reaction.
 const LEARNED: [number, string, string][] = [
-  [2, 'danceOnce', 'a happy dance'],
-  [2, 'excitedPick', 'getting excited'],
-  [2, 'run', 'running'],
-  [3, 'hula', 'the hula'],
-  [3, 'Jumping', 'jumping'],
-  [3, 'crabRun', 'a crab walk'],
-  [4, 'thinking', 'thinking it over'],
-  [4, 'lightbulb', 'bright ideas'],
-  [4, 'meditate', 'meditation'],
-  [5, 'breakOnce', 'a breakdance move'],
-  [5, 'facepalm', 'facepalms'],
-  [6, 'Dizzy', 'spinning till dizzy'],
-  [6, 'confettiCine', 'confetti'],
-  [7, 'danceCine', 'a long dance'],
-  [8, 'sparkCine', 'magic'],
-  [10, 'breakCine', 'a full breakdance'],
+  [2, 'danceOnce', 'un baile feliz'],
+  [2, 'excitedPick', 'a entusiasmarse'],
+  [2, 'run', 'a correr'],
+  [3, 'hula', 'el hula'],
+  [3, 'Jumping', 'a saltar'],
+  [3, 'crabRun', 'a caminar de costado'],
+  [4, 'thinking', 'a pensar'],
+  [4, 'lightbulb', 'a tener ideas'],
+  [4, 'meditate', 'a meditar'],
+  [5, 'breakOnce', 'un paso de breakdance'],
+  [5, 'facepalm', 'a agarrarse la cara'],
+  [6, 'Dizzy', 'a girar hasta marearse'],
+  [6, 'confettiCine', 'a tirar confeti'],
+  [7, 'danceCine', 'un baile largo'],
+  [8, 'sparkCine', 'magia'],
+  [10, 'breakCine', 'un breakdance completo'],
 ]
 const levelFor = (move: string) => LEARNED.find(([, m]) => m === move)?.[0] ?? 1
 const knows = (move: string) => levelFor(move) <= levelNow()
@@ -509,20 +514,20 @@ const or = (move: string, plain: string) => (knows(move) ? move : plain)
 
 // a title every few levels, in /pet stats and the level-up toast
 const TITLES: [number, string][] = [
-  [1, 'Hatchling'],
-  [3, 'Explorer'],
-  [5, 'Dancer'],
-  [7, 'Showstar'],
-  [8, 'Magician'],
-  [10, 'Legend'],
-  [20, 'Hero'],
-  [30, 'Champion'],
-  [50, 'Mythic'],
+  [1, 'Cachorro'],
+  [3, 'Explorador'],
+  [5, 'Bailarín'],
+  [7, 'Estrella'],
+  [8, 'Mago'],
+  [10, 'Leyenda'],
+  [20, 'Héroe'],
+  [30, 'Campeón'],
+  [50, 'Mítico'],
   [100, 'Celestial'],
-  [200, 'Cosmic'],
-  [300, 'Galactic'],
-  [500, 'Eternal'],
-  [1000, 'Infinite'],
+  [200, 'Cósmico'],
+  [300, 'Galáctico'],
+  [500, 'Eterno'],
+  [1000, 'Infinito'],
 ]
 const titleOf = (level: number) => [...TITLES].reverse().find(([lv]) => lv <= level)![1]
 /** The /pet tricks by the level each is learned at (a trick plays a move, often a learned one). */
@@ -532,19 +537,19 @@ const TRICK_LEVEL: Record<string, number> = {
 }
 
 const CAPTION: Record<Mood, string> = {
-  think: 'thinking…',
-  search: 'looking around…',
-  edit: 'coding…',
-  shell: 'running commands…',
-  agent: 'calling for help…',
-  work: 'busy…',
-  idle: 'strolling',
-  sleep: 'meditating…',
-  hungry: 'hungry… /pet feed',
-  alarm: '⚠ check that command!',
-  ask: 'waiting for you…',
-  watch: 'watching the replay',
-  crowded: 'context almost full · /compact',
+  think: 'pensando…',
+  search: 'buscando…',
+  edit: 'programando…',
+  shell: 'corriendo comandos…',
+  agent: 'pidiendo ayuda…',
+  work: 'trabajando…',
+  idle: 'paseando',
+  sleep: 'meditando…',
+  hungry: 'tiene hambre · /pet feed',
+  alarm: '⚠ ¡revisá ese comando!',
+  ask: 'te está esperando…',
+  watch: 'mirando la repetición',
+  crowded: 'contexto casi lleno · /compact',
 }
 const CAPTION_COLOR: Record<Mood, string> = {
   think: '#699acb',
@@ -578,27 +583,27 @@ const TOOL_MOOD: Record<string, Mood> = {
 
 /** /pet tricks: the clip, how many times, the line Clawd says. */
 const TRICKS: Record<string, [string, number, string]> = {
-  dance: ['danceOnce', 2, 'dancing!'],
-  breakdance: ['BreakDancing', 1, 'check out my moves!'],
+  dance: ['danceOnce', 2, '¡a bailar!'],
+  breakdance: ['BreakDancing', 1, '¡mirá estos pasos!'],
   hula: ['hula', 2, 'aloha~'],
-  jump: ['Jumping', 2, 'boing boing!'],
-  hop: ['startHop', 2, 'hop hop!'],
-  wave: ['wave', 2, 'hi there!'],
-  party: ['confettiCine', 1, 'party time!'],
-  spark: ['sparkCine', 1, '✦ magic ✦'],
-  idea: ['lightbulb', 1, 'I have an idea!'],
-  think: ['thinking', 1, 'hmm, let me think…'],
+  jump: ['Jumping', 2, '¡boing boing!'],
+  hop: ['startHop', 2, '¡hop hop!'],
+  wave: ['wave', 2, '¡hola!'],
+  party: ['confettiCine', 1, '¡fiesta!'],
+  spark: ['sparkCine', 1, '✦ magia ✦'],
+  idea: ['lightbulb', 1, '¡tengo una idea!'],
+  think: ['thinking', 1, 'mmm, dejame pensar…'],
   meditate: ['meditate', 1, 'ommm…'],
-  spin: ['Dizzy', 1, 'so dizzy…'],
-  turn: ['turning', 1, 'ta-da!'],
-  point: ['point', 1, 'look over there!'],
-  facepalm: ['facepalm', 1, 'oh no…'],
-  sad: ['disappointed', 1, 'feeling a bit down'],
-  excited: ['excitedPick', 2, 'so excited!'],
-  look: ['lookAround', 1, 'what was that?'],
-  crab: ['crabRun', 3, 'crab walk!'],
-  laptop: ['laptop', 2, 'pretending to work'],
-  desk: ['desktop', 1, 'at the desk'],
+  spin: ['Dizzy', 1, 'qué mareo…'],
+  turn: ['turning', 1, '¡tarán!'],
+  point: ['point', 1, '¡mirá allá!'],
+  facepalm: ['facepalm', 1, 'ay, no…'],
+  sad: ['disappointed', 1, 'un poco triste'],
+  excited: ['excitedPick', 2, '¡qué emoción!'],
+  look: ['lookAround', 1, '¿qué fue eso?'],
+  crab: ['crabRun', 3, '¡de costado!'],
+  laptop: ['laptop', 2, 'haciendo que trabaja'],
+  desk: ['desktop', 1, 'en el escritorio'],
 }
 
 const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)]!
@@ -650,11 +655,15 @@ type Step = { clip: string; until?: number; to?: number; speed?: number }
 let step: Step = { clip: 'stand', until: 0 }
 let stepAt = 0
 let plan: Step[] = []
-let shot: { clip: string; until: number } | null = null
+let shot: { clip: string; until: number; next?: string } | null = null
+// a job of the game (mining) runs to its end: what Claude does meanwhile does not cut it
+const onJob = () => !!shot && !!GAME_SPRITES[shot.clip]
 let desk = 'laptop'
 let playing = 'stand'
 let playingAt = 0
 let lastPaint = ''
+// the phone and VS Code: Clawd stands still in the line, redrawn when its clip or caption changes
+let compact: { clip: string; caption: string } | null = null
 let desktop: { at: number; caption: string } | null = null
 let band: { requestId: string; cols: number; rows: number; maxRows: number; x: number; hop: number; laneLeft: number; image: boolean } | null = null
 let renderSize: number | null = null
@@ -704,7 +713,7 @@ function retryPictures(now: number): boolean {
 }
 
 const clamp = (n: number) => Math.max(0, Math.min(100, n))
-// Clawd's level is how many tokens Claude Code has used, all told: one level per 100 million (一亿),
+// Clawd's level is how many tokens Claude Code has used, all told: one level per 100 million,
 // no cap. The days /stats has counted come from stats-cache.json; the turns since, this mod counts
 // per local day in its store (every session adds to the same days) until stats-cache catches up.
 const TOKENS_PER_LEVEL = 100_000_000
@@ -715,7 +724,7 @@ let statsReadAt = 0
 let liveDays: DayTokens = {}
 const tokensTotal = () => statsBase + Object.entries(liveDays).reduce((sum, [day, n]) => (day > statsThrough ? sum + n : sum), 0)
 const levelNow = () => Math.max(1, Math.floor(tokensTotal() / TOKENS_PER_LEVEL))
-const yi = (tokens: number) => `${(tokens / TOKENS_PER_LEVEL).toFixed(1).replace(/\.0$/, '')}亿`
+const millions = (tokens: number) => `${Math.round(tokens / 1_000_000)} M`
 const pad2 = (n: number) => String(n).padStart(2, '0')
 const dayOf = (ms: number) => {
   const d = new Date(ms)
@@ -763,22 +772,23 @@ function enterMood(mood: Mood, from: Mood, now: number) {
     noteUntil = now + ms
   }
   const start = (clip: string) => {
+    if (onJob()) return
     shot = { clip, until: now + clipMs(clip) }
     playing = ''
   }
   if (mood === 'alarm') {
     start(or('Jumping', 'startHop'))
-    line('whoa, careful!', '#e06c5a')
+    line('¡epa, cuidado!', '#e06c5a')
   } else if (from === 'alarm') {
-    line('phew', '#77c3ab', 2000)
+    line('uf', '#77c3ab', 2000)
   } else if (mood === 'ask') {
     start('wave')
-    line('need your OK!', '#efb154')
+    line('¡necesito tu ok!', '#efb154')
   } else if (mood === 'crowded') {
     start(or('facepalm', 'disappointed'))
-    line('time to /compact!', '#e06c5a')
+    line('¡hora de /compact!', '#e06c5a')
   } else if (mood === 'watch') {
-    line('ooh, a replay', '#699acb', 2000)
+    line('uh, una repetición', '#699acb', 2000)
   }
 }
 
@@ -905,7 +915,7 @@ function stepDone(now: number): boolean {
 
 /** Advances Clawd by one tick; true when the clip on screen changed. */
 function settle(now: number): boolean {
-  if (shot && now >= shot.until) shot = null
+  if (shot && now >= shot.until) shot = shot.next ? { clip: shot.next, until: now + clipMs(shot.next) } : null
   const mood = moodNow(now)
   if (mood !== shownMood && WORK_MOODS.has(mood) && WORK_MOODS.has(shownMood)) {
     // one tool to the next: Clawd carries on with what it is doing, the next move fits the new job
@@ -959,6 +969,7 @@ const SOUND: Record<string, string> = {
   sparkCine: 'levelup', facepalm: 'ouch', Dizzy: 'ouch', disappointed: 'ouch', hula: 'wave',
 }
 function react($: Dollar, clip: string, times = 1) {
+  if (onJob()) return
   shot = { clip, until: clockNow() + times * clipMs(clip) }
   playing = ''
   const sound = SOUND[clip]
@@ -1361,7 +1372,7 @@ const stepLeft = (now: number) =>
 
 function waitMs(now: number): number | null {
   if (pet.hidden) return null
-  if (band === null && desktop === null) return 500
+  if (band === null && desktop === null && compact === null) return 500
   if (shownMood === 'sleep' && !shot) return now - lastActive > DEEP_SLEEP_MS ? 5000 : SLEEP_FRAME_MS
   const c = clipOf(playing)
   if (step.to !== undefined && !shot) return TICK_MS
@@ -1440,6 +1451,10 @@ function tick($: Dollar) {
     $.ui.invalidate('ui.render')
     return
   }
+  if (compact && (playing !== compact.clip || captionText() !== compact.caption)) {
+    $.ui.invalidate('ui.render')
+    return
+  }
   if (band === null) return
   if (Math.min(bandRows(now), band.maxRows) !== band.rows || captionText() !== cap.text) {
     $.ui.invalidate('ui.render')
@@ -1484,12 +1499,12 @@ const captionNow = () => {
   const said = noteNow()
   if (said) return said
   if (shownMood === 'alarm' || shownMood === 'ask') return CAPTION[shownMood]
-  const base = (working && doing) || (shownMood === 'sleep' && night ? "it's late… zzz" : CAPTION[shownMood])
+  const base = (working && doing) || (shownMood === 'sleep' && night ? 'es tarde… zzz' : CAPTION[shownMood])
   const long = elapsed(now)
   return long ? `${base} · ${long}` : base
 }
 /** "Lv.5 Dancer": the level and its title, always beside Clawd's name. */
-const badge = () => `Lv.${levelNow()} ${titleOf(levelNow())}`
+const badge = () => `Nv.${levelNow()} ${titleOf(levelNow())}`
 const captionText = () => `${nameOf()} ${badge()} · ${captionNow()}`
 
 const short = (text: string, n = 28) => (text.length > n ? `${text.slice(0, n - 1)}…` : text)
@@ -1501,26 +1516,26 @@ function describe(tool: string, input: Record<string, unknown>): string {
   const file = str('file_path') || str('notebook_path') || str('path')
   switch (tool) {
     case 'Read':
-      return `reading ${short(base(file))}`
+      return `leyendo ${short(base(file))}`
     case 'Edit':
     case 'MultiEdit':
     case 'NotebookEdit':
-      return `editing ${short(base(file))}`
+      return `editando ${short(base(file))}`
     case 'Write':
-      return `writing ${short(base(file))}`
+      return `escribiendo ${short(base(file))}`
     case 'Grep':
-      return `searching "${short(str('pattern'), 20)}"`
+      return `buscando "${short(str('pattern'), 20)}"`
     case 'Glob':
-      return `finding ${short(str('pattern'), 22)}`
+      return `buscando ${short(str('pattern'), 22)}`
     case 'Bash':
-      return `running ${short(str('description') || str('command').split('\n')[0] || 'a command')}`
+      return `corriendo ${short(str('description') || str('command').split('\n')[0] || 'un comando')}`
     case 'WebFetch':
-      return `fetching ${short(str('url').replace(/^https?:\/\//, ''))}`
+      return `abriendo ${short(str('url').replace(/^https?:\/\//, ''))}`
     case 'WebSearch':
-      return `searching the web`
+      return `buscando en la web`
     case 'Agent':
     case 'Task':
-      return `asking ${short(str('subagent_type') || 'a helper', 18)} for help`
+      return `pidiendo ayuda a ${short(str('subagent_type') || 'un ayudante', 18)}`
     default:
       return tool.startsWith('mcp__') ? `using ${short(tool.split('__').pop() ?? tool, 20)}` : `using ${short(tool, 20)}`
   }
@@ -1538,19 +1553,87 @@ function say($: Dollar, text: string, color = '#d97757', ms = 3000) {
   $.clock.after(ms, () => $.ui.invalidate('ui.render'))
 }
 
+// --- the game: the save, mining, and the backpack's pane ---
+const BAG = 'clawd-mochila'
+const BAG_CELLS = 14 // the room the backpack's button takes at the band's right end
+let game: Game = newGame()
+let bagTimer: Timer | undefined
+
+/** Changes the save over its latest copy: other sessions play the same game. */
+function changeGame($: Dollar, change: (game: Game) => Game): Promise<Game> {
+  return serialized(async () => {
+    const next = change(asGame(await $.store.get('game')))
+    await $.store.set('game', next)
+    return (game = next)
+  })
+}
+
+async function loadGame($: Dollar) {
+  game = asGame(await $.store.get('game'))
+}
+
+function leveled($: Dollar, before: number) {
+  const { level } = levelOf(game.xp)
+  if (level > levelOf(before).level) $.ui.toast(`¡Subiste a nivel de aventura ${level}!`)
+}
+
+async function goMining($: Dollar): Promise<string> {
+  await syncClock($)
+  const now = clockNow()
+  const haul = dig()
+  let wait = 0
+  let before = 0
+  try {
+    await changeGame($, latest => {
+      wait = mineWait(latest, now)
+      before = latest.xp
+      return wait > 0 ? latest : mine(latest, now, haul)
+    })
+  } catch (err) {
+    $.ui.log(`clawd-pet: game save failed: ${err}`)
+    return `No pude guardar la partida, así que ${nameOf()} no salió a minar. Probá de nuevo.`
+  }
+  if (wait > 0) {
+    $.ui.invalidate('ui.render')
+    return `${nameOf()} está descansando. Puede volver a minar en ${clockText(wait)}.`
+  }
+  pet.hidden = false
+  lastActive = now
+  facing = 1 // the rock is drawn on its right
+  const loot = `Loot_${haul.best}`
+  shot = { clip: 'Mining', until: now + clipMs('Mining'), next: loot }
+  playing = ''
+  const ms = clipMs('Mining') + clipMs(loot)
+  say($, 'minando…', '#efb154', ms)
+  $.clock.after(ms, () => {
+    say($, `+${listItems(haul.items)}`, '#77c3ab', 6000)
+    leveled($, before)
+  })
+  kick($)
+  return `${nameOf()} trajo ${listItems(haul.items)}. +${haul.coins} monedas, +${haul.xp} de experiencia.`
+}
+
+async function openBag($: Dollar) {
+  await loadGame($).catch(err => $.ui.log(`clawd-pet: game load failed: ${err}`))
+  await $.ui.open({ id: BAG, title: 'Mochila' })
+  $.ui.invalidate('ui.render')
+}
+
 const HELP = [
-  '/clawd-pet                          show or hide (hidden only until the session ends)',
-  '/clawd-pet feed | pat               feed | pat',
-  '/clawd-pet size 6                   any size 4-40 (body width in columns); /clawd-pet bigger | smaller',
-  '/clawd-pet come | run | stay | roam come here | run a lap | stay put | wander again',
-  `/clawd-pet ${Object.keys(TRICKS).join(' | ')}   (some learned at higher levels)`,
+  '/minar                              sale a minar (cada 5 minutos)',
+  '/mochila                            abre la mochila: minerales, monedas y nivel de aventura',
+  '/clawd-pet                          mostrar u ocultar (se oculta solo hasta que termina la sesión)',
+  '/clawd-pet feed | pat               darle de comer | mimarlo',
+  '/clawd-pet size 6                   tamaño de 4 a 40; /clawd-pet bigger | smaller',
+  '/clawd-pet come | run | stay | roam que venga | que corra | que se quede quieto | que pasee',
+  `/clawd-pet ${Object.keys(TRICKS).join(' | ')}   (algunos se aprenden con el nivel)`,
   `/clawd-pet hat ${Object.keys(HATS).join(' | ')} | off`,
-  '/clawd-pet name Yanbaby             rename',
-  '/clawd-pet sound on | off           little chiptune sounds for its reactions (off by default)',
-  '/clawd-pet hd | pixel               pictures with automatic fallback | blocks',
-  '/clawd-pet stats                    level, title, hunger, mood, moves learned',
-  'The shorter pet command is an optional alias when its name is available.',
-  'click Clawd to pat it; click it a lot and it gets dizzy',
+  '/clawd-pet name Pinza               cambiarle el nombre',
+  '/clawd-pet sound on | off           ruiditos cuando reacciona (apagado de fábrica)',
+  '/clawd-pet hd | pixel               imágenes, o bloques si no se puede | siempre bloques',
+  '/clawd-pet stats                    nivel, título, comida, ánimo y movimientos',
+  'El comando corto pet también sirve, si otro plugin no lo usa.',
+  'Hacele clic a Clawd para mimarlo; si le hacés muchos, se marea.',
 ].join('\n')
 
 /** Runs a /clawd-pet subcommand and answers with the line to show. */
@@ -1567,14 +1650,14 @@ async function command($: Dollar, raw: string): Promise<string> {
     pet.hidden = !pet.hidden
     await save($)
     $.ui.invalidate('ui.render')
-    return pet.hidden ? `${nameOf()} is hiding. /clawd-pet brings it back.` : `${nameOf()} is back! /clawd-pet help for tricks.`
+    return pet.hidden ? `${nameOf()} se escondió. Con /clawd-pet vuelve.` : `¡${nameOf()} volvió! /clawd-pet help muestra los trucos.`
   }
   if (verb === 'help') return HELP
   if (verb === 'hide' || verb === 'show') {
     pet.hidden = verb === 'hide'
     await save($)
     $.ui.invalidate('ui.render')
-    return pet.hidden ? `${nameOf()} is hiding.` : `${nameOf()} is back!`
+    return pet.hidden ? `${nameOf()} se escondió.` : `¡${nameOf()} volvió!`
   }
   if (pet.hidden) {
     pet.hidden = false
@@ -1588,80 +1671,80 @@ async function command($: Dollar, raw: string): Promise<string> {
       : verb === 'big' ? 18
       : verb === 'small' ? SIZE_DEFAULT
       : Number(arg.match(/\d+(\.\d+)?/)?.[0] ?? NaN)
-    if (!Number.isFinite(want)) return `Size is ${now}. Try /clawd-pet size 6 (any number ${SIZE_MIN}-${SIZE_MAX}, the body's width in columns).`
+    if (!Number.isFinite(want)) return `El tamaño es ${now}. Probá /clawd-pet size 6 (de ${SIZE_MIN} a ${SIZE_MAX}, el ancho del cuerpo en columnas).`
     pet.size = Math.max(SIZE_MIN, Math.min(SIZE_MAX, Math.round(want)))
     x = Math.max(minX, Math.min(x, maxX()))
     plan = []
     step = { clip: 'stand', until: 0 }
     await save($)
     $.ui.invalidate('ui.render')
-    return `${nameOf()} is now size ${pet.size} (${SIZE_MIN}-${SIZE_MAX}).`
+    return `${nameOf()} ahora es de tamaño ${pet.size} (de ${SIZE_MIN} a ${SIZE_MAX}).`
   }
   if (verb === 'feed') {
     if (pet.food >= 95) {
       react($, 'facepalm')
-      say($, "I'm full!", '#efb154')
+      say($, '¡estoy lleno!', '#efb154')
     } else {
       addFood(25)
       react($, 'startHop', 2)
-      say($, 'yum!', '#e8495c')
+      say($, '¡ñam!', '#e8495c')
     }
     await save($)
-    return `${nameOf()} food ${bar(pet.food)}`
+    return `${nameOf()} comida ${bar(pet.food)}`
   }
   if (verb === 'pat') {
     addLove(15)
     react($, pet.love >= 100 ? 'danceOnce' : 'wave')
-    say($, pet.love >= 100 ? 'love you!' : 'hehe~', '#e8495c')
+    say($, pet.love >= 100 ? '¡te quiero!' : 'jeje~', '#e8495c')
     await save($)
-    return `${nameOf()} mood ${bar(pet.love)}`
+    return `${nameOf()} ánimo ${bar(pet.love)}`
   }
   if (verb === 'come') {
     pet.still = false
     plan = [{ clip: 'walk', to: offCaption(Math.round((minX + maxX()) / 2)), speed: walkSpeed(0.4) }, once('wave'), hold('stand', 6000, clockNow())]
     step = { clip: 'stand', until: 0 }
-    say($, 'coming!')
-    return `${nameOf()} is coming over.`
+    say($, '¡voy!')
+    return `${nameOf()} está viniendo.`
   }
   if (verb === 'run') {
     pet.still = false
     plan = [{ clip: or('run', 'walk'), to: x < (minX + maxX()) / 2 ? maxX() : minX, speed: walkSpeed(knows('run') ? 0.9 : 0.4) }, once('startHop')]
     step = { clip: 'stand', until: 0 }
-    say($, 'zoom!')
-    return `${nameOf()} is running.`
+    say($, '¡zum!')
+    return `${nameOf()} está corriendo.`
   }
   if (verb === 'stay' || verb === 'roam') {
     pet.still = verb === 'stay'
     plan = []
     if (step.to !== undefined) step = { clip: 'stand', until: 0 }
     await save($)
-    return pet.still ? `${nameOf()} stays put. /clawd-pet roam to let it wander.` : `${nameOf()} is wandering again.`
+    return pet.still ? `${nameOf()} se queda quieto. /clawd-pet roam lo deja pasear.` : `${nameOf()} vuelve a pasear.`
   }
   if (verb === 'name') {
-    if (!arg) return `Its name is ${nameOf()}. Try /clawd-pet name Yanbaby`
+    if (!arg) return `Se llama ${nameOf()}. Probá /clawd-pet name Pinza`
     pet.name = arg.slice(0, 12)
     await save($)
     react($, 'wave')
-    say($, `call me ${pet.name}!`)
-    return `Renamed to ${pet.name}.`
+    say($, `¡decime ${pet.name}!`)
+    return `Ahora se llama ${pet.name}.`
   }
   if (verb === 'hat' || verb === 'hats') {
     const which = arg.toLowerCase().replace(/[^a-z]/g, '')
     const all = Object.keys(HATS)
-    if (!which) return `${nameOf()} wears ${hatOn() ? `a ${HATS[hatOn()!]!.name}` : 'no hat'}. /clawd-pet hat ${all.join(' | ')} | off`
+    if (!which) return `${nameOf()} tiene puesto: ${hatOn() ? HAT_NAMES[hatOn()!] : 'ningún sombrero'}. /clawd-pet hat ${all.join(' | ')} | off`
     if (/^(off|none|no|remove)$/.test(which)) {
       changeHat(undefined)
       await save($)
       kick($)
-      return `${nameOf()} took its hat off.`
+      return `${nameOf()} se sacó el sombrero.`
     }
     const hat = all.find(h => h === which || h.startsWith(which)) ?? (which === 'top' ? 'tophat' : undefined)
-    if (!hat) return `No hat called ${arg}. Try ${all.join(', ')}.`
+    if (!hat) return `No hay ningún sombrero ${arg}. Probá con ${all.join(', ')}.`
     changeHat(hat)
     await save($)
     react($, 'turning')
-    say($, `my ${HATS[hat]!.name}!`)
-    return `${nameOf()} put on the ${HATS[hat]!.name}.`
+    say($, `¡mirá mi ${HAT_NAMES[hat]}!`)
+    return `${nameOf()} se puso: ${HAT_NAMES[hat]}.`
   }
   if (verb === 'hd' || verb === 'pixel') {
     pet.hd = verb === 'hd'
@@ -1671,13 +1754,13 @@ async function command($: Dollar, raw: string): Promise<string> {
     hdRetryAt = 0
     await save($)
     $.ui.invalidate('ui.render')
-    return hd ? `${nameOf()} uses pictures where supported, with blocks as a fallback.` : `${nameOf()} uses blocks. /clawd-pet hd tries pictures again.`
+    return hd ? `${nameOf()} usa imágenes donde se puede y bloques donde no.` : `${nameOf()} usa bloques. /clawd-pet hd vuelve a probar con imágenes.`
   }
   if (verb === 'sound' || verb === 'mute') {
     pet.sound = verb === 'mute' ? false : /^(off|0|no|false)$/i.test(arg) ? false : /^(on|1|yes|true)$/i.test(arg) ? true : !pet.sound
     await save($)
     if (pet.sound) react($, 'wave')
-    return pet.sound ? `${nameOf()} makes little sounds now. /clawd-pet sound off to mute.` : `${nameOf()} is quiet.`
+    return pet.sound ? `${nameOf()} ahora hace ruiditos. /clawd-pet sound off lo calla.` : `${nameOf()} está en silencio.`
   }
   if (verb === 'stats') {
     const level = levelNow()
@@ -1686,17 +1769,17 @@ async function command($: Dollar, raw: string): Promise<string> {
     const known = FLOURISH.filter(([m]) => knows(m)).length + routines().length
     const total = FLOURISH.length + ROUTINES.length
     return [
-      `${nameOf()}  Lv.${level} ${titleOf(level)} (${yi(tokensTotal())} tokens · Lv.${level + 1} at ${yi((level + 1) * TOKENS_PER_LEVEL)})`,
-      `food ${bar(pet.food)} ${Math.round(pet.food)}%`,
-      `mood ${bar(pet.love)} ${Math.round(pet.love)}%`,
-      `size ${sizeOf()} · ${hdOn() ? 'pixel-perfect' : background ? 'hidden (background session)' : 'blocks'} · sound ${pet.sound ? 'on' : 'off'}`,
-      `moves: ${known}/${total} learned${at ? ` · Lv.${at} brings ${next.filter(([lv]) => lv === at).map(([, , name]) => name).join(', ')}` : ' · all of them!'}`,
+      `${nameOf()}  Nv.${level} ${titleOf(level)} (${millions(tokensTotal())} de tokens · Nv.${level + 1} a los ${millions((level + 1) * TOKENS_PER_LEVEL)})`,
+      `comida ${bar(pet.food)} ${Math.round(pet.food)}%`,
+      `ánimo ${bar(pet.love)} ${Math.round(pet.love)}%`,
+      `tamaño ${sizeOf()} · ${hdOn() ? 'imágenes' : background ? 'oculto (sesión de fondo)' : 'bloques'} · sonido ${pet.sound ? 'sí' : 'no'}`,
+      `movimientos: aprendió ${known} de ${total}${at ? ` · en Nv.${at}: ${next.filter(([lv]) => lv === at).map(([, , name]) => name).join(', ')}` : ' · ¡todos!'}`,
     ].join('\n')
   }
   const trick = TRICKS[verb]
   if (trick && (TRICK_LEVEL[verb] ?? 1) > levelNow()) {
     react($, 'turning')
-    return `${nameOf()} learns ${verb} at Lv.${TRICK_LEVEL[verb]} (now Lv.${levelNow()}). Keep working together!`
+    return `${nameOf()} aprende ${verb} en Nv.${TRICK_LEVEL[verb]} (ahora es Nv.${levelNow()}). ¡Sigan trabajando juntos!`
   }
   if (trick) {
     react($, trick[0], trick[1])
@@ -1704,7 +1787,7 @@ async function command($: Dollar, raw: string): Promise<string> {
     addLove(2)
     return `${nameOf()}: ${trick[2]}`
   }
-  return `${nameOf()} doesn't know "${head}".\n${HELP}`
+  return `${nameOf()} no conoce "${head}".\n${HELP}`
 }
 
 export const register: Register = on => {
@@ -1729,14 +1812,17 @@ export const register: Register = on => {
     // pictures need the frames made ahead; without them, blocks
     if (!(await $.fs.exists(`${$.plugin.root}/frames/Swaying/0.png`).catch(() => false))) hd = false
     await readTokens($)
+    await loadGame($).catch(err => $.ui.log(`clawd-pet: game load failed: ${err}`))
     await catchUp($)
     await syncHosts($)
     void checkNight($, clockNow())
     kick($)
-    await $.command.register({ name: 'clawd-pet', description: 'Clawd the pet: /clawd-pet help for commands.' }).catch(err => $.ui.log(`clawd-pet: command unavailable: ${err}`))
+    await $.command.register({ name: 'clawd-pet', description: 'Clawd: /clawd-pet help muestra los comandos' }).catch(err => $.ui.log(`clawd-pet: command unavailable: ${err}`))
+    await $.command.register({ name: 'minar', description: 'Clawd sale a minar (cada 5 minutos)' }).catch(err => $.ui.log(`clawd-pet: /minar unavailable: ${err}`))
+    await $.command.register({ name: 'mochila', description: 'Abre la mochila de Clawd' }).catch(err => $.ui.log(`clawd-pet: /mochila unavailable: ${err}`))
     const commands = await $.command.list().catch(() => [])
     petAlias = !commands.some(c => c.name === 'pet' && c.plugin !== $.plugin.name)
-    if (petAlias) await $.command.register({ name: 'pet', description: 'Clawd the pet: /pet help for everything (feed, pat, size, dance…)' }).catch(() => { petAlias = false })
+    if (petAlias) await $.command.register({ name: 'pet', description: 'Clawd: /pet help muestra todo (feed, pat, size, dance…)' }).catch(() => { petAlias = false })
     return next(e)
   })
 
@@ -1765,6 +1851,12 @@ export const register: Register = on => {
     await syncHosts($) // hide and show flip who draws the readout
     kick($)
     return { text }
+  })
+
+  on('command.run', { command: 'minar' }, async $ => ({ text: await goMining($) }))
+  on('command.run', { command: 'mochila' }, async $ => {
+    await openBag($)
+    return { text: `Mochila: ${listItems(game.items) || 'vacía'}. ${game.coins} monedas.` }
   })
 
   on('prompt.submit', async ($, e, next) => {
@@ -1802,7 +1894,7 @@ export const register: Register = on => {
       if (e.tool === 'Bash' && /\b(test|tests|jest|vitest|pytest|mocha|rspec|cargo test|go test)\b/.test(cmd)) {
         addFood(5)
         react($, 'excitedPick')
-        say($, 'tests pass! yum', '#77c3ab')
+        say($, '¡pasaron las pruebas! ñam', '#77c3ab')
       }
     }
     return ran
@@ -1826,11 +1918,16 @@ export const register: Register = on => {
       const newest = learned.map(([, m]) => m).filter(m => !GAIT_SPEED[m]).pop()
       react($, newest ?? or('sparkCine', 'startHop'))
       const title = titleOf(level) !== titleOf(before) ? ` · ${titleOf(level)}` : ''
-      const what = learned.length ? ` Learned ${learned.map(([, , name]) => name).join(', ')}.` : ''
-      $.ui.toast(`${nameOf()} reached Lv.${level}${title}!${what}`)
+      const what = learned.length ? ` Aprendió: ${learned.map(([, , name]) => name).join(', ')}.` : ''
+      $.ui.toast(`¡${nameOf()} llegó a Nv.${level}${title}!${what}`)
     } else react($, finale())
     kick($)
     await save($)
+    if (e.agentId === undefined && e.reason === 'answer') {
+      // every answer Claude finishes is a little adventure too
+      const xp = game.xp
+      await changeGame($, latest => ({ ...latest, xp: latest.xp + TURN_XP })).then(() => leveled($, xp), err => $.ui.log(`clawd-pet: game save failed: ${err}`))
+    }
     return next(e)
   })
 
@@ -1847,11 +1944,11 @@ export const register: Register = on => {
     addLove(3)
     if (lastTap.count >= 4) {
       react($, or('Dizzy', 'startHop'))
-      say($, knows('Dizzy') ? 'whoa… dizzy' : 'hey hey hey!', '#efb154')
+      say($, knows('Dizzy') ? 'uy… qué mareo' : '¡ey ey ey!', '#efb154')
       lastTap = { at: 0, count: 0 }
     } else {
       react($, lastTap.count === 1 ? 'wave' : 'startHop')
-      say($, lastTap.count === 1 ? 'hehe~' : 'hey!', '#e8495c', 1500)
+      say($, lastTap.count === 1 ? 'jeje~' : '¡ey!', '#e8495c', 1500)
     }
     kick($)
     return {}
@@ -1862,7 +1959,7 @@ export const register: Register = on => {
     await syncClock($)
     const kind = `${e.notification_type ?? ''} ${e.message ?? ''}`
     if (/permission|approv|allow/i.test(kind)) asking = clockNow()
-    else if (/idle|waiting for your input/i.test(kind) && !working) say($, 'your turn~', '#77c3ab')
+    else if (/idle|waiting for your input/i.test(kind) && !working) say($, 'te toca~', '#77c3ab')
     kick($)
     return next(e)
   })
@@ -1891,7 +1988,6 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (pet.hidden || e.props.hasSurvey) return next(e)
-    if (e.surface !== 'terminal' && e.surface !== 'desktop') return next(e)
     working = e.props.isWorking
     await syncClock($)
     const now = clockNow()
@@ -1927,6 +2023,26 @@ export const register: Register = on => {
             )
           })()
         : null
+    if (e.surface === 'mobile' || e.surface === 'vscode') {
+      compact = { clip: playing, caption: captionText() }
+      const { Box, Text, Button, Svg } = $.ui.resolve(e)
+      return (
+        <Box flexDirection="column">
+          <Box flexDirection="row" columnGap={1} alignItems="center">
+            <Svg key={`pet-${playing}-${playingAt}`} source={svg(playing, facing < 0)} alt={`${nameOf()}: ${caption}`} width={CW} height={SVG_ROWS} />
+            <Box flexGrow={1} flexShrink={1} minWidth={0}>
+              <Text wrap="truncate">
+                <Text bold color="#d97757">{nameOf()}</Text>
+                <Text dimColor> · </Text>
+                <Text color={color}>{caption}</Text>
+              </Text>
+            </Box>
+            <Button key="mochila" label="Mochila" onPress={() => openBag($)} />
+          </Box>
+          {below}
+        </Box>
+      )
+    }
     if (e.surface === 'desktop') {
       band = null
       renderSize = null
@@ -1935,17 +2051,17 @@ export const register: Register = on => {
       // where Clawd strolls. Clawd floats in the lane (absolute), drawn larger than the lane is tall
       // and centred on it, so neither its size nor its walk moves the text or grows the band.
       // A new clip, a step along or a new caption is a redraw.
-      const { Box, Text, Svg } = $.ui.resolve(e)
+      const { Box, Text, Svg, Button } = $.ui.resolve(e)
       const scale = hudRows.length > 0 ? DESKTOP_HUD_SCALE : DESKTOP_SCALE
       const petPx = Math.round(CW * scale)
       const petCells = Math.ceil(petPx / DESKTOP_CELL_PX)
       const widthOfRuns = (segments: Segment[]) => segments.reduce((w, seg) => w + widthOf(seg.children), 0)
       // the text never gives way: the full readout while Clawd keeps a lane of at least 12 cells
       const textCells = (segments: Segment[]) => (segments.length ? widthOfRuns(segments) + 3 : 0) + widthOf(captionText()) + 2
-      const readout = sideCache ? (textCells(sideCache.full) + petCells + 12 <= total ? sideCache.full : sideCache.compact) : []
+      const readout = sideCache ? (textCells(sideCache.full) + petCells + 12 + BAG_CELLS <= total ? sideCache.full : sideCache.compact) : []
       // the lane is what the text leaves, up to DESKTOP_RANGE cells of stroll
       minX = 0
-      rangeRight = Math.max(0, Math.min(DESKTOP_RANGE, total - textCells(readout) - petCells - 2))
+      rangeRight = Math.max(0, Math.min(DESKTOP_RANGE, total - textCells(readout) - petCells - 2 - BAG_CELLS))
       keepInRange()
       desktop = { at: Math.round(x), caption: captionText() }
       // the lane where Clawd strolls: beside the one text row, or beside the whole block with hud-pane's rows
@@ -1956,6 +2072,16 @@ export const register: Register = on => {
           <Box position="absolute" top={0} bottom={0} left={Math.round(x)} alignItems="flex-end" justifyContent="center" overflow="visible">
             <Svg key={`pet-${playing}-${playingAt}`} source={svg(playing, facing < 0)} alt={`${nameOf()}: ${caption}`} width={petPx} height={Math.round(SVG_ROWS * scale)} />
           </Box>
+        </Box>
+      )
+      const bag = (
+        <Box flexShrink={0} alignSelf="center">
+          <Button key="mochila" plain label="Mochila" onPress={() => openBag($)}>
+            <Box flexDirection="row" columnGap={1} alignItems="center">
+              <Svg source={ICONS.mochila!} alt="" width={22} height={22} />
+              <Text>Mochila</Text>
+            </Box>
+          </Button>
         </Box>
       )
       // stretch: the lane spans the line's full height (its spacer alone does not hold it open on
@@ -1975,13 +2101,14 @@ export const register: Register = on => {
           <Box flexShrink={0} alignSelf="center">
             <Text wrap="truncate">
               <Text bold color="#d97757">{nameOf()}</Text>
-              <Text dimColor> Lv.{levelNow()} </Text>
+              <Text dimColor> Nv.{levelNow()} </Text>
               <Text color="#efb154">{titleOf(levelNow())}</Text>
               <Text dimColor> · </Text>
               <Text color={color}>{caption}</Text>
             </Text>
           </Box>
           {hudRows.length === 0 && lane}
+          {hudRows.length === 0 && bag}
         </Box>
       )
       return (
@@ -2000,6 +2127,7 @@ export const register: Register = on => {
                 {line}
               </Box>
               {lane}
+              {bag}
             </Box>
           ) : (
             line
@@ -2013,8 +2141,10 @@ export const register: Register = on => {
     // joined into one line, then the readout and Clawd's caption), and Clawd strolling in a lane just
     // right of it, its feet on the block's last line. The band keeps its size; other bands sit below.
     desktop = null
-    const cols = Math.max(1, Math.min(512, e.props.bodyColumns))
-    const maxRows = Math.max(0, e.props.maxRows - terminalRows(below, cols))
+    const fullCols = Math.max(1, Math.min(512, e.props.bodyColumns))
+    // the backpack's button sits at the right end, out of Clawd's lane; a narrow band has /mochila
+    const cols = fullCols >= 100 ? fullCols - BAG_CELLS : fullCols
+    const maxRows = Math.max(0, e.props.maxRows - terminalRows(below, fullCols))
     hostingRoom($, maxRows > 0)
     if (maxRows === 0) { band = null; return below }
     const text = captionText()
@@ -2031,11 +2161,11 @@ export const register: Register = on => {
     rangeRight = Math.max(minX, Math.min(cols - (hdOn() ? 2 * drawingSize() + picLeft(drawingSize()) : drawingSize()), minX + DESKTOP_RANGE))
     const fullRows = bandRows(now)
     const rows = Math.min(fullRows, maxRows)
-    const { Box, Text, Raster, Image, Client } = $.ui.resolve(e)
+    const { Box, Text, Raster, Image, Client, Button } = $.ui.resolve(e)
     // Clawd's caption as runs of Text, to sit inside another Text (a fragment there is refused)
     const own = [
       <Text bold color="#d97757">{nameOf()}</Text>,
-      <Text dimColor> Lv.{levelNow()} </Text>,
+      <Text dimColor> Nv.{levelNow()} </Text>,
       <Text color="#efb154">{titleOf(levelNow())}</Text>,
       <Text dimColor> · </Text>,
       <Text color={color}>{caption}</Text>,
@@ -2074,7 +2204,7 @@ export const register: Register = on => {
     const rasterCols = cols - laneLeft
     return (
       <Box flexDirection="column">
-        <Box width={cols} height={rows}>
+        <Box width={fullCols} height={rows}>
           {pic ? (
             <Box position="absolute" bottom={0} left={Math.round(x) + pic.left}>
               <Image key={picKey(drawingSize())} source={pic.source} columns={pic.columns} rows={pic.rows} alt=" " />
@@ -2090,8 +2220,57 @@ export const register: Register = on => {
           <Box position="absolute" bottom={0} left={1}>
             {block}
           </Box>
+          {cols < fullCols && (
+            <Box position="absolute" bottom={0} left={cols + 2}>
+              <Button key="mochila" label="mochila" onPress={() => openBag($)} />
+            </Box>
+          )}
         </Box>
         {below}
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: BAG }, async ($, e) => {
+    await syncClock($)
+    const wait = mineWait(game, clockNow())
+    bagTimer?.cancel()
+    // while Clawd rests the pane counts down, a redraw a second only as long as it is on screen
+    bagTimer = wait > 0 ? $.clock.after(Math.min(1000, wait), () => $.ui.invalidate('ui.render')) : undefined
+    const { Box, Text, Button, Progress } = $.ui.resolve(e)
+    const { level, into, need } = levelOf(game.xp)
+    const icon = (name: string, size: number) => {
+      if (e.surface === 'terminal') return null
+      const { Svg } = $.ui.resolve(e)
+      return <Svg source={ICONS[name]!} alt="" width={size} height={size} />
+    }
+    const found = ORES.filter(ore => game.items[ore]).reverse()
+    return (
+      <Box flexDirection="column" rowGap={1} paddingX={1} width="100%">
+        <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+          <Text bold color="#d97757">{nameOf()}</Text>
+          <Box flexDirection="row" columnGap={1} alignItems="center">
+            {icon('moneda', 18)}
+            <Text color="#efb154">{game.coins} monedas</Text>
+          </Box>
+        </Box>
+        <Progress label={`Nivel de aventura ${level}`} value={into} max={need} valueText={`${into} de ${need}`} color="#d97757" />
+        {wait > 0 ? (
+          <Text dimColor>Descansando: vuelve a minar en {clockText(wait)}</Text>
+        ) : (
+          <Button key="minar" label="Minar" variant="primary" onPress={() => goMining($)} />
+        )}
+        <Text bold>Minerales</Text>
+        {found.length === 0 && <Text dimColor>Todavía no hay nada. Mandá a {nameOf()} a minar.</Text>}
+        {found.map(ore => (
+          <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+            <Box flexDirection="row" columnGap={1} alignItems="center">
+              {icon(ore, 24)}
+              <Text>{ORE_NAMES[ore]}</Text>
+            </Box>
+            <Text bold>{game.items[ore]}</Text>
+          </Box>
+        ))}
       </Box>
     )
   })

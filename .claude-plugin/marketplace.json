@@ -1,0 +1,5 @@
+{
+  "name": "clawdsito",
+  "owner": { "name": "Valentin Tamola" },
+  "plugins": [{ "name": "clawd-pet", "source": "./clawd-pet", "description": "Clawd arriba del prompt, con minería y mochila" }]
+}

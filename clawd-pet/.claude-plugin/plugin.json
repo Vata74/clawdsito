@@ -1,7 +1,7 @@
 {
   "name": "clawd-pet",
-  "version": "0.34.0",
-  "description": "Clawd vive arriba del prompt, reacciona a lo que hace Claude y trabaja: /minar, /talar, /pescar, /cazar, /jefe, /mochila, /tienda, y /clawd-pet help para el resto.",
+  "version": "0.40.0",
+  "description": "Clawd vive arriba del prompt, reacciona a lo que hace Claude y juega un RPG: /jugar abre el panel, /cazar, /aventura, /talar, /calabozo y más. /clawd-pet help muestra todo.",
   "author": {
     "name": "yanyan"
   },

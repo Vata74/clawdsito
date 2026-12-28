@@ -1,189 +1,391 @@
-// Las reglas del juego, sin dibujo ni reloj propio: qué se encuentra, cuánto se espera, qué se
-// compra y cuánto falta para subir. Pensado para jornadas de unas 9 horas: ninguna espera cuenta
-// con la noche.
+// Las reglas del juego, sin dibujo ni reloj propio: quien llama trae la hora y el azar. Cada acción
+// devuelve la partida que queda, o null si no se puede.
+import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, DUNGEONS, ENCHANTS, GEAR, ITEMS, MOVES, PARTS, priceOf, RATES, WEEKLY_BOX } from './world'
+import type { BoxId, Dungeon, Foe, Item, Items, Move, Piece, Range, Slot } from './world'
 
-/** Los trabajos comparten la espera: hay que elegir a cuál ir. Lo que dan, de lo común a lo más raro. */
+const MIN = 60_000
+const HOUR = 60 * MIN
+/** Las esperas de cada cosa. */
+export const WAITS = {
+  cazar: MIN, aventura: HOUR, trabajo: 5 * MIN, cultivar: 10 * MIN, entrenar: 15 * MIN,
+  caja: 3 * HOUR, calabozo: 12 * HOUR, diario: 24 * HOUR - 10 * MIN, semanal: 7 * 24 * HOUR,
+} as const
+export type Wait = keyof typeof WAITS
+
+/** Los trabajos comparten la espera. `tiers`: el área que da cada herramienta mejor. */
 export const JOBS = {
-  minar: { label: 'Minar', clip: 'Mining', doing: 'minando…', tool: 'pico', items: ['piedra', 'carbon', 'hierro', 'oro', 'gema'] },
-  talar: { label: 'Talar', clip: 'Chopping', doing: 'talando…', tool: 'hacha', items: ['madera', 'manzana', 'miel', 'ambar', 'hoja'] },
-  pescar: { label: 'Pescar', clip: 'Fishing', doing: 'pescando…', tool: 'cana', items: ['sardina', 'trucha', 'pulpo', 'dorado', 'perla'] },
+  talar: { label: 'Talar', clip: 'Chopping', doing: 'talando…', tiers: [1, 3, 6, 9], tools: ['Hacha chica', 'Hacha', 'Serrucho', 'Motosierra'] },
+  pescar: { label: 'Pescar', clip: 'Fishing', doing: 'pescando…', tiers: [1, 3, 6, 9], tools: ['Caña', 'Red', 'Bote', 'Barco'] },
+  recoger: { label: 'Recoger', clip: 'Picking', doing: 'juntando fruta…', tiers: [3, 4, 8, 11], tools: ['A mano', 'Escalera', 'Tractor', 'Invernadero'] },
+  minar: { label: 'Minar', clip: 'Mining', doing: 'minando…', tiers: [5, 6, 10, 12], tools: ['Pico chico', 'Pico', 'Taladro', 'Dinamita'] },
 } as const
 export type Job = keyof typeof JOBS
-/** Lo que dejan los monstruos, uno por zona. */
-export const DROPS = { gel: 4, ala: 9, tinta: 18 } as const // y lo que valen
-export type Item = (typeof JOBS)[Job]['items'][number] | keyof typeof DROPS
-export type Tool = (typeof JOBS)[Job]['tool']
 export const JOB_NAMES = Object.keys(JOBS) as Job[]
-export const DROP_NAMES = Object.keys(DROPS) as (keyof typeof DROPS)[]
-export const ITEMS: readonly Item[] = [...JOB_NAMES.flatMap(job => [...JOBS[job].items]), ...DROP_NAMES]
-export const ITEM_NAMES: Record<Item, string> = {
-  piedra: 'Piedra', carbon: 'Carbón', hierro: 'Hierro', oro: 'Oro', gema: 'Gema',
-  madera: 'Madera', manzana: 'Manzana', miel: 'Miel', ambar: 'Ámbar', hoja: 'Hoja mágica',
-  sardina: 'Sardina', trucha: 'Trucha', pulpo: 'Pulpo', dorado: 'Pez dorado', perla: 'Perla',
-  gel: 'Gelatina', ala: 'Ala', tinta: 'Tinta',
-}
-export type Gear = 'espada' | 'armadura'
-export const TOOL_NAMES: Record<Tool | Gear, string> = { pico: 'Pico', hacha: 'Hacha', cana: 'Caña', espada: 'Espada', armadura: 'Armadura' }
+export const tierOf = (job: Job, area: number) => JOBS[job].tiers.filter(from => from <= area).length - 1
 
-type Items = Partial<Record<Item, number>>
-/** La pelea en curso: `heavy`, el jefe prepara un golpe doble; `charged`, Clawd viene de cubrirse. */
-export type Fight = { zone: number; hp: number; heavy: boolean; charged: boolean; text: string }
-/**
- * `jobAt`, `huntAt`, `bossAt`: cuándo se puede volver a cada cosa, en milisegundos. `tools` y `gear`:
- * el nivel de cada herramienta y del equipo. `hurt`: la vida que faltaba en `hurtAt`. `zone`: dónde
- * caza; `open`: la última zona abierta. `beaten`: cuántas veces venció a cada jefe.
- */
+export type Fight = { dungeon: number; hp: number; max: number; at: number; second: boolean; text: string }
+/** `area`: la última abierta; `here`: donde caza. `life` puede pasar el máximo por un refuerzo. `next`: cuándo se puede volver a cada cosa. `juice`: los jugos que tomó. */
 export type Game = {
-  v: 1; coins: number; xp: number; jobAt: number; done: Record<Job, number>; tools: Record<Tool, number>; items: Items
-  gear: Record<Gear, number>; potions: number; hurt: number; hurtAt: number; huntAt: number; hunted: number
-  zone: number; open: number; bossAt: number; beaten: Record<string, number>; fight: Fight | null
+  v: 2; coins: number; level: number; xp: number; life: number; area: number; here: number; potions: number; key: boolean
+  items: Items; gear: Record<Slot, string>; enchant: Record<Slot, number>; next: Partial<Record<Wait, number>>
+  done: Record<string, number>; juice: number; fight: Fight | null
 }
-export type Haul = { job: Job; items: Items; best: Item; coins: number; xp: number }
-
-export const JOB_MS = 5 * 60_000
-export const TURN_XP = 2
 export const newGame = (): Game => ({
-  v: 1, coins: 0, xp: 0, jobAt: 0, done: { minar: 0, talar: 0, pescar: 0 }, tools: { pico: 0, hacha: 0, cana: 0 }, items: {},
-  gear: { espada: 0, armadura: 0 }, potions: 0, hurt: 0, hurtAt: 0, huntAt: 0, hunted: 0, zone: 0, open: 0, bossAt: 0, beaten: {}, fight: null,
+  v: 2, coins: 250, level: 1, xp: 0, life: 100, area: 1, here: 1, potions: 0, key: false, items: {}, gear: { espada: '', armadura: '' },
+  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, fight: null,
 })
 
-const LAST_ZONE = 2 // hay tres (ZONES en battle.ts)
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
-/**
- * Lo guardado, o un juego nuevo si no hay nada; un campo roto vuelve a cero sin perder el resto, y
- * uno que esta versión no conoce se conserva. Entiende lo que guardaba la versión que solo minaba.
- */
+const counts = (raw: unknown) => {
+  const out: Record<string, number> = {}
+  for (const [id, n] of Object.entries((raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>)) if (count(n)) out[id] = count(n)
+  return out
+}
+/** Lo guardado, o un juego nuevo; un campo roto se repara sin perder el resto y uno desconocido se conserva. */
 export function asGame(raw: unknown): Game {
-  const g = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>
-  const { mined, mineAt, ...rest } = g
-  const items: Record<string, number> = {}
-  for (const [id, n] of Object.entries(g.items ?? {})) if (count(n)) items[id] = count(n)
-  const beaten: Record<string, number> = {}
-  for (const [boss, n] of Object.entries(g.beaten ?? {})) if (count(n)) beaten[boss] = count(n)
-  const open = Math.min(LAST_ZONE, count(g.open))
+  if (!raw || typeof raw !== 'object') return newGame()
+  const g = raw as Record<string, any>
+  const area = Math.min(AREAS.length, Math.max(1, count(g.area)))
+  const slot = (s: Slot) => (GEAR[s].some(p => p.id === g.gear?.[s]) ? (g.gear[s] as string) : '')
   const f = g.fight
-  return {
-    ...rest, v: 1, coins: count(g.coins), xp: count(g.xp), jobAt: count(g.jobAt ?? mineAt),
-    done: { minar: count(g.done?.minar ?? mined), talar: count(g.done?.talar), pescar: count(g.done?.pescar) },
-    tools: { pico: Math.min(3, count(g.tools?.pico)), hacha: Math.min(3, count(g.tools?.hacha)), cana: Math.min(3, count(g.tools?.cana)) },
-    items: items as Items,
-    gear: { espada: Math.min(3, count(g.gear?.espada)), armadura: Math.min(3, count(g.gear?.armadura)) },
-    potions: count(g.potions), hurt: count(g.hurt), hurtAt: count(g.hurtAt), huntAt: count(g.huntAt), hunted: count(g.hunted),
-    zone: Math.min(open, count(g.zone)), open, bossAt: count(g.bossAt), beaten,
-    fight: f && count(f.hp) ? { zone: Math.min(LAST_ZONE, count(f.zone)), hp: count(f.hp), heavy: f.heavy === true, charged: f.charged === true, text: typeof f.text === 'string' ? f.text : '' } : null,
+  const made: Game = {
+    ...g, v: 2, coins: count(g.coins), level: Math.max(1, count(g.level)), xp: count(g.xp), life: 1, area,
+    here: Math.min(area, Math.max(1, count(g.here))), potions: count(g.potions), key: g.key === true, items: counts(g.items) as Items,
+    gear: { espada: slot('espada'), armadura: slot('armadura') },
+    enchant: { espada: Math.min(ENCHANTS.length, count(g.enchant?.espada)), armadura: Math.min(ENCHANTS.length, count(g.enchant?.armadura)) },
+    next: counts(g.next), done: counts(g.done), juice: Math.min(JUICE.max, count(g.juice)),
+    fight: f && count(f.hp) && DUNGEONS[count(f.dungeon)] ? { dungeon: count(f.dungeon), hp: count(f.hp), max: Math.max(count(f.hp), count(f.max)), at: count(f.at), second: f.second === true, text: typeof f.text === 'string' ? f.text : '' } : null,
   }
+  return { ...made, life: Math.max(1, count(g.life) || (g.life === undefined ? maxLife(made) : 1)) }
 }
 
-// [probabilidad, mínimo, máximo] por rareza; lo más común sale siempre
-const ODDS = [[1, 2, 5], [0.45, 1, 3], [0.22, 1, 2], [0.08, 1, 1], [0.025, 1, 1]] as const
-const PRICES = [1, 3, 8, 25, 100] as const
-const rarity = (item: Item) => Math.max(...JOB_NAMES.map(job => (JOBS[job].items as readonly Item[]).indexOf(item)))
-export const priceOf = (item: Item): number => (DROPS as Partial<Record<Item, number>>)[item] ?? PRICES[rarity(item)]!
-const between = (min: number, max: number, random: () => number) => min + Math.floor(random() * (max - min + 1))
-
-/** Un rato de trabajo. Cada nivel de la herramienta trae una unidad más de lo común y 25% más de chance de lo raro. */
-export function work(job: Job, tier = 0, random: () => number = Math.random): Haul {
-  const kinds = JOBS[job].items as readonly Item[]
+// lo que juntó en la primera versión del juego: lo que ya no existe se vende a lo que valía
+const OLD_ITEMS: Record<string, Item> = { madera: 'tronco', manzana: 'manzana', sardina: 'pez', trucha: 'pez', dorado: 'dorado', gema: 'rubi' }
+const OLD_PRICES: Record<string, number> = { piedra: 1, carbon: 3, hierro: 8, oro: 25, miel: 8, ambar: 25, hoja: 100, pulpo: 8, perla: 100, gel: 4, ala: 9, tinta: 18 }
+/** Pasa una partida de la primera versión: conserva el nivel, las monedas, las pociones y los materiales. */
+export function fromFirst(raw: unknown): Game {
+  const fresh = newGame()
+  if (!raw || typeof raw !== 'object') return fresh
+  const g = raw as Record<string, any>
+  let xp = count(g.xp)
+  let level = 1
+  for (let need = 50; xp >= need; need += 25) {
+    xp -= need
+    level++
+  }
   const items: Items = {}
-  let best = kinds[0]!
-  kinds.forEach((item, i) => {
-    const [chance, min, max] = ODDS[i]!
-    if (random() >= chance * (i ? 1 + 0.25 * tier : 1)) return
-    items[item] = between(min, max, random) + (i ? 0 : tier)
-    best = item
-  })
-  return { job, items, best, coins: between(10, 25, random), xp: between(8, 12, random) }
+  let coins = fresh.coins + count(g.coins)
+  for (const [id, n] of Object.entries(counts(g.items))) {
+    const item = OLD_ITEMS[id]
+    if (item) items[item] = (items[item] ?? 0) + n
+    else coins += n * (OLD_PRICES[id] ?? 0)
+  }
+  return { ...fresh, coins, level, life: 100 + 5 * (level - 1), potions: count(g.potions), items }
 }
 
-export function collect(game: Game, now: number, haul: Haul): Game {
-  const items = { ...game.items }
-  for (const [item, n] of Object.entries(haul.items) as [Item, number][]) items[item] = (items[item] ?? 0) + n
-  return { ...game, items, coins: game.coins + coinsOf(game, haul), xp: game.xp + haul.xp, done: { ...game.done, [haul.job]: game.done[haul.job] + 1 }, jobAt: now + JOB_MS }
+// --- cuentas del personaje ---
+/** El jugo suma ataque y defensa para siempre. La receta es propia: la original no está publicada en texto. */
+export const JUICE = { stat: 5, max: 5, area: 5, items: { manzana: 60, banana: 5, zanahoria: 3 } as Items }
+export const pieceOf = (game: Game, slot: Slot): Piece | null => GEAR[slot].find(p => p.id === game.gear[slot]) ?? null
+const stat = (game: Game, slot: Slot) => Math.round((game.level + JUICE.stat * game.juice + (pieceOf(game, slot)?.stat ?? 0)) * (1 + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0) / 100))
+export const attackOf = (game: Game) => stat(game, 'espada')
+export const defenseOf = (game: Game) => stat(game, 'armadura')
+export const maxLife = (game: Pick<Game, 'level'>) => 100 + 5 * (game.level - 1)
+export const needOf = (level: number) => 125 * level * level
+export const waitOf = (game: Game, what: Wait, now: number) => Math.min(WAITS[what], Math.max(0, (game.next[what] ?? 0) - now))
+const rest = (game: Game, what: Wait, now: number): Game => ({ ...game, next: { ...game.next, [what]: now + WAITS[what] } })
+const tally = (game: Game, what: string): Game => ({ ...game, done: { ...game.done, [what]: (game.done[what] ?? 0) + 1 } })
+
+const between = ([min, max]: Range, random: () => number) => min + Math.floor(random() * (max - min + 1))
+const pick = <T>(list: readonly T[], random: () => number): T => list[Math.min(list.length - 1, Math.floor(random() * list.length))]!
+/** Uno de `[qué, chance]`; lo que falte para llegar a 1 es del primero. */
+function roll<T>(odds: readonly (readonly [T, number])[], random: () => number): T {
+  let at = random()
+  for (const [what, chance] of odds.slice(1)) if ((at -= chance) < 0) return what
+  return odds[0]![0]
+}
+const add = (items: Items, more: Items): Items => {
+  const all = { ...items }
+  for (const [item, n] of Object.entries(more) as [Item, number][]) if (!(all[item] = (all[item] ?? 0) + n)) delete all[item]
+  return all
+}
+const minus = (items: Items): Items => Object.fromEntries(Object.entries(items).map(([item, n]) => [item, -n]))
+export const has = (game: Game, items: Items) => (Object.entries(items) as [Item, number][]).every(([item, n]) => (game.items[item] ?? 0) >= n)
+
+/** Suma experiencia y sube los niveles que alcance; cada uno trae 5 de vida. */
+export function learn(game: Game, xp: number): Game {
+  let { level, life } = game
+  let into = game.xp + xp
+  while (into >= needOf(level)) {
+    into -= needOf(level)
+    level++
+    life += 5
+  }
+  return { ...game, level, xp: into, life }
+}
+/** Lo que deja cada respuesta de Claude. */
+export const turnXp = (game: Game) => 5 * game.area * game.area
+
+// --- trabajar ---
+export type Haul = { items: Items; best: string; coins: number }
+const LOG_UNITS: Partial<Record<Item, readonly Range[]>> = { tronco: [[1, 2], [3, 6], [6, 10], [8, 15]], epico: [[1, 2], [2, 3], [3, 5], [4, 7]], super: [[1, 1], [2, 2], [2, 3], [3, 5]], mega: [[1, 1], [1, 1], [1, 2], [2, 2]] }
+const FISH_UNITS: Partial<Record<Item, readonly Range[]>> = { pez: [[1, 3], [3, 7], [6, 11], [8, 16]], dorado: [[1, 2], [2, 4], [3, 7], [5, 9]] }
+const FRUIT_UNITS: Partial<Record<Item, readonly Range[]>> = { manzana: [[1, 2], [2, 4], [3, 6], [5, 9]], banana: [[1, 1], [1, 2], [2, 3], [3, 5]] }
+const MINE = [[1000, 0.0667], [5000, 0.1333], [7500, 0.2667], [10_000, 0.4]] as const
+
+/** Un rato de trabajo en el área `area`, o null si ahí todavía no se puede. */
+export function work(job: Job, area: number, random: () => number = Math.random): Haul | null {
+  const tier = tierOf(job, area)
+  if (tier < 0) return null
+  if (job === 'minar') {
+    const [coins, ruby] = MINE[tier]!
+    if (random() < ruby) return { items: { rubi: 1 }, best: 'rubi', coins: 0 }
+    return { items: {}, best: 'moneda', coins: Math.round(coins * area * (0.7 + 0.6 * random())) }
+  }
+  const [units, odds] = job === 'talar'
+    ? [LOG_UNITS, [['tronco', 0], ['epico', area < 2 ? 0.3 : 0.22], ['super', area < 2 ? 0 : area < 4 ? 0.08 : 0.07], ['mega', area < 4 ? 0 : area < 6 ? 0.01 : 0.007], ['hiper', area < 6 ? 0 : 0.003], ['ultra', area < 9 ? 0 : 0.0004]]] as const
+    : job === 'pescar'
+      ? [FISH_UNITS, [['pez', 0], ['dorado', 0.277], ['pezepico', area < 2 ? 0 : 0.003 * (tier + 1)]]] as const
+      : [FRUIT_UNITS, [['manzana', 0], ['banana', 0.25]]] as const
+  const item = roll<Item>(odds, random)
+  return { items: { [item]: between(units[item]?.[tier] ?? [1, 1], random) }, best: item, coins: 0 }
+}
+export const collect = (game: Game, job: Job, haul: Haul, now: number): Game =>
+  rest(tally({ ...game, coins: game.coins + haul.coins, items: add(game.items, haul.items) }, job), 'trabajo', now)
+
+/** Planta una semilla: da dos o tres de un cultivo, y a veces más semillas. */
+export function farm(game: Game, now: number, random: () => number = Math.random): { game: Game; items: Items; best: Item } | null {
+  if (game.area < 4 || !game.items.semilla) return null
+  const best = pick(['papa', 'zanahoria', 'pan'] as const, random)
+  const items: Items = { [best]: between([2, 3], random), ...(random() < 0.04 ? { semilla: between([4, 5], random) } : {}) }
+  const planted = { ...game, items: add(add(game.items, { semilla: -1 }), items) }
+  return { game: rest(tally(learn(planted, 20 * game.area ** 2), 'cultivar'), 'cultivar', now), items, best }
 }
 
-/** Lo que falta para trabajar. Un reloj atrasado no puede dejar una espera más larga que la normal. */
-export const jobWait = (game: Game, now: number) => Math.min(JOB_MS, Math.max(0, game.jobAt - now))
+// --- cazar y salir de aventura ---
+export type Trip = { game: Game; foe: Foe; lost: number; died: boolean; coins: number; xp: number; items: Items }
+// la chance de cada caja, de la común a la extrema
+const BOX_ODDS = [0.62, 0.25, 0.09, 0.03, 0.01]
+/**
+ * Una pelea de caza o de aventura. Cada punto de ataque y de defensa saca uno de daño. El que cae
+ * pierde un nivel y la experiencia que llevaba, y no trae nada.
+ */
+export function trip(game: Game, kind: 'cazar' | 'aventura', now: number, random: () => number = Math.random): Trip {
+  const zone = AREAS[game.here - 1]!
+  const hunting = kind === 'cazar'
+  const foe = pick(zone[hunting ? 'hunt' : 'adventure'], random)
+  const power = between(zone.power, random) + (hunting ? 0 : Math.round(maxLife(game) * 0.35))
+  const lost = Math.max(0, power - attackOf(game) - defenseOf(game))
+  const out = rest(tally(game, kind), kind, now)
+  const none = { foe, lost, died: false, coins: 0, xp: 0, items: {} as Items }
+  if (lost >= game.life) {
+    const level = Math.max(1, game.level - 1)
+    return { ...none, died: true, game: { ...out, level, xp: 0, life: maxLife({ level }) } }
+  }
+  const size = game.here ** 2 * (hunting ? 1 : 9)
+  const coins = between([14, 30], random) * size
+  const xp = between([16, 32], random) * size
+  const items: Items = {}
+  if (hunting && random() < (foe === zone.hunt[0] ? 0.07 : 0.035)) items[zone.drop] = 1
+  if (random() < (hunting ? 0.03 : 0.2)) items[roll(BOXES.map((box, i) => [box, BOX_ODDS[i]!] as const), random)] = 1
+  const life = Math.min(game.life - lost, game.life)
+  return { ...none, coins, xp, items, game: learn({ ...out, life, coins: game.coins + coins, items: add(game.items, items) }, xp) }
+}
 
-// --- la tienda: cada compra devuelve la partida que queda, o null si no se puede ---
-export const TIERS = ['de madera', 'de hierro', 'de oro', 'de gema'] as const
-type Cost = { coins: number; items: Items }
-// piden cosas de los tres trabajos, para que ninguno sobre
-const COSTS: Cost[] = [
-  { coins: 100, items: { piedra: 15, madera: 10, sardina: 5 } },
-  { coins: 400, items: { hierro: 4, miel: 4, pulpo: 4 } },
-  { coins: 1500, items: { oro: 2, ambar: 2, dorado: 2 } },
-]
-const GEAR_COSTS: Record<Gear, Cost[]> = {
-  espada: [{ coins: 120, items: { hierro: 2, madera: 8, gel: 4 } }, { coins: 500, items: { oro: 1, hierro: 3, ala: 5 } }, { coins: 1500, items: { gema: 1, oro: 2, tinta: 6 } }],
-  armadura: [{ coins: 120, items: { piedra: 10, carbon: 4, gel: 4 } }, { coins: 500, items: { ambar: 1, hierro: 3, ala: 5 } }, { coins: 1500, items: { hoja: 1, ambar: 2, tinta: 6 } }],
+/** Una poción llena la vida; el pan también, y deja 5 de más. Con la vida llena no se gasta. */
+export function heal(game: Game, what: 'pocion' | 'pan' = 'pocion'): Game | null {
+  const max = maxLife(game)
+  if (game.life >= max || game.fight) return null
+  if (what === 'pan') return game.items.pan ? { ...game, life: max + 5, items: add(game.items, { pan: -1 }) } : null
+  return game.potions ? { ...game, life: max, potions: game.potions - 1 } : null
 }
-export const isGear = (what: Tool | Gear): what is Gear => what in GEAR_COSTS
-export const tierOf = (game: Game, what: Tool | Gear) => (isGear(what) ? game.gear[what] : game.tools[what])
-const CROWN: Record<Tool, Item> = { pico: 'gema', hacha: 'hoja', cana: 'perla' }
-/** Lo que cuesta el próximo nivel de una herramienta, o null si ya es la mejor. */
-export function costOf(game: Game, tool: Tool | Gear): Cost | null {
-  const tier = tierOf(game, tool)
-  if (isGear(tool)) return GEAR_COSTS[tool][tier] ?? null
-  const cost = COSTS[tier]
-  if (!cost) return null
-  return tier === 2 ? { ...cost, items: { ...cost.items, [CROWN[tool]]: 1 } } : cost
-}
-export const canPay = (game: Game, cost: Cost) => game.coins >= cost.coins && (Object.entries(cost.items) as [Item, number][]).every(([item, n]) => (game.items[item] ?? 0) >= n)
 
-function take(items: Items, item: Item, n: number): Items {
-  const left = { ...items, [item]: (items[item] ?? 0) - n }
-  if (!left[item]) delete left[item]
-  return left
+// --- entrenar ---
+export type Quiz = { ask: string; options: readonly string[]; answer: string }
+const WORDS = ['MANZANA', 'BANANA']
+export function quiz(game: Game, random: () => number = Math.random): Quiz {
+  const kind = Math.floor(random() * (game.area >= 5 ? 4 : 3))
+  if (kind === 0) {
+    const logs = Array.from({ length: 5 }, () => pick(['tronco', 'épico', 'súper'], random))
+    const of = pick(['tronco', 'épico', 'súper'], random)
+    return { ask: `En el bosque hay: ${logs.join(', ')}. ¿Cuántos son ${of}?`, options: ['0', '1', '2', '3', '4', '5'], answer: String(logs.filter(l => l === of).length) }
+  }
+  if (kind === 1) {
+    const word = pick(WORDS, random)
+    const at = Math.floor(random() * 6)
+    return { ask: `En el campo: ¿cuál es la letra ${at + 1} de ${word}?`, options: [...new Set(word)].sort(), answer: word[at]! }
+  }
+  if (kind === 2) {
+    const all = [['pez', 'Pez'], ['dorado', 'Pez dorado'], ['pezepico', 'Pez épico']] as const
+    const [, name] = pick(all, random)
+    const about = { 'Pez': 'gris y vale 20 monedas', 'Pez dorado': 'amarillo y vale 200 monedas', 'Pez épico': 'rarísimo y vale 75.000 monedas' }[name]
+    return { ask: `En el río pasa uno ${about}. ¿Cuál es?`, options: all.map(([, n]) => n), answer: name }
+  }
+  const mine = game.items.rubi ?? 0
+  const off = 1 + Math.floor(random() * 5)
+  const n = random() < 0.5 && mine - off >= 0 ? mine - off : mine + off
+  return { ask: `En la mina: ¿tenés más de ${n} rubíes?`, options: ['Sí', 'No'], answer: mine > n ? 'Sí' : 'No' }
 }
-export function upgrade(game: Game, tool: Tool | Gear): Game | null {
-  const cost = costOf(game, tool)
-  if (!cost || !canPay(game, cost)) return null
-  const items = (Object.entries(cost.items) as [Item, number][]).reduce((all, [item, n]) => take(all, item, n), game.items)
-  const paid = { ...game, coins: game.coins - cost.coins, items }
-  return isGear(tool) ? { ...paid, gear: { ...game.gear, [tool]: game.gear[tool] + 1 } } : { ...paid, tools: { ...game.tools, [tool]: game.tools[tool] + 1 } }
+export const trainXp = (area: number, random: () => number = Math.random) => Math.round((150 + 400 * (area - 2)) * (0.75 + 0.5 * random()))
+export const train = (game: Game, now: number): Game | null => (game.area < 2 || waitOf(game, 'entrenar', now) > 0 ? null : rest(tally(game, 'entrenar'), 'entrenar', now))
+
+// --- el calabozo ---
+export type Turn = { game: Game; end: 'sigue' | 'gana' | 'pierde'; text: string; hurt: boolean; dungeon: Dungeon; coins: number }
+/** Entrar gasta la llave. */
+export function enter(game: Game, now: number): Game | null {
+  const dungeon = DUNGEONS[game.area - 1]
+  if (!dungeon || !game.key || game.fight || waitOf(game, 'calabozo', now) > 0) return null
+  return { ...rest(game, 'calabozo', now), key: false, fight: { dungeon: game.area - 1, hp: dungeon.hp, max: dungeon.hp, at: dungeon.at, second: false, text: '' } }
+}
+/** Un turno: Clawd hace lo suyo y el dragón contesta con su ataque menos la defensa. */
+export function strike(game: Game, move: Move, random: () => number = Math.random): Turn | null {
+  const fight = game.fight
+  const dungeon = fight && DUNGEONS[fight.dungeon]
+  if (!fight || !dungeon?.moves.includes(move)) return null
+  const { chance, hit } = MOVES[move]
+  const lands = chance === 1 || random() < chance
+  let { hp, at, second } = fight
+  let life = game.life
+  let text = ''
+  const dealt = lands ? Math.round(attackOf(game) * hit) : 0
+  hp -= dealt
+  if (!lands) text = 'No salió.'
+  else if (move === 'cura') {
+    const healed = Math.max(0, Math.min(maxLife(game) - life, Math.round(maxLife(game) * 0.2)))
+    life += healed
+    text = `Se curó ${healed}.`
+  } else text = move === 'esquiva' ? `Esquivó y le sacó ${dealt}.` : `Le sacó ${dealt}.`
+
+  // cosas raras que pasan cada tanto
+  const luck = random()
+  if (hp <= 0 && !second && luck < 0.03) {
+    second = true
+    hp = Math.round(fight.max * 1.2)
+    at = Math.round(at * 2.5)
+    text += ` ¡${dungeon.name} pasó a la segunda fase!`
+  } else if (hp > 0 && luck < 0.01) {
+    hp = 0
+    text += ` ¡${dungeon.name} se quedó dormido!`
+  } else if (hp > 0 && luck < 0.02) {
+    hp = fight.max
+    text += ` ${dungeon.name} tomó una poción y se llenó de vida.`
+  } else if (hp > 0 && luck < 0.035) {
+    at = Math.round(at * 1.5)
+    text += ` ${dungeon.name} se comió una manzana: ahora pega más.`
+  }
+  if (hp <= 0) {
+    const coins = between(dungeon.coins, random)
+    const area = Math.min(AREAS.length, game.area + 1)
+    return { end: 'gana', text, hurt: false, dungeon, coins, game: tally({ ...game, life, coins: game.coins + coins, area, here: area, fight: null }, `calabozo${fight.dungeon + 1}`) }
+  }
+  const lost = move === 'esquiva' && lands ? 0 : Math.max(0, Math.round((at - defenseOf(game)) * (0.9 + 0.2 * random())))
+  life -= lost
+  if (!(move === 'esquiva' && lands)) text += lost ? ` ${dungeon.name} le sacó ${lost}.` : ` ${dungeon.name} no le hizo nada.`
+  if (life <= 0) return { end: 'pierde', text, hurt: true, dungeon, coins: 0, game: { ...game, life: 1, fight: null } }
+  return { end: 'sigue', text, hurt: lost > 0, dungeon, coins: 0, game: { ...game, life, fight: { ...fight, hp, at, second, text } } }
+}
+
+// --- taller ---
+export const canCraft = (game: Game, p: Piece) => game.level >= p.level && game.coins >= p.coins && has(game, p.items)
+/** Fabrica y se la pone. El encantamiento de la anterior se pierde. */
+export function craft(game: Game, slot: Slot, id: string): Game | null {
+  const p = GEAR[slot].find(g => g.id === id)
+  if (!p || game.gear[slot] === id || !canCraft(game, p)) return null
+  return tally({ ...game, coins: game.coins - p.coins, items: add(game.items, minus(p.items)), gear: { ...game.gear, [slot]: id }, enchant: { ...game.enchant, [slot]: 0 } }, 'fabricar')
+}
+export const cook = (game: Game): Game | null =>
+  game.area >= JUICE.area && game.juice < JUICE.max && has(game, JUICE.items) ? { ...game, juice: game.juice + 1, items: add(game.items, minus(JUICE.items)) } : null
+/** Junta materiales en uno mejor, o lo desarma y recupera el 80%. */
+export function join(game: Game, item: Item, n = 1): Game | null {
+  const part = PARTS[item]
+  return part && n > 0 && game.area >= areaOf(item) && has(game, { [part.of]: part.n * n }) ? { ...game, items: add(add(game.items, { [part.of]: -part.n * n }), { [item]: n }) } : null
+}
+export function split(game: Game, item: Item, n = 1): Game | null {
+  const part = PARTS[item]
+  return part && n > 0 && has(game, { [item]: n }) ? { ...game, items: add(add(game.items, { [item]: -n }), { [part.of]: part.back * n }) } : null
+}
+export type Deal = { give: Item; giveN: number; get: Item; getN: number }
+export function dealsOf(game: Game): Deal[] {
+  const rates = RATES[game.area - 1]!
+  return (['pez', 'manzana', 'rubi'] as const).flatMap((item, i) => (rates[i] ? [{ give: item, giveN: 1, get: 'tronco' as Item, getN: rates[i]! }, { give: 'tronco' as Item, giveN: rates[i]!, get: item, getN: 1 }] : []))
+}
+export const swap = (game: Game, { give, giveN, get, getN }: Deal, n = 1): Game | null =>
+  n > 0 && has(game, { [give]: giveN * n }) ? { ...game, items: add(add(game.items, { [give]: -giveN * n }), { [get]: getN * n }) } : null
+
+/** Encantar cuesta según el área; desde la 7 se refina: diez veces más caro y se queda con lo mejor de diez. */
+export const enchantCost = (game: Game) => 1000 * game.area * (game.area >= 7 ? 10 : 1)
+export function enchant(game: Game, slot: Slot, random: () => number = Math.random): Game | null {
+  if (game.area < 2 || !game.gear[slot] || game.coins < enchantCost(game)) return null
+  const tries = Array.from({ length: game.area >= 7 ? 10 : 1 }, () => roll(ENCHANTS.map(([, , chance], i) => [i + 1, chance] as const), random))
+  return { ...game, coins: game.coins - enchantCost(game), enchant: { ...game.enchant, [slot]: Math.max(...tries) } }
+}
+
+// --- tienda ---
+export const spend = (game: Game, coins: number): Game | null => (game.coins >= coins ? { ...game, coins: game.coins - coins } : null)
+export const POTION = 25
+export const SEED = 4_000
+export const FOOD = { price: 15, amount: 30 }
+export function buyPotions(game: Game, n: number): Game | null {
+  const paid = spend(game, POTION * n)
+  return paid && { ...paid, potions: paid.potions + n }
+}
+export function buyKey(game: Game): Game | null {
+  const dungeon = DUNGEONS[game.area - 1]
+  const paid = dungeon && !game.key && !game.fight ? spend(game, dungeon.key) : null
+  return paid && { ...paid, key: true }
+}
+export function buySeed(game: Game): Game | null {
+  const paid = game.area >= 4 ? spend(game, SEED) : null
+  return paid && { ...paid, items: add(paid.items, { semilla: 1 }) }
+}
+export function buyBox(game: Game, box: BoxId, now: number): Game | null {
+  const paid = waitOf(game, 'caja', now) > 0 || game.level < BOX_LOOT[box].level ? null : spend(game, BOX_LOOT[box].price)
+  return paid && rest({ ...paid, items: add(paid.items, { [box]: 1 }) }, 'caja', now)
+}
+/** Llena la vida y le suma un refuerzo, que se va perdiendo con los golpes. No se acumulan. */
+export function buyBoost(game: Game, i: number): Game | null {
+  const [, life, price] = BOOSTS[i]!
+  const paid = game.fight || game.life >= maxLife(game) + life ? null : spend(game, price)
+  return paid && { ...paid, life: maxLife(game) + life }
+}
+export function open(game: Game, box: BoxId, random: () => number = Math.random): { game: Game; items: Items } | null {
+  if (!game.items[box]) return null
+  const { units, loot } = BOX_LOOT[box]
+  // madera y peces salen siempre; el resto, si ya llegó al área
+  const lists = loot.map(list => list.filter(item => areaOf(item) <= game.area || PARTS[item]?.of === 'epico' || item === 'epico'))
+  let items: Items = {}
+  for (let n = between(units, random); n > 0; n--) {
+    const list = lists[roll([[0, 0.66], [1, 0.27], [2, 0.07]] as const, random)]!
+    items = add(items, { [pick(list.length ? list : lists[0]!, random)]: 1 })
+  }
+  return { items, game: tally({ ...game, items: add(add(game.items, { [box]: -1 }), items) }, 'abrir') }
 }
 export function sell(game: Game, item: Item, n: number): Game | null {
   const amount = Math.min(n, game.items[item] ?? 0)
-  return amount > 0 ? { ...game, coins: game.coins + amount * priceOf(item), items: take(game.items, item, amount) } : null
-}
-export const FOOD = { price: 15, amount: 30 }
-export const COFFEE = { price: 60 }
-export const spend = (game: Game, coins: number): Game | null => (game.coins >= coins ? { ...game, coins: game.coins - coins } : null)
-/** El café corta el descanso; descansado, no se vende. */
-export function drink(game: Game, now: number): Game | null {
-  const paid = jobWait(game, now) > 0 ? spend(game, COFFEE.price) : null
-  return paid && { ...paid, jobAt: 0 }
+  return amount > 0 ? { ...game, coins: game.coins + amount * priceOf(item), items: add(game.items, { [item]: -amount }) } : null
 }
 
-/** El nivel de aventura: el primero pide 50 de experiencia y cada uno, 25 más que el anterior. */
-export function levelOf(xp: number): { level: number; into: number; need: number } {
-  let level = 1
-  let need = 50
-  while (xp >= need) {
-    xp -= need
-    level++
-    need += 25
-  }
-  return { level, into: xp, need }
+// --- premios ---
+export const dailyOf = (area: number) => ({ coins: 175 * area ** 3, potions: 2 * area })
+export const weeklyOf = (area: number) => ({ coins: 750 * area ** 3, box: WEEKLY_BOX[area - 1]! })
+export function daily(game: Game, now: number): Game | null {
+  if (waitOf(game, 'diario', now) > 0) return null
+  const { coins, potions } = dailyOf(game.area)
+  return rest({ ...game, coins: game.coins + coins, potions: game.potions + potions }, 'diario', now)
+}
+export function weekly(game: Game, now: number): Game | null {
+  if (waitOf(game, 'semanal', now) > 0) return null
+  const { coins, box } = weeklyOf(game.area)
+  return rest({ ...game, coins: game.coins + coins, items: add(game.items, { [box]: 1 }) }, 'semanal', now)
 }
 
-// Los rangos: cada uno trae más monedas por trabajo que el anterior
-const RANKS = [[1, 'Novato', 0], [5, 'Aprendiz', 10], [10, 'Minero', 20], [20, 'Aventurero', 30], [35, 'Veterano', 45], [50, 'Maestro', 60], [75, 'Leyenda', 80], [100, 'Mítico', 100]] as const
-type Rank = { level: number; name: string; bonus: number }
-const asRank = ([level, name, bonus]: (typeof RANKS)[number]): Rank => ({ level, name, bonus })
-export const rankOf = (level: number): Rank => asRank([...RANKS].reverse().find(([from]) => from <= level) ?? RANKS[0])
-export const nextRank = (level: number): Rank | null => {
-  const next = RANKS.find(([from]) => from > level)
-  return next ? asRank(next) : null
-}
-export const coinsOf = (game: Game, haul: { coins: number }) => Math.round(haul.coins * (1 + rankOf(levelOf(game.xp).level).bonus / 100))
-
-/** "1 gema, 3 piedra": lo más raro primero. */
-export const listItems = (items: Items) =>
-  ITEMS.filter(i => items[i]).sort((a, b) => rarity(b) - rarity(a)).map(i => `${items[i]} ${ITEM_NAMES[i].toLowerCase()}`).join(', ')
-/** "4:09", o "2 h 15 min" si falta más de una hora. */
+// --- textos ---
+export const num = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '.')
+export const listItems = (items: Items) => ITEMS.filter(i => items[i]).reverse().map(i => countOf(i, items[i]!, num(items[i]!))).join(', ')
+/** "4:09", "2 h 15 min" o "3 días". */
 export const clockText = (ms: number) => {
   const s = Math.ceil(ms / 1000)
+  if (s >= 48 * 3600) return `${Math.ceil(s / 86_400)} días`
   if (s >= 3600) return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }

@@ -25,7 +25,8 @@ const C = {
 const blank = () => Array.from({ length: CH }, () => Array(CW).fill(null))
 const dot = (g, x, y, c) => { if (x >= 0 && x < CW && y >= 0 && y < CH) g[y][x] = c }
 const rect = (g, x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) dot(g, x + i, y + j, c) }
-const art = (g, x, y, rows, key) => rows.forEach((r, j) => [...r].forEach((c, i) => c !== '.' && dot(g, x + i, y + j, C[key[c]])))
+// cada color lleva su papel detrás de `~`: así dos parientes con otros colores tienen la misma forma
+const art = (g, x, y, rows, key) => rows.forEach((r, j) => [...r].forEach((c, i) => c !== '.' && dot(g, x + i, y + j, `${C[key[c]]}~${c}`)))
 
 /** Un cuadro oficial sobre el lienzo, con los pies en el mismo lugar que en el plugin. */
 function official(name, n) {
@@ -99,13 +100,45 @@ const FISHES = {
   perla: { art: ['.PPPPP.', 'PpPpPpP', '..www..', '.wwwgG.', 'P.wgG.P', '.PPPPP.'], key: { P: 'skin', p: 'shade', w: 'gemLight', g: 'pearl', G: 'pearlDark' } },
 }
 // lo que dejan los monstruos
-const DROPS = {
+const OLD = {
   gel: { art: ['...w...', '..wgg..', '.wggggG', 'wwggggG', 'ggggggG', '.gGGGG.'], key: { w: 'leafLight', g: 'leaf', G: 'leafDark' } },
   ala: { art: ['w......w.', 'gg....ggG', 'ggg..gggG', 'gGgggGggG', 'g.gGg.gG.', '...g...G.'], key: { w: 'octoLight', g: 'octo', G: 'octoDark' } },
   tinta: { art: ['..kkk..', '...w...', '..wgg..', '.wgggG.', 'wggggGG', 'ggggGGG', '.gGGGG.'], key: { w: 'waterLight', g: 'coal', G: 'coalDark', k: 'woodDark' } },
 }
+// los mismos dibujos con otros colores: una forma por familia
+Object.assign(C, { orange: '#e08a3c', orangeDark: '#a85f22', sky: '#8fc0d8', skyDark: '#4a7f9e', plum: '#8a5fb0', plumDark: '#5a3b7a', plumLight: '#c3a2dd', bread: '#d9a45c' })
+const LOG = WOODS.madera.art, tint = (w, g, G, more = {}) => ({ w, g, G, ...more })
+const BOX = ['.wwwwwww.', 'wgggggggG', 'gggyyyggG', 'GGGyKyGGG', 'wggyyyggG', 'ggggggggG', 'ggggggggG', '.GGGGGGG.']
+const box = (w, g, G) => ({ art: BOX, key: { w, g, G, y: 'spark', K: 'eye' } })
+const THINGS = {
+  tronco: WOODS.madera,
+  epico: { art: LOG, key: tint('waterLight', 'water', 'waterDark', { y: 'gemLight' }) },
+  super: { art: LOG, key: tint('leafLight', 'leaf', 'leafDark', { y: 'gemLight' }) },
+  mega: { art: LOG, key: tint('redLight', 'red', 'redDark', { y: 'gemLight' }) },
+  hiper: { art: LOG, key: tint('plumLight', 'plum', 'plumDark', { y: 'gemLight' }) },
+  ultra: { art: LOG, key: tint('gemLight', 'spark', 'goldDark', { y: 'gemLight' }) },
+  pez: FISHES.sardina, dorado: FISHES.dorado,
+  pezepico: { art: FISH, key: tint('gemLight', 'plum', 'plumDark', { k: 'gemLight' }) },
+  manzana: WOODS.manzana,
+  banana: { art: ['......k', '.....gg', '.....wg', '....wgg', 'k.wwggG', 'ggggGG.', '.GGG...'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark', k: 'woodDark' } },
+  rubi: { art: ORES.gema.art, key: tint('redLight', 'red', 'redDark') },
+  papa: { art: ['..www..', '.wgggg.', 'wgkgggG', 'ggggkgG', 'gkggGGG', '.GGGG..'], key: { w: 'sparkLight', g: 'trout', G: 'troutDark', k: 'woodDark' } },
+  zanahoria: { art: ['l.l....', '.lll...', '.lwgl..', '..ggGg.', '..kggG.', '...ggGg', '.....GG'], key: { l: 'leafLight', w: 'sparkLight', g: 'orange', G: 'orangeDark', k: 'orangeDark' } },
+  pan: { art: ['.wwwwww.', 'wgggggGG', 'wgGgGgGG', 'ggggggGG', '.kkkkkk.'], key: { w: 'sparkLight', g: 'bread', G: 'wood', k: 'woodDark' } },
+  semilla: { art: ['...l.ll', '..lll..', '...l...', '.wgl...', 'wggG...', 'gggG...', '.GG....'], key: { l: 'leafLight', w: 'sparkLight', g: 'wood', G: 'woodDark' } },
+  piel: { art: ['gg...gg', 'wgggggG', '.wgggG.', '.wgggG.', 'wggggGG', 'gg.g.GG', '...G...'], key: tint('fishLight', 'rockLight', 'rockDark') },
+  ojo: { art: ['..www..', '.wwwwG.', 'wwgggwG', 'wwgkgwG', 'wwgggGG', '.wwGGr.', '..rGr..'], key: { w: 'gemLight', g: 'leaf', G: 'pearlDark', k: 'eye', r: 'red' } },
+  cuerno: { art: ['......w', '.....wg', '....wG.', '...wgg.', '..wGg..', '.wggG..', 'wGgG...', 'ggG....'], key: tint('gemLight', 'jellyLight', 'jelly') },
+  pelo: { art: ['.wgg...', 'wggGg..', '.wgg.g.', '..wggG.', '.wgg.g.', 'wggG...', '.wggg..', '...gG..'], key: tint('gemLight', 'gem', 'gemDark') },
+  chip: { art: ['.y.y.y.', 'yggggGy', '.gkkkG.', 'ygkwkGy', '.gkkkG.', 'ygGGGGy', '.y.y.y.'], key: { y: 'spark', g: 'leaf', G: 'leafDark', k: 'coalDark', w: 'gem' } },
+  caja0: box('sparkLight', 'wood', 'woodDark'), caja1: box('leafLight', 'leaf', 'leafDark'), caja2: box('waterLight', 'water', 'waterDark'),
+  caja3: box('plumLight', 'plum', 'plumDark'), caja4: box('redLight', 'red', 'redDark'),
+}
 const ICONS = {
-  ...ORES, ...WOODS, ...FISHES, ...DROPS,
+  llave: { art: ['.www....', 'wg.gG...', 'wg.gGggg', '.ggG.G.G'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark' } },
+  jugo: { art: ['.....rr', '....r..', 'llllrll', 'lwggrgl', 'lgggGGl', 'lgggGGl', '.lGGGl.'], key: { r: 'red', l: 'fishLight', w: 'sparkLight', g: 'orange', G: 'orangeDark' } },
+  cueva: { art: ['..wwww..', '.wggggG.', 'wggkkggG', 'wgkkkkgG', 'ggkkkkGG', 'ggkkkkGG'], key: { w: 'rockLight', g: 'rock', G: 'rockDark', k: 'eye' } },
+  regalo: { art: ['.rr.rr..', '..rrr...', 'wggrggGG', 'rrrrrrrr', 'gggrggG.', 'gggrggG.', 'GGGrGGG.'], key: { r: 'spark', w: 'redLight', g: 'red', G: 'redDark' } },  ...THINGS,
   espada: { art: ['.......ww', '......wmM', '.....wmM.', '....wmM..', 'y..wmM...', '.ywmM....', '..yM.....', '.kkyy....', 'kk...y...'], key: { w: 'gemLight', m: 'metal', M: 'metalDark', y: 'spark', k: 'woodDark' } },
   armadura: { art: ['mm.....mM', 'mmmwwmmMM', 'mmwmmmmMM', '..wmmmM..', '..mmymM..', '..mmmmM..', '..mmmMM..', '..MMMMM..'], key: { w: 'gemLight', m: 'metal', M: 'metalDark', y: 'spark' } },
   pocion: { art: ['..kkk..', '..lgl..', '..l.l..', '.lwggG.', 'lwggggG', 'lggggGG', '.lGGGG.'], key: { k: 'woodDark', l: 'fishLight', w: 'redLight', g: 'red', G: 'redDark' } },
@@ -305,34 +338,63 @@ function fishing() {
 
 // --- cazar: Clawd con espada contra un monstruo ---
 Object.assign(C, { web: '#7d6a88', webDark: '#5a4a63', webLight: '#a593b0', jelly: '#c46685', jellyDark: '#8d4560', jellyLight: '#eab0c4' })
-/** Los monstruos, en dos cuadros cada uno, apoyados en el piso salvo los que vuelan (`up`). */
-const MONSTERS = {
-  baba: { key: { l: 'leafLight', g: 'leaf', d: 'leafDark', k: 'eye' }, art: [
-    ['...llll.....', '..lggggg....', '.lggggggdd..', '.lgkggkggdd.', 'lggkggkgggd.', 'lgggggggggdd', 'gggggggggddd', '.ddddddddd..'],
-    ['............', '............', '...lllllg...', '.llgggggggd.', 'lgkggkggggdd', 'lgkggkgggggd', 'gggggggggddd', 'dddddddddddd'],
-  ] },
-  hongo: { key: { l: 'redLight', g: 'red', d: 'redDark', w: 'gemLight', b: 'ironLight', B: 'iron', k: 'eye' }, art: [
-    ['...llggg....', '.lgwwgggdd..', 'lggwwggwwdd.', 'ggggggggwwdd', 'gwwggggggddd', '.dddddddddd.', '...bbbbB....', '...kbbkB....', '...kbbkB....', '...bbbbB....', '..bb..bB....'],
-    ['............', '...llggg....', '.lgwwgggdd..', 'lggwwggwwdd.', 'ggggggggwwdd', 'gwwggggggddd', '.dddddddddd.', '...kbbkB....', '...kbbkB....', '...bbbbB....', '...bb.bB....'],
-  ] },
-  murcielago: { up: 9, key: { l: 'octoLight', g: 'octo', d: 'octoDark', k: 'eye', w: 'gemLight' }, art: [
-    ['l..........d', 'gg..g..g..gd', 'ggg.gggg.ggd', 'ggggkggkgggd', '.ggggggggdd.', '..d.gwwg.d..', '.....dd.....', '............'],
-    ['............', '....g..g....', '....gggg....', '.gggkggkggd.', 'gggggggggggd', 'gg..gwwg..gd', 'g....dd....d', 'd..........d'],
-  ] },
-  arana: { key: { l: 'webLight', g: 'web', d: 'webDark', k: 'red' }, art: [
-    ['.d..llgg..d.', 'd.dlgggggd.d', 'd.lggggggd.d', '.dgkgkgggdd.', 'd.gkgkgggd.d', '.d.gggddd.d.', 'd..d.dd.d..d', 'd..d....d..d'],
-    ['....llgg....', '.ddlggggdd..', 'd.lggggggd.d', 'ddgkgkgggdd.', '..gkgkgggd.d', 'dd.gggddd.dd', 'd.d.d.d..d.d', '..d.d..d.d..'],
-  ] },
-  medusa: { up: 4, key: { l: 'jellyLight', g: 'jelly', d: 'jellyDark', k: 'eye' }, art: [
-    ['...llll....', '..lggggg...', '.lggggggd..', 'lggkggkggd.', 'lggkggkggd.', 'gggggggggd.', 'd.g.d.g.d..', 'g..g.g..g..', '.g.d..g.d..', 'g...g..g...'],
-    ['...llll....', '..lggggg...', '.lggggggd..', 'lggkggkggd.', 'lggkggkggd.', 'gggggggggd.', '.d.g.d.g...', 'g..g..g..g.', 'd.g..g.d...', '..g.g...g..'],
-  ] },
-  erizo: { key: { l: 'waterLight', g: 'waterDark', d: 'coalDark', k: 'gemLight' }, art: [
-    ['..l...l...l.', '...l..g..l..', 'l..dgggd....', '.ldggggggd.l', '..gkggkggdl.', 'llgkggkggd..', '..gggggggdll', '.ldgggggd...', 'l..ddddd.l..'],
-    ['l....l....l.', '.l...g...l..', '...dgggd....', 'lldggggggdl.', '..gkggkggd.l', '.lgkggkggdl.', 'l.gggggggd..', '..dgggggd.l.', '.l.ddddd..l.'],
-  ] },
+/**
+ * Los monstruos, apoyados en el piso salvo los que vuelan (`up`). El segundo cuadro cambia las
+ * patas (`step`, las últimas filas) y hunde un poco el cuerpo.
+ */
+const human = { b: 'skin' }
+const SHAPES = {
+  baba: { art: ['...llll.....', '..lggggg....', '.lggggggdd..', '.lgkggkggdd.', 'lggkggkgggd.', 'lgggggggggdd', 'gggggggggddd', '.ddddddddd..'], alt: ['............', '............', '...lllllg...', '.llgggggggd.', 'lgkggkggggdd', 'lgkggkgggggd', 'gggggggggddd', 'dddddddddddd'] },
+  lobo: { art: ['.l..l........', 'lgg.gg......g', 'lgkggg.....gg', 'kggggggllllgd', '.wwgggggggggd', '...ggggggggd.', '...gggddggdd.', '...gd.g..gd.d', '...g..d..g..d'], step: ['....gd.g.gdd.', '....g..d..gd.'] },
+  duende: { art: ['..gggg....', 'g.llggg.gg', 'ggkggkgggd', '.gkggkggd.', '..gwwggd..', '...bbbB...', '..bbbbBB..', '.gbbbbBBg.', '..kkkkkk..', '..gg..gd..'], step: ['...gg.gd..'] },
+  esqueleto: { art: ['..wwww...', '.wwwwwd..', '.kkwkkd..', '.kkwkkd..', '..wwwd...', '...wd....', '.wwwwwd..', 'w.wwd.d..', '..wwwd...', '...wd....', '..w..d...', '..w..d...'], step: ['..w..d...', '.w....d..'] },
+  zombi: { art: ['...hhhh...', '..hggggd..', '..gkggkd..', '..gkggkd..', '..ggrggd..', '...ggd....', 'gggbbbB...', 'ggbbbbB...', '...bbbB...', '...pppP...', '...pp.P...', '..gg.gg...'], step: ['...p.pP...', '...gg.gg..'] },
+  fantasma: { up: 3, art: ['...wwww...', '..wwwwwg..', '.wwwwwwgg.', '.wkkwkkgg.', '.wkkwkkgg.', '.wwwwwwgg.', '.wwkkwwgg.', '.wwwwwggg.', 'wwwwwwgggg', 'w.ww.gg.gg', '...w..g..g'], step: ['wwwwwwgggg', '.ww.wg.gg.', '..w..g..g.'] },
+  bruja: { art: ['.....hh....', '....hhH....', '...hhhHH...', '.hhhyyHHHH.', '..rggggr...', '..rkggkr...', '..rggggr...', '...bbbB..w.', '..bbbbBB.w.', '.gbbbbBBgw.', '..bbbbBB.k.', '.bbbbbBBBk.'], step: ['.bbbbbbBBk.'] },
+  diablillo: { art: ['h.......h.', 'hh.....hh.', '.hggggghD.', '..gkggkd..', 'D.gkggkd.D', 'DDggwwgdDD', 'DDDgggdDDD', 'D..gggd..D', '...ggdd...', '...g..d..d', '..gg.dd...'], step: ['...g.d..d.', '...ggdd...'] },
+  unicornio: { art: ['w...........', '.w..........', '..whh.......', '..wwwhh.....', '.wkwwwhh....', '.wwwwwhh...h', 'wwwwwwwwwwhh', '....wwwwwwdh', '....wwwwwwdh', '....wd..wd..', '....w...w...', '....k...k...'], step: ['.....wdwd...', '.....w.w....', '.....k.k....'] },
+  escorpion: { art: ['........lgg.', '.......g..gg', '.......d...g', '..........gg', 'gg...lllggg.', 'g.g.lggggggd', '.ggggggggggd', 'gkgkgggggdd.', 'gg.d.d.d.d..', '...d.d.d.d..'], step: ['gg..d.d.d.d.', '...d.d.d.d..'] },
+  robot: { art: ['.....y.....', '.....d.....', '..lggggggd.', '..grrgrrgd.', '..grrgrrgd.', '..ggggggdd.', '...dddd....', 'lgggggggddd', 'g.ggyygdd.d', 'k.gggggdd.k', '..gg..dd...', '..gg..dd...'], step: ['..gg..dd...', '.gg....dd..'] },
+  sirena: { art: ['...hhhh....', '..hssssh...', '..hksskh...', '..hssssh...', '..hhssh....', '.sshggss...', '...sss.....', '...lgg.....', '..lgggd....', '..gggggd...', '...ggggd.g.', '....ggggggd', '........dd.'], step: ['....gggggd.', '........dgd'] },
+  pirana: { up: 3, art: ['......lg......', '...llllgggg..g', '..lggggggggdgg', '.lgkkgggggggdg', '.ggkkggggggdd.', 'wgwggggggggdgg', '.r.gggggggd..g', 'wgwrrrrrdd....', '..rrrrrd......'], alt: ['......lg......', '...llllgggg...', '..lggggggggd.g', '.lgkkggggggdgg', '.ggkkgggggggdg', 'wwwgggggggggd.', 'wrwrgggggggdgg', '..rrrrrrddd..g', '...rrrrd......'] },
+  cocodrilo: { art: ['....ll...........', '....kgl.l.l.l....', 'lgggggggggggggl..', 'wgwgwgggggggggggd', '.w.w.ggggggggggdd', 'gggggggbbbbbggd..', '.....gg....gd....', '....gg....gd.....'], step: ['......gg..gd.....', '.....gg....gd....'] },
+  arpia: { up: 4, art: ['g...hhhh...g', 'gg.hssssh.gg', 'ggghksskhggg', 'dggghsshgggd', '.dggssssggd.', '..d.sggs.d..', '....gggd....', '....yy.y....', '...y..y.....'], alt: ['....hhhh....', '...hssssh...', '...hksskh...', '.ggghsshggg.', 'gggdssssdggg', 'gd..sggs..dg', 'd...gggd...d', '....yy.y....', '...y..y.....'] },
+  caballero: { art: ['..l.k.k....', '.....k.....', '..mmmmmM...', '.mmbbbbMM.w', '.m.bbbbBM.w', 'm..mmmMMMmw', 'k..bbbbB.yy', '...mmmMM..k', '...mm.MM...', '...mm.MM...', '..kkk.kkk..'], step: ['...mm.MM...', '..mm...MM..', '..kkk..kkk.'] },
+  medusa: { up: 4, art: ['...llll....', '..lggggg...', '.lggggggd..', 'lggkggkggd.', 'lggkggkggd.', 'gggggggggd.', 'd.g.d.g.d..', 'g..g.g..g..', '.g.d..g.d..', 'g...g..g...'], step: ['.d.g.d.g...', 'g..g..g..g.', 'd.g..g.d...', '..g.g...g..'] },
 }
-const monster = name => (g, t) => { const m = MONSTERS[name], rows = m.art[Math.floor(t / 3) % 2]; art(g, 47 - rows[0].length, CH - rows.length - (m.up ?? 0), rows, m.key) }
+const kin = (shape, key) => ({ ...SHAPES[shape], key: { k: 'eye', ...key } })
+const MONSTERS = {
+  baba: kin('baba', { l: 'leafLight', g: 'leaf', d: 'leafDark' }),
+  lobo: kin('lobo', { l: 'fishLight', g: 'fish', d: 'fishDark', w: 'gemLight' }),
+  manticora: kin('lobo', { l: 'red', g: 'orange', d: 'redDark', w: 'gemLight' }),
+  duende: kin('duende', { l: 'leafLight', g: 'leaf', d: 'leafDark', w: 'gemLight', b: 'wood', B: 'woodDark' }),
+  ninfa: kin('sirena', { h: 'leaf', s: 'iron', l: 'leafLight', g: 'leaf', d: 'leafDark' }),
+  sirena: kin('sirena', { h: 'red', s: 'ironLight', l: 'gemLight', g: 'gem', d: 'gemDark' }),
+  nereida: kin('sirena', { h: 'plum', s: 'waterLight', l: 'waterLight', g: 'water', d: 'waterDark' }),
+  esqueleto: kin('esqueleto', { w: 'gemLight', d: 'pearlDark' }),
+  zombi: kin('zombi', { h: 'woodDark', g: 'leafLight', d: 'leafDark', r: 'redDark', b: 'water', B: 'waterDark', p: 'coalLight', P: 'coal' }),
+  necrofago: kin('zombi', { h: 'fishDark', g: 'fishLight', d: 'fishDark', r: 'red', b: 'plum', B: 'plumDark', p: 'plumDark', P: 'coal' }),
+  fantasma: kin('fantasma', { w: 'gemLight', g: 'fishLight' }),
+  bruja: kin('bruja', { h: 'plum', H: 'plumDark', y: 'spark', r: 'orange', g: 'leafLight', b: 'plum', B: 'plumDark', w: 'wood' }),
+  hechicero: kin('bruja', { h: 'water', H: 'waterDark', y: 'spark', r: 'gemLight', g: 'ironLight', b: 'water', B: 'waterDark', w: 'gem' }),
+  bebe: kin('diablillo', { h: 'sparkLight', g: 'jellyLight', d: 'jelly', D: 'jellyDark', w: 'gemLight' }),
+  diablillo: kin('diablillo', { h: 'gemLight', g: 'orange', d: 'orangeDark', D: 'redDark', w: 'gemLight' }),
+  demonio: kin('diablillo', { h: 'gemLight', g: 'red', d: 'redDark', D: 'plumDark', w: 'spark' }),
+  unicornio: kin('unicornio', { w: 'gemLight', h: 'jelly', d: 'pearlDark' }),
+  escorpion: kin('escorpion', { l: 'orange', g: 'red', d: 'redDark' }),
+  robotito: kin('robot', { y: 'spark', l: 'gemLight', g: 'waterLight', d: 'water', r: 'gemDark' }),
+  robot: kin('robot', { y: 'red', l: 'metal', g: 'rockLight', d: 'rockDark', r: 'red' }),
+  medusa: kin('medusa', { l: 'jellyLight', g: 'jelly', d: 'jellyDark' }),
+  pirana: kin('pirana', { l: 'waterLight', g: 'water', d: 'waterDark', r: 'red', w: 'gemLight', k: 'eye' }),
+  cocodrilo: kin('cocodrilo', { l: 'leafLight', g: 'leaf', d: 'leafDark', b: 'sparkLight', w: 'gemLight' }),
+  arpia: kin('arpia', { h: 'woodDark', s: 'ironLight', g: 'plum', d: 'plumDark', y: 'spark' }),
+  dullahan: kin('caballero', { l: 'plumLight', k: 'plum', m: 'coalLight', M: 'coal', b: 'plum', B: 'plumDark', w: 'gemLight', y: 'spark' }),
+}
+const monster = name => (g, t) => {
+  const m = MONSTERS[name], second = Math.floor(t / 3) % 2
+  const rows = !second ? m.art : m.alt ?? [...m.art.slice(0, m.art.length - m.step.length), ...m.step]
+  art(g, 47 - rows[0].length, CH - rows.length - (m.up ?? 0) - (m.up && second ? 1 : 0), rows, m.key)
+}
 
 const disc = (g, cx, cy, rx, ry, [light, mid, dark], keep = () => true) => {
   for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
@@ -340,37 +402,112 @@ const disc = (g, cx, cy, rx, ry, [light, mid, dark], keep = () => true) => {
     if (u * u + v * v < 1 && keep(x, y)) dot(g, x, y, (u + .5) ** 2 + (v + .55) ** 2 < .16 ? light : (u - .35) * .8 + (v - .1) * .7 > .42 ? dark : mid)
   }
 }
-/** Los jefes: ocupan de la columna 26 a la 47. */
-const BOSSES = {
-  rey(g, t) {
-    const sq = Math.floor(t / 3) % 2
-    disc(g, 37, 41, 10.5, 17 - sq, [C.leafLight, C.leaf, C.leafDark], (x, y) => y < 40)
-    for (const x of [31, 37]) { rect(g, x, 31 + sq, 2, 4, C.eye); dot(g, x, 31 + sq, C.gemLight) }
-    rect(g, 32, 37, 6, 1, C.leafDark)
-    art(g, 32, 19 + sq, ['y....y....y', 'yy..yYy..yY', 'yyyyyyyyyYY', 'yyrryyyrrYY', '.YYYYYYYYY.'], { y: 'spark', Y: 'goldDark', r: 'red' })
-  },
-  golem(g, t) {
+/** Los grandes y los dragones: ocupan de la columna 26 a la 47. Los colores vienen aparte para repetir la forma. */
+const eyes = (g, y, xs, c = C.eye) => { for (const x of xs) { rect(g, x, y, 2, 3, c); dot(g, x, y, C.gemLight) } }
+const BIG = {
+  golem: (l, m, d, glow, glowDark) => (g, t) => {
     const b = Math.floor(t / 4) % 2
-    for (const x of [31, 39]) { rect(g, x, 34, 5, 6, C.rock); rect(g, x + 4, 34, 1, 6, C.rockDark) }
-    rect(g, 29, 20 + b, 17, 15 - b, C.rock); rect(g, 43, 20 + b, 3, 15 - b, C.rockDark); rect(g, 29, 20 + b, 14, 1, C.rockLight)
-    rect(g, 33, 12 + b, 9, 8, C.rock); rect(g, 40, 12 + b, 2, 8, C.rockDark); rect(g, 33, 12 + b, 7, 1, C.rockLight)
-    for (const x of [34, 37]) rect(g, x, 15 + b, 2, 2, C.gem)
-    rect(g, 34, 25 + b, 4, 4, C.gemDark); rect(g, 35, 26 + b, 2, 2, C.gemLight)
-    rect(g, 26, 21 + b, 4, 12, C.rock); rect(g, 26, 21 + b, 4, 1, C.rockLight); rect(g, 26, 31 + b, 4, 3, C.rockDark)
-    rect(g, 45, 22 + b, 3, 11, C.rockDark)
-    for (const [x, y] of [[40, 23], [41, 24], [40, 30], [32, 31], [33, 32], [39, 27]]) dot(g, x, y + b, C.rockDark)
+    for (const x of [31, 39]) { rect(g, x, 34, 5, 6, m); rect(g, x + 4, 34, 1, 6, d) }
+    rect(g, 29, 20 + b, 17, 15 - b, m); rect(g, 43, 20 + b, 3, 15 - b, d); rect(g, 29, 20 + b, 14, 1, l)
+    rect(g, 33, 12 + b, 9, 8, m); rect(g, 40, 12 + b, 2, 8, d); rect(g, 33, 12 + b, 7, 1, l)
+    for (const x of [34, 37]) rect(g, x, 15 + b, 2, 2, glow)
+    rect(g, 34, 25 + b, 4, 4, glowDark); rect(g, 35, 26 + b, 2, 2, C.gemLight)
+    rect(g, 26, 21 + b, 4, 12, m); rect(g, 26, 21 + b, 4, 1, l); rect(g, 26, 31 + b, 4, 3, d)
+    rect(g, 45, 22 + b, 3, 11, d)
+    for (const [x, y] of [[40, 23], [41, 24], [40, 30], [32, 31], [33, 32], [39, 27]]) dot(g, x, y + b, d)
   },
-  kraken(g, t) {
+  kraken: (l, m, d) => (g, t) => {
     for (const [i, x] of [27, 31, 35, 39, 43].entries()) for (let y = 27; y < 40; y++) {
       const w = Math.round(Math.sin((y + t * 1.3 + i * 2) / 2.6) * 1.2)
-      rect(g, x + w, y, 3, 1, i % 2 ? C.octoDark : C.octo)
-      if (y % 3 === 0 && i % 2 === 0) dot(g, x + w, y, C.octoLight)
+      rect(g, x + w, y, 3, 1, i % 2 ? d : m)
+      if (y % 3 === 0 && i % 2 === 0) dot(g, x + w, y, l)
     }
-    disc(g, 37, 20, 9.5, 11.5, [C.octoLight, C.octo, C.octoDark])
+    disc(g, 37, 20, 9.5, 11.5, [l, m, d])
     for (const x of [31, 37]) { rect(g, x, 20, 3, 4, C.gemLight); rect(g, x, 21, 2, 3, C.eye) }
-    rect(g, 31, 18, 2, 1, C.octoDark); rect(g, 38, 18, 2, 1, C.octoDark); rect(g, 33, 27, 4, 1, C.octoDark)
+    rect(g, 31, 18, 2, 1, d); rect(g, 38, 18, 2, 1, d); rect(g, 33, 27, 4, 1, d)
+  },
+  // de pie, con garrote; `one`, un solo ojo
+  ogro: (l, m, d, cloth, clothDark, one = false) => (g, t) => {
+    const b = Math.floor(t / 4) % 2
+    for (const x of [31, 38]) { rect(g, x, 34, 5, 6, m); rect(g, x + 4, 34, 1, 6, d); rect(g, x - 1, 38, 1, 2, m) }
+    disc(g, 37, 27 + b, 8.5, 9, [l, m, d], (x, y) => y < 36)
+    rect(g, 29, 31 + b, 16, 4, cloth); rect(g, 41, 31 + b, 4, 4, clothDark)
+    rect(g, 32, 12 + b, 10, 9, m); rect(g, 40, 12 + b, 2, 9, d); rect(g, 32, 12 + b, 8, 1, l)
+    rect(g, 42, 15 + b, 2, 2, d)
+    if (one) { rect(g, 33, 14 + b, 4, 4, C.gemLight); rect(g, 33, 15 + b, 2, 2, C.eye) } else for (const x of [33, 37]) rect(g, x, 15 + b, 2, 2, C.eye)
+    rect(g, 33, 19 + b, 5, 1, d); dot(g, 33, 18 + b, C.gemLight); dot(g, 37, 18 + b, C.gemLight)
+    rect(g, 27, 22 + b, 4, 8, m); rect(g, 27, 28 + b, 4, 2, d)
+    rect(g, 27, 14 + b, 2, 9, C.wood); rect(g, 26, 9 + b, 4, 7, C.wood); rect(g, 29, 9 + b, 1, 7, C.woodDark)
+  },
+  // de ocho patas
+  arana: (l, m, d, eye) => (g, t) => {
+    const b = Math.floor(t / 3) % 2
+    for (const [i, x] of [28, 32, 41, 45].entries()) {
+      const out = i < 2 ? -1 : 1, up = (i + b) % 2
+      rect(g, x, 25 - up, 2, 9, d); rect(g, x + out, 33 - up, 2, 7 + up, d); rect(g, Math.min(x, 37), 25 - up, Math.abs(37 - x), 1, d)
+    }
+    disc(g, 40, 25 + b, 7.5, 8, [l, m, d]); disc(g, 32, 29 + b, 5.5, 5, [l, m, d])
+    for (const [x, y] of [[28, 27], [31, 27], [29, 30], [32, 30]]) rect(g, x, y + b, 2, 2, eye)
+    rect(g, 28, 33 + b, 1, 2, C.gemLight); rect(g, 31, 33 + b, 1, 2, C.gemLight)
+  },
+  // en cuatro patas, con colmillos si hay `tusk`
+  bestia: (l, m, d, tusk, mane) => (g, t) => {
+    const b = Math.floor(t / 4) % 2
+    for (const [i, x] of [33, 37, 41, 44].entries()) { const up = (i + b) % 2; rect(g, x, 32, 3, 8 - up, i % 2 ? d : m) }
+    disc(g, 40, 27 + b, 8, 7.5, [l, m, d])
+    if (mane) disc(g, 33, 23 + b, 7, 8, [mane, mane, d])
+    disc(g, 32, 24 + b, 5.5, 6, [l, m, d])
+    rect(g, 34, 16 + b, 2, 3, d); rect(g, 30, 17 + b, 2, 2, m)
+    rect(g, 28, 22 + b, 2, 2, C.eye); rect(g, 32, 22 + b, 2, 2, C.eye)
+    if (tusk) { rect(g, 27, 27 + b, 3, 9, m); rect(g, 29, 27 + b, 1, 9, d); rect(g, 25, 30 + b, 1, 4, C.gemLight); rect(g, 26, 33 + b, 2, 1, C.gemLight); rect(g, 31, 30 + b, 1, 4, C.gemLight) }
+    else { rect(g, 26, 26 + b, 6, 3, m); rect(g, 26, 26 + b, 1, 1, C.eye); rect(g, 27, 29 + b, 1, 1, C.gemLight); rect(g, 30, 29 + b, 1, 1, C.gemLight) }
+  },
+  // tres cuellos de serpiente que salen del suelo
+  hidra: (l, m, d) => (g, t) => {
+    disc(g, 38, 38, 10, 6, [l, m, d], (x, y) => y < 40)
+    for (const [i, [x, top]] of [[43, 18], [30, 21], [36, 13]].entries()) {
+      for (let y = top; y < 36; y++) { const w = Math.round(Math.sin((y + t * 1.2 + i * 3) / 3) * 1.3); rect(g, x + w, y, 4, 1, m); dot(g, x + w + 3, y, d); if (y % 3 === 0) dot(g, x + w, y, l) }
+      const w = Math.round(Math.sin((top + t * 1.2 + i * 3) / 3) * 1.3)
+      rect(g, x - 3 + w, top - 3, 7, 5, m); rect(g, x - 3 + w, top - 3, 6, 1, l); rect(g, x - 3 + w, top + 1, 5, 1, d)
+      rect(g, x - 1 + w, top - 2, 2, 2, C.eye); dot(g, x - 1 + w, top - 2, C.gemLight); dot(g, x - 3 + w, top + 2, C.gemLight)
+    }
+  },
+  // el dragón: `size` 0 chico, 1 con cuernos, 2 además con púas y alas grandes
+  dragon: (l, m, d, belly, size) => (g, t) => {
+    const b = Math.floor(t / 4) % 2, flap = [0, 1, 2, 1][Math.floor(t / 2) % 4]
+    // ala de atrás, cola, cuerpo, patas, cuello y cabeza
+    const span = [7, 9, 11][size]
+    for (let i = 0; i < span; i++) { const h = Math.round((span - i) * .9) + 2, y = 22 - i - flap + b; rect(g, Math.min(47, 37 + i), y, 1, h, i % 3 === 0 ? d : belly) }
+    rect(g, 44, 34, 4, 3, m); rect(g, 46, 31, 2, 4, m); dot(g, 47, 30, d)
+    disc(g, 39, 29 + b, 7.5, 7.5, [l, m, d])
+    for (let y = 26; y < 35; y++) rect(g, 33, y + b, 3, 1, y % 2 ? belly : l)
+    for (const x of [34, 41]) { rect(g, x, 34, 4, 6, m); rect(g, x + 3, 34, 1, 6, d); rect(g, x - 1, 38, 1, 2, C.gemLight) }
+    rect(g, 32, 18 + b, 5, 10, m); rect(g, 36, 18 + b, 1, 9, d)
+    rect(g, 28, 13 + b, 9, 7, m); rect(g, 28, 13 + b, 8, 1, l); rect(g, 26, 16 + b, 3, 4, m); rect(g, 26, 16 + b, 3, 1, l); dot(g, 26, 17 + b, C.eye)
+    rect(g, 26, 19 + b, 9, 1, d); for (const x of [27, 30]) dot(g, x, 20 + b, C.gemLight)
+    rect(g, 31, 15 + b, 2, 2, C.eye); dot(g, 31, 15 + b, C.gemLight)
+    if (size > 0) { rect(g, 35, 10 + b, 2, 3, C.gemLight); rect(g, 37, 8 + b, 1, 3, C.gemLight) } else rect(g, 35, 11 + b, 2, 2, d)
+    if (size > 1) { rect(g, 31, 10 + b, 2, 3, C.gemLight); for (const [x, y] of [[37, 16], [37, 20], [40, 21], [43, 22]]) rect(g, x, y + b, 2, 2, C.spark) }
   },
 }
+const O = (shape, names, ...more) => BIG[shape](...names.map((n, i) => `${C[n] ?? n}~${i}`), ...more)
+const BEASTS = {
+  arana: O('arana', ['webLight', 'web', 'webDark', 'red']), arana2: O('arana', ['redLight', 'red', 'redDark', 'gemLight']),
+  ogro: O('ogro', ['leafLight', 'leaf', 'leafDark', 'wood', 'woodDark']), ogro2: O('ogro', ['sparkLight', 'trout', 'troutDark', 'red', 'redDark']),
+  ogro3: O('ogro', ['ironLight', 'iron', 'ironDark', 'leaf', 'leafDark']), ogro4: O('ogro', ['waterLight', 'water', 'waterDark', 'wood', 'woodDark'], true),
+  ogro5: O('ogro', ['sparkLight', 'spark', 'goldDark', 'gemLight', 'pearlDark']), caballero: O('golem', ['coalLight', 'coal', 'coalDark', 'red', 'redDark']),
+  golem: O('golem', ['rockLight', 'rock', 'rockDark', 'gem', 'gemDark']), golem2: O('golem', ['leafLight', 'wood', 'woodDark', 'spark', 'leafDark']),
+  golem3: O('golem', ['leafLight', 'leaf', 'leafDark', 'red', 'coalDark']),
+  bestia: O('bestia', ['fishLight', 'fish', 'fishDark'], false, null), bestia2: O('bestia', ['sparkLight', 'spark', 'goldDark'], false, C.red),
+  mamut: O('bestia', ['sparkLight', 'trout', 'troutDark'], true, null), mamut2: O('bestia', ['leafLight', 'leaf', 'leafDark'], false, null),
+  hidra: O('hidra', ['gemLight', 'gem', 'gemDark']), hidra2: O('hidra', ['waterLight', 'water', 'waterDark']), hidra3: O('hidra', ['redLight', 'red', 'redDark']),
+  kraken: O('kraken', ['octoLight', 'octo', 'octoDark']), kraken2: O('kraken', ['leafLight', 'gemDark', 'leafDark']),
+}
+const DRAGONS = [
+  O('dragon', ['leafLight', 'leaf', 'leafDark', 'sparkLight'], 0), O('dragon', ['waterLight', 'water', 'waterDark', 'gemLight'], 0), O('dragon', ['redLight', 'red', 'redDark', 'sparkLight'], 0),
+  O('dragon', ['plumLight', 'plum', 'plumDark', 'jellyLight'], 1), O('dragon', ['sparkLight', 'spark', 'goldDark', 'redLight'], 1), O('dragon', ['gemLight', 'gem', 'gemDark', 'plumLight'], 1),
+  O('dragon', ['fishLight', 'fishDark', 'coal', 'gem'], 2), O('dragon', ['redLight', 'orange', 'orangeDark', 'gemLight'], 2), O('dragon', ['gemLight', 'jelly', 'jellyDark', 'jellyLight'], 2),
+]
 function sword(g, hx, hy, deg) {
   const a = deg * Math.PI / 180, ux = Math.cos(a), uy = -Math.sin(a), vx = -uy, vy = ux
   for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
@@ -405,6 +542,7 @@ function hero(g, back, { deg = 60, hx = 29, hy = 27, lean = 0, top = 24, shut = 
 const swingPose = k => { const [deg, hx, hy, lean, top, shut] = SWING[k]; return { deg, hx, hy, lean, top, shut } }
 function hunt(name) {
   const draw = monster(name), out = [], mid = [40, 34 - (MONSTERS[name].up ?? 0)]
+
   // gira mientras el monstruo entra a los saltos
   for (const [i, n] of [2, 3, 4, 5, 6].entries()) { const f = official('Turning', n), g = blank(); foe(g, draw, i, { dx: [15, 11, 7, 3, 0][i], dy: -[0, 3, 0, 3, 0][i] }); f.g.forEach((row, y) => row.forEach((c, x) => c && dot(g, x, y, c))); out.push({ ...f, g }) }
   const slash = last => SLASH.forEach((k, i) => {
@@ -415,7 +553,6 @@ function hunt(name) {
     if (hit === 0) { trail(g); burst(g, mid[0] - 2, mid[1] - 2) }
     out.push({ g, head })
   })
-  slash(false)
   // el monstruo contesta
   for (let i = 0; i < 6; i++) {
     const g = blank(), bump = i === 2 || i === 3
@@ -429,8 +566,8 @@ function hunt(name) {
   return out
 }
 const BACK = 6 // contra un jefe, Clawd pelea más atrás para que entre entero
-function round(name, kind) {
-  const draw = BOSSES[name], out = []
+function round(draw, kind) {
+  const out = []
   const add = (t, boss, pose, back = BACK, after) => { const g = blank(); if (boss) foe(g, draw, t, boss); const head = hero(g, back, pose); after?.(g); out.push({ g, head }) }
   const guard = kind === 'Guard'
   for (let i = 0; i < 3; i++) add(i, { dx: [14, 6, 0][i] }, { shield: guard }, 2 * i + 2)
@@ -469,21 +606,73 @@ function loot(ore, { art: drawing, key }, ground) {
   })
 }
 
-const COMMON = new Set(['piedra', 'madera', 'sardina'])
+const COMMON = new Set(['tronco', 'pez', 'manzana'])
 const GROUND = {
   rocks: (g, i) => { if (i < 6) art(g, RX, 36, RUBBLE, ROCK_KEY); else if (i < 9) art(g, RX, 38, ['..o....x....', '..x...ox..o.'], ROCK_KEY) },
   stump: (g, i) => { if (i < 6) stump(g); else if (i < 9) rect(g, 38, 34 + (i - 5) * 2, 4, 6 - (i - 5) * 2, C.wood) },
   pond: (g, i) => { if (i < 9) pond(g, i, i < 6 ? 17 : 17 - (i - 5) * 4); if (i < 3) drops(g, 38, i + 1) },
 }
+// --- juntar fruta: Clawd salta, sacude el árbol y caen manzanas; y plantar: abre la tierra y riega ---
+const APPLES = [[33, 20], [38, 16], [43, 21], [36, 25], [45, 17]]
+const fruit = (g, x, y) => { rect(g, x, y, 2, 2, C.red); dot(g, x, y, C.redLight) }
+function picking() {
+  const start = tree(0); APPLES.forEach(([x, y]) => fruit(start, x, y))
+  const out = intro(start, [0, 9, 20, 31, 31])
+  for (let n = 0; n < 3; n++) for (const [i, [top, lean]] of [[25, 0], [22, 0], [19, 1], [18, 1], [21, 1], [25, 0]].entries()) {
+    const g = blank(), own = tree(0), shake = i === 3 ? 1 : i === 4 ? -1 : 0
+    paste(g, own, shake)
+    APPLES.forEach(([x, y], k) => {
+      const mine = k <= n * 2 && k >= n * 2 - 1, fell = k < n * 2 - 1
+      if (fell) return fruit(g, 30 + k * 4, 38)
+      const f = mine && i >= 3 ? (i - 2) * 6 : 0
+      fruit(g, x + shake, Math.min(38, y + f))
+    })
+    const up = 25 - top
+    const head = body(g, { lean, top: Math.min(24, top), shut: i === 3 })
+    if (up > 2) { rect(g, 12, 35, 16, 5, null); for (const x of [13, 17, 21, 25]) rect(g, x, 35 - Math.round(up / 2), 2, 4, x === 13 ? C.shade : C.skin); for (let x = 28; x < 48; x++) for (let y = 35; y < 40; y++) if (own[y][x]) dot(g, x, y, own[y][x]) }
+    rect(g, 25 + lean, Math.min(24, top) - (i >= 2 && i <= 3 ? 3 : -4), 4, 4, C.skin)
+    out.push({ g, head })
+  }
+  return out
+}
+function planting() {
+  const soil = (g, holes, grown) => {
+    rect(g, 29, 38, 18, 2, C.woodDark); rect(g, 29, 38, 18, 1, C.wood)
+    for (const [i, x] of [32, 38, 44].entries()) {
+      if (i < holes) rect(g, x, 38, 2, 1, C.eye)
+      const h = Math.min(6, Math.max(0, grown - i))
+      if (h) { rect(g, x, 38 - h, 1, h, C.leafDark); if (h > 1) { dot(g, x - 1, 38 - h, C.leafLight); dot(g, x + 1, 38 - h + 1, C.leaf) } if (h > 4) { rect(g, x - 1, 32, 3, 2, C.spark) } }
+    }
+  }
+  const out = intro(blank(), [0, 0, 0, 0, 0]).map(f => { soil(f.g, 0, 0); return f })
+  for (let n = 0; n < 2; n++) for (const k of [2, 3, 6, 7, 8]) {
+    const [deg, hx, hy, lean, top, shut] = SWING[k], g = blank()
+    soil(g, n + (k > 6 ? 2 : n ? 1 : 0), 0)
+    const head = body(g, { lean, top, shut }); pickaxe(g, hx, hy, deg); arm(g, { lean, top }, hx, hy)
+    out.push({ g, head })
+  }
+  for (let i = 0; i < 12; i++) {
+    const g = blank(); soil(g, 3, i * .8 - 1 | 0)
+    const head = body(g, { lean: 0, top: 24 + (i >> 1) % 2 })
+    rect(g, 26, 28, 4, 3, C.skin); rect(g, 30, 25, 6, 5, C.water); rect(g, 30, 25, 6, 1, C.waterLight); rect(g, 36, 26, 2, 1, C.waterDark); rect(g, 38, 25, 1, 3, C.waterDark)
+    for (let k = 0; k < 5; k++) { const y = 28 + (i * 2 + k * 3) % 10; dot(g, 39 + k % 3 * 2, y, C.waterLight) }
+    out.push({ g, head })
+  }
+  return out
+}
+
 const CLIPS = {
   Mining: { fps: 12, frames: mining() },
   Chopping: { fps: 12, frames: chopping() },
   Fishing: { fps: 12, frames: fishing() },
+  Picking: { fps: 12, frames: picking() },
+  Planting: { fps: 12, frames: planting() },
 }
-for (const name of Object.keys(MONSTERS)) CLIPS[`Hunt_${name}`] = { fps: 12, frames: hunt(name) }
-for (const name of Object.keys(BOSSES)) for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_${name}`] = { fps: 12, frames: round(name, kind) }
-for (const [found, ground] of [[DROPS, () => {}], [ORES, GROUND.rocks], [WOODS, GROUND.stump], [FISHES, GROUND.pond]])
-  for (const [name, drawing] of Object.entries(found)) CLIPS[`Loot_${name}`] = { fps: 12, frames: loot(name, drawing, ground) }
+for (const name of Object.keys(MONSTERS)) CLIPS[`Hunt_${name}`] = { fps: 12, frames: hunt(name), blocks: true }
+for (const [name, draw] of Object.entries(BEASTS)) CLIPS[`Win_${name}`] = { fps: 12, frames: round(draw, 'Win'), blocks: true }
+DRAGONS.forEach((draw, i) => { for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon${i + 1}`] = { fps: 12, frames: round(draw, kind), blocks: true } })
+const WHERE = { tronco: GROUND.stump, epico: GROUND.stump, super: GROUND.stump, mega: GROUND.stump, hiper: GROUND.stump, ultra: GROUND.stump, pez: GROUND.pond, dorado: GROUND.pond, pezepico: GROUND.pond, rubi: GROUND.rocks }
+for (const [name, drawing] of Object.entries({ ...THINGS, moneda: ICONS.moneda })) CLIPS[`Loot_${name}`] = { fps: 12, frames: loot(name, drawing, WHERE[name] ?? (() => {})), blocks: true }
 
 // --- salida ---
 const crcTable = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0 })
@@ -519,16 +708,36 @@ function svg({ art: rows, key }) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${(w - side) / 2} ${(h - side) / 2} ${side} ${side}" shape-rendering="crispEdges">${cells}</svg>`
 }
 
-const sprites = {}, heads = {}
-for (const [name, { fps, frames }] of Object.entries(CLIPS)) {
+/** Lo que cambia de un cuadro al otro: posición y color, y `*largo` si se repite hacia la derecha. */
+function runs(from, to, enc) {
+  const out = []
+  for (let i = 0; i < to.length; i++) {
+    if (to[i] === from[i]) continue
+    let end = i + 1, last = i
+    while (end < to.length && to[end] === to[i]) { if (to[end] !== from[end]) last = end; end++ }
+    out.push(i.toString(36) + enc(to[i]) + (last > i ? `*${(last - i + 1).toString(36)}` : ''))
+    i = last
+  }
+  return out.join(',')
+}
+const sprites = {}, heads = {}, seen = {}
+// las animaciones de antes que ya no existen, o que ahora van en bloques
+for (const dir of ['frames', ...Object.keys(HATS).map(k => `frames-hat/${k}`)]) for (const name of fs.readdirSync(`${ROOT}/${dir}`))
+  if (/^(Hunt|Fight|Guard|Win|Loot)_/.test(name)) fs.rmSync(`${ROOT}/${dir}/${name}`, { recursive: true, force: true })
+for (const [name, { fps, frames, blocks }] of Object.entries(CLIPS)) {
   const flat = frames.map(f => f.g.flat())
   const palette = [...new Set(flat.flat().filter(Boolean))]
+  if (palette.length > 36) throw new Error(`${name}: ${palette.length} colores`)
   const enc = c => c ? palette.indexOf(c).toString(36) : '.'
   sprites[name] = {
-    w: CW, h: CH, fps, palette, a0: [AX - 12, AY - 16, 24, 16], base: flat[0].map(enc).join(''),
-    deltas: flat.slice(1).map((f, n) => f.flatMap((c, i) => c === flat[n][i] ? [] : [i.toString(36) + enc(c)]).join(',')),
+    w: CW, h: CH, fps, palette: palette.map(c => c.split('~')[0]), a0: [AX - 12, AY - 16, 24, 16], base: flat[0].map(enc).join(''),
+    deltas: flat.slice(1).map((f, n) => runs(flat[n], f, enc)),
   }
   heads[name] = frames.map(f => f.head ?? null)
+  // la misma forma con otros colores se guarda una sola vez
+  const { palette: colors, ...shape } = sprites[name], id = JSON.stringify([shape, heads[name]])
+  if (seen[id]) { sprites[name] = { of: seen[id], palette: colors }; delete heads[name] } else seen[id] = name
+  if (blocks) { if (process.argv[2]) console.log(name, frames.length, 'cuadros'); continue }
   for (const [dir, hat] of [['frames', null], ...Object.entries(HATS).map(([k, h]) => [`frames-hat/${k}`, h])]) {
     const to = `${ROOT}/${dir}/${name}`
     fs.rmSync(to, { recursive: true, force: true })
@@ -542,8 +751,17 @@ for (const [name, { fps, frames }] of Object.entries(CLIPS)) {
 }
 fs.writeFileSync(`${ROOT}/hooks/game-sprites.ts`, `// Generado por tools/gen_game.mjs: las animaciones propias del juego. No editar a mano.
 import type { Sprite } from './sprites'
-export const GAME_SPRITES: Record<string, Sprite> = ${JSON.stringify(sprites)}
+type Kin = { of: string; palette: string[] }
+const DRAWN: Record<string, Sprite | Kin> = ${JSON.stringify(sprites)}
 export const GAME_HEADS: Record<string, ([number, number] | null)[]> = ${JSON.stringify(heads)}
+/** Las que comparten forma apuntan a la primera y traen sus colores. */
+export const GAME_SPRITES: Record<string, Sprite> = Object.fromEntries(Object.entries(DRAWN).map(([name, s]) => {
+  if (!('of' in s)) return [name, s]
+  GAME_HEADS[name] = GAME_HEADS[s.of]!
+  return [name, { ...(DRAWN[s.of] as Sprite), palette: s.palette }]
+}))
+/** Las que tienen imágenes en frames/; las demás van en bloques en la terminal. */
+export const PICTURED: ReadonlySet<string> = new Set(${JSON.stringify(Object.entries(CLIPS).filter(([, c]) => !c.blocks).map(([n]) => n))})
 /** Los íconos de la mochila, el mismo dibujo que en la animación. */
 export const ICONS: Record<string, string> = ${JSON.stringify(Object.fromEntries(Object.entries(ICONS).map(([k, v]) => [k, svg(v)])))}
 `)

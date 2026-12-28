@@ -31,6 +31,8 @@ export const HAT_LIST: Record<string, HatInfo> = {
   paja: { label: 'Sombrero de paja', ...goal('cultivar', 20, 'Plantar 20 veces') },
   minero: { label: 'Casco de minero', ...goal('minar', 30, 'Minar 30 veces') },
   cuernos: { label: 'Cuernos de dragón', ...goal('calabozo5', 1, 'Vencer al quinto dragón') },
+  navidad: { label: 'Gorro de Navidad', ...goal('arbol', 1, 'Completar el árbol de Navidad') },
+  reno: { label: 'Cuernos de reno', ...goal('reno', 1, 'Canjear copos en Navidad') },
   llamas: { label: 'Corona de fuego', ...goal('calabozo9', 1, 'Vencer al noveno dragón') },
 }
 export const isHat = (id: unknown): id is string => typeof id === 'string' && Object.hasOwn(HAT_LIST, id)

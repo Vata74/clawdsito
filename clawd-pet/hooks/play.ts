@@ -4,7 +4,7 @@
  */
 import {
   buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
-  swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
+  buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
 } from './game.ts'
 import type { Game, Job } from './game.ts'
 import { dyeCost, HAT_LIST, isColor, isHat, ownsHat, SKIN } from './looks.ts'
@@ -73,6 +73,12 @@ const ACTS: Record<string, Act> = {
   diario: (game, _, now) => some(daily(game, now)),
   semanal: (game, _, now) => some(weekly(game, now)),
   respuesta: (game, _, now) => (Math.abs(now - game.heard) < TURN_GAP ? null : { game: { ...learn(game, turnXp(game)), heard: now } }),
+  calendario: (game, _, now) => calendar(game, now),
+  abrirNavidad: (game, { tier, n }, now, random) => (typeof tier === 'number' && Number.isInteger(tier) && tier >= 0 && amount(n) ? openXmas(game, tier, amount(n), now, random) : null),
+  armarNavidad: (game, { tier }, now) => (typeof tier === 'number' ? some(joinXmas(game, tier, now)) : null),
+  adornar: (game, _, now) => dressTree(game, now),
+  premioArbol: (game, _, now) => cashTree(game, now),
+  comprarNavidad: (game, { id }, now) => some(buyXmas(game, id, now)),
   nombre: (game, { name }) => (cleanName(name) ? { game: { ...game, name: cleanName(name) } } : null),
   color(game, { color }) {
     if (color === SKIN || color === '') return { game: { ...game, color: '' } }
@@ -92,4 +98,9 @@ const ACTS: Record<string, Act> = {
 }
 /** La jugada, o null si no se puede. */
 export const play = (game: Game, act: string, args: Record<string, unknown>, now: number, random: () => number = Math.random): Done | null =>
-  Object.hasOwn(ACTS, act) ? ACTS[act]!(game, args, now, random) : null
+  Object.hasOwn(ACTS, act) ? decorate(ACTS[act]!(game, args, now, random), act, now, random) : null
+/** En Navidad, lo que además se encontró; quien cae peleando no trae nada. */
+function decorate(done: Done | null, act: string, now: number, random: () => number): Done | null {
+  const more = done && !done.died ? festive(done.game, act, now, random) : null
+  return more ? { ...done, ...more } : done
+}

@@ -4,6 +4,8 @@ import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, DUNGEONS, ENCHANTS, GE
 import { DUO } from './duo.ts'
 import { clash } from './dragons.ts'
 import { isColor, isHat } from './looks.ts'
+import { asXmas, dress, findXmas, joinPresents, openDay, treeOf, unwrap, XMAS_SHOP, xmasOf } from './xmas.ts'
+import type { Found, Xmas } from './xmas.ts'
 import type { BoxId, Dungeon, Foe, Item, Items, Move, Piece, Range, Slot } from './world.ts'
 
 const MIN = 60_000
@@ -34,11 +36,11 @@ export type Game = {
   v: 2; coins: number; level: number; xp: number; life: number; area: number; here: number; potions: number; key: boolean
   items: Items; gear: Record<Slot, string>; enchant: Record<Slot, number>; next: Partial<Record<Wait, number>>
   done: Record<string, number>; juice: number; duo: number; party: number; dueled: number; gifted: number; fight: Fight | null
-  quiz: Quiz | null; heard: number; name: string; color: string; hat?: string; hats: string[]; dyed: number; boxes: Present[]
+  quiz: Quiz | null; heard: number; name: string; color: string; hat?: string; hats: string[]; dyed: number; boxes: Present[]; xmas: Xmas | null
 }
 export const newGame = (): Game => ({
   v: 2, coins: 250, level: 1, xp: 0, life: 100, area: 1, here: 1, potions: 0, key: false, items: {}, gear: { espada: '', armadura: '' },
-  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [],
+  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null,
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -66,6 +68,7 @@ export function asGame(raw: unknown): Game {
     quiz: g.quiz && typeof g.quiz.ask === 'string' && Array.isArray(g.quiz.options) && typeof g.quiz.answer === 'string' ? { ask: g.quiz.ask, options: g.quiz.options.map(String), answer: g.quiz.answer } : null,
     heard: count(g.heard), name: typeof g.name === 'string' ? [...g.name].slice(0, 12).join('') : '', color: isColor(g.color) ? g.color : '', hats: Array.isArray(g.hats) ? g.hats.filter(isHat) : [], dyed: count(g.dyed),
     boxes: Array.isArray(g.boxes) ? g.boxes.filter((b: any) => count(b?.id) && count(b.n) && isGift(b.what)).map((b: any) => ({ id: count(b.id), giver: count(b.giver), what: b.what, n: count(b.n) })) : [],
+    xmas: asXmas(g.xmas),
   }
   if (made.hat !== '' && !isHat(made.hat)) delete made.hat
   return { ...made, life: Math.max(1, count(g.life) || (g.life === undefined ? maxLife(made) : 1)) }
@@ -423,6 +426,65 @@ export function weekly(game: Game, now: number): Game | null {
   if (waitOf(game, 'semanal', now) > 0) return null
   const { coins, box } = weeklyOf(game.area)
   return rest({ ...game, coins: game.coins + coins, items: add(game.items, { [box]: 1 }) }, 'semanal', now)
+}
+
+// --- Navidad ---
+/** Lo navideño que se encontró en una jugada que salió bien. */
+export function festive(game: Game, act: string, now: number, random: () => number): { game: Game; found: Found } | null {
+  const x = xmasOf(game, now)
+  const out = x && findXmas(x, act, random)
+  return out && { game: { ...game, xmas: out.xmas }, found: out.found }
+}
+export function openXmas(game: Game, tier: number, n: number, now: number, random: () => number): { game: Game; adornos: number; copos: number; coins: number; items: Items } | null {
+  let x = xmasOf(game, now)
+  if (!x) return null
+  const got = { adornos: 0, copos: 0, coins: 0, items: {} as Items }
+  let left = Math.min(n, 50, x.gifts[tier] ?? 0)
+  if (!left) return null
+  while (left-- > 0) {
+    const one: ReturnType<typeof unwrap> = unwrap(x, tier, random)
+    if (!one) break
+    x = one.xmas
+    got.adornos += one.adornos
+    got.copos += one.copos
+    got.coins += Math.round(one.size * 40 * game.area ** 2 * (0.75 + 0.5 * random()))
+    if (tier === 0 ? random() < 0.3 : tier < 3) got.items = add(got.items, { [tier === 0 ? pick(['tronco', 'pez', 'epico'] as const, random) : BOXES[tier - 1]!]: 1 })
+    else if (tier === 3) got.items = add(got.items, { caja3: 1 })
+  }
+  return { ...got, game: { ...game, xmas: x, coins: game.coins + got.coins, items: add(game.items, got.items) } }
+}
+export function joinXmas(game: Game, tier: number, now: number): Game | null {
+  const x = xmasOf(game, now)
+  const xmas = x && joinPresents(x, tier)
+  return xmas && { ...game, xmas }
+}
+export function calendar(game: Game, now: number) {
+  const x = xmasOf(game, now)
+  const out = x && openDay(x, now)
+  return out && { game: { ...game, xmas: out.xmas }, copos: out.copos, gift: out.gift }
+}
+export function dressTree(game: Game, now: number) {
+  const x = xmasOf(game, now)
+  const out = x && dress(x, game.items.tronco ?? 0)
+  return out && { adornos: out.adornos, troncos: out.troncos, game: { ...game, xmas: out.xmas, items: add(game.items, { tronco: -out.troncos }) } }
+}
+export const treePrize = (area: number) => ({ coins: 1500 * area ** 3, box: WEEKLY_BOX[area - 1]! })
+/** El árbol completo: monedas, dos cajas y el gorro, una vez por Navidad. */
+export function cashTree(game: Game, now: number): { game: Game; coins: number; items: Items } | null {
+  const x = xmasOf(game, now)
+  if (!x || x.prize || treeOf(x) < 100) return null
+  const { coins, box } = treePrize(game.area)
+  return { coins, items: { [box]: 2 }, game: tally({ ...game, xmas: { ...x, prize: true }, coins: game.coins + coins, items: add(game.items, { [box]: 2 }) }, 'arbol') }
+}
+export function buyXmas(game: Game, id: unknown, now: number): Game | null {
+  const x = xmasOf(game, now)
+  const it = XMAS_SHOP.find(s => s.id === id)
+  if (!x || !it || x.copos < it.copos || (id === 'reno' && game.done.reno)) return null
+  const paid = { ...game, xmas: { ...x, copos: x.copos - it.copos } }
+  if (id === 'adornos') return { ...paid, xmas: { ...paid.xmas, adornos: x.adornos + 5 } }
+  if (id === 'raro') return { ...paid, xmas: { ...paid.xmas, gifts: x.gifts.map((n, i) => (i === 1 ? n + 1 : n)) } }
+  if (id === 'pocion') return { ...paid, potions: game.potions + 1 }
+  return id === 'reno' ? tally(paid, 'reno') : { ...paid, items: add(game.items, { caja2: 1 }) }
 }
 
 // --- textos ---

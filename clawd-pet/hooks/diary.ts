@@ -9,6 +9,7 @@ export const TALES = {
   trabajo: { label: 'Trabajo', color: '#7fa650', icon: 'hacha' },
   premio: { label: 'Premio', color: '#d9a13b', icon: 'moneda' },
   nivel: { label: 'Nivel', color: '#5b9bd5', icon: 'clawd' },
+  navidad: { label: 'Navidad', color: '#c8503f', icon: 'regalo0' },
   amigo: { label: 'Amigos', color: '#5b9bd5', icon: 'amigos' },
 } as const
 export type Tale = { at: number; id: string; kind: keyof typeof TALES; text: string; icon: string; bits: Bit[] }

@@ -11,6 +11,7 @@ import { parseSong, songLine } from '../hooks/music.ts'
 import { play } from '../hooks/play.ts'
 import { dyeCost, HAT_LIST, ownsHat } from '../hooks/looks.ts'
 import { WARDROBE } from '../hooks/wardrobe.ts'
+import { asXmas, daysLeft, JOIN, PRESENTS, seasonOf, starOf, TASKS, TREE, treeArt, treeOf, XMAS_SHOP } from '../hooks/xmas.ts'
 import { newDuo, pickDuo } from '../hooks/duo.ts'
 import { drawWeapons, duelHit, duelPrize } from '../hooks/duel.ts'
 import type { Duo, DuoMove } from '../hooks/duo.ts'
@@ -32,8 +33,8 @@ const panel = async ($: any, target: any) => {
   return { press, ...Object.fromEntries(['drawn', 'find', 'findAll', 'input', 'pointer', 'post', 'key', 'unmount', 'update', 'redraw'].filter(name => bag[name]).map(name => [name, (...args: unknown[]) => bag[name](...args)])) } as any
 }
 
-function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | null } = {}) {
-  const clock = mock.clock(on, { now: NOW })
+function world(on: any, opts: { now?: number; game?: unknown; full?: boolean; song?: string | null } = {}) {
+  const clock = mock.clock(on, { now: opts.now ?? NOW })
   const store = new Map<string, unknown>(opts.game ? [[(opts.game as any).v === 2 ? 'aventura' : 'partida', opts.game]] : [])
   const opened: string[] = []
   const ran: string[] = []
@@ -1039,7 +1040,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 55
+  let build = 56
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1388,3 +1389,89 @@ test('con música baila sin dormirse, y para cuando se corta', { timeoutMs: 20_0
   await ui.unmount()
 })
 
+const XMAS = Date.UTC(2026, 11, 28, 15)
+const festiveGame = (xmas: Record<string, unknown>, more: Record<string, unknown> = {}) => at(3, { ...more, xmas: asXmas({ season: 2026, ...xmas }) })
+
+test('la Navidad va del 1 de diciembre al 5 de enero, con la fecha de Argentina', async () => {
+  expect([Date.UTC(2026, 11, 1, 2), Date.UTC(2026, 11, 1, 4), Date.UTC(2027, 0, 6, 2), Date.UTC(2027, 0, 6, 4)].map(seasonOf)).toEqual([0, 2026, 2026, 0])
+  expect([daysLeft(XMAS), daysLeft(Date.UTC(2027, 0, 6, 2))]).toEqual([9, 1])
+  // fuera de fecha no aparece nada, y ninguna jugada de Navidad sale
+  expect(play(at(3), 'cazar', {}, NOW, () => 0.5)!.found).toBe(undefined)
+  for (const act of ['calendario', 'adornar', 'premioArbol']) expect(play(festiveGame({ adornos: 9 }), act, {}, NOW)).toBe(null)
+  // lo del año pasado no cuenta
+  expect(play(at(3, { xmas: asXmas({ season: 2025, gifts: [9, 9, 9, 9] }) }), 'abrirNavidad', { tier: 0, n: 1 }, XMAS)).toBe(null)
+})
+
+test('en Navidad: lo que se encuentra, se abre, se junta y se adorna suma justo lo que dice', async () => {
+  const hunted = play(at(3, { life: 9999 }), 'cazar', {}, XMAS, () => 0)!
+  expect(hunted.found).toEqual({ copos: 1, gift: 1, baba: true })
+  expect(hunted.game.xmas).toMatchObject({ copos: 1, gifts: [0, 1, 0, 0], babas: 1 })
+  expect(play({ ...at(3), life: 1, gear: { espada: '', armadura: '' } }, 'cazar', {}, XMAS, () => 0.5)!.game.xmas).toBe(null) // cayó
+  const rich = festiveGame({ gifts: [7, 5, 1, 1], copos: 20 })
+  const joined = play(rich, 'armarNavidad', { tier: 0 }, XMAS)!.game
+  expect(joined.xmas).toMatchObject({ gifts: [2, 6, 1, 1], copos: 20 - JOIN.copos[0], joined: 1 })
+  expect(play(rich, 'armarNavidad', { tier: 3 }, XMAS)).toBe(null)
+  for (const tier of [0, 1, 2, 3]) {
+    const out = play(rich, 'abrirNavidad', { tier, n: 999 }, XMAS)!
+    expect(out.game.xmas!.gifts[tier]).toBe(0)
+    expect(out.game.xmas!.adornos).toBe(out.adornos)
+    expect(out.game.xmas!.copos).toBe(20 + out.copos)
+    expect(out.game.coins).toBe(rich.coins + out.coins)
+    expect(out.game.xmas!.opened).toBe(rich.xmas!.gifts[tier]!)
+  }
+  for (const args of [{ tier: 4, n: 1 }, { tier: -1, n: 1 }, { tier: 0.5, n: 1 }, { tier: 0, n: -1 }, { tier: '0', n: 1 }]) expect(play(rich, 'abrirNavidad', args, XMAS)).toBe(null)
+  const day = play(rich, 'calendario', {}, XMAS)!.game
+  expect(day.xmas).toMatchObject({ days: 1, copos: 45, gifts: [7, 6, 1, 1] })
+  expect(play(day, 'calendario', {}, XMAS + 3_600_000)).toBe(null)
+  expect(play(day, 'calendario', {}, XMAS + 24 * 3_600_000)!.game.xmas!.days).toBe(2)
+  const dressed = play(festiveGame({ adornos: 130 }, { items: { tronco: 50 } }), 'adornar', {}, XMAS)!.game
+  expect([dressed.items.tronco, dressed.xmas!.adornos, dressed.xmas!.tree]).toEqual([10, 30, { ...TREE }])
+  expect(play(dressed, 'adornar', {}, XMAS)).toBe(null)
+})
+
+test('el árbol se cobra una vez, con la estrella entera, y deja el gorro', async () => {
+  const almost = { tree: TREE, opened: 30, joined: 3, babas: 3, days: 2 }
+  expect(treeOf(asXmas({ season: 2026, ...almost })!)).toBe(96)
+  expect(play(festiveGame(almost), 'premioArbol', {}, XMAS)).toBe(null)
+  const full = festiveGame({ ...almost, days: 3 })
+  expect([starOf(full.xmas!), treeOf(full.xmas!)]).toEqual([TASKS.length, 100])
+  const paid = play(full, 'premioArbol', {}, XMAS)!
+  expect(paid.game.coins).toBe(full.coins + paid.coins)
+  expect(ownsHat(paid.game, 'navidad')).toBe(true)
+  expect(play(paid.game, 'premioArbol', {}, XMAS)).toBe(null)
+  expect(asGame(JSON.parse(JSON.stringify(paid.game)))).toEqual(paid.game)
+  for (const { id, copos } of XMAS_SHOP) {
+    expect(play(festiveGame({ copos: copos - 1 }), 'comprarNavidad', { id }, XMAS)).toBe(null)
+    expect(play(festiveGame({ copos }), 'comprarNavidad', { id }, XMAS)!.game.xmas!.copos).toBe(0)
+  }
+  const reno = play(festiveGame({ copos: 1000 }), 'comprarNavidad', { id: 'reno' }, XMAS)!.game
+  expect([ownsHat(reno, 'reno'), play(reno, 'comprarNavidad', { id: 'reno' }, XMAS)]).toEqual([true, null])
+  expect(treeArt(full.xmas!)).toMatch(/^<svg/)
+  for (const id of ['copo', 'adorno', 'estrella', 'calendario', ...PRESENTS.map((_, i) => `regalo${i}`)]) expect([id, !!ICONS[id]]).toEqual([id, true])
+})
+
+test('la pantalla de Navidad: se entra desde Jugar, se abre el calendario y queda en el historial', async ($, on) => {
+  const w = world(on, { now: XMAS, game: festiveGame({ gifts: [6, 0, 0, 0], copos: 20 }, { items: { tronco: 5 } }) })
+  await boot($)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  expect(await bag.find({ type: 'Text', text: /^Calendario listo, 6 regalos para abrir$/ })).toBeDefined()
+  await bag.press({ key: 'ver-navidad' })
+  expect(await bag.find({ type: 'Text', text: /^Quedan 9 días$/ })).toBeDefined()
+  await bag.press({ key: 'calendario' })
+  await bag.press({ key: 'navidad-0' })
+  await bag.press({ key: 'armar-0' })
+  await bag.press({ key: 'adornar' })
+  expect(w.game().xmas).toMatchObject({ days: 1, opened: 1, joined: 1, gifts: [0, 2, 0, 0] })
+  expect(w.game().xmas!.tree.troncos).toBeGreaterThan(4) // el regalo pudo traer otro
+  await w.clock.advance(1000)
+  expect((w.store.get('historial') as any[]).filter(t => t.kind === 'navidad')).toHaveLength(4)
+  await bag.unmount()
+})
+
+test('fuera de fecha, ni la tarjeta ni nada de Navidad', async ($, on) => {
+  world(on, { game: at(3) })
+  await boot($)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  expect(await bag.find({ type: 'Text', text: /^Navidad$/ })).toBeUndefined()
+  await bag.unmount()
+})

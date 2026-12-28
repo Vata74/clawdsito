@@ -30,6 +30,7 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/cuenta` | Entra con Google |
 | `/amigos APODO` | Elige tu apodo la primera vez; después, agrega a un amigo |
 | `/grupo APODO` | Invita a un amigo a pelear juntos con el dragón |
+| `/navidad` | Regalos, árbol y calendario, del 1 de diciembre al 5 de enero |
 | `/personalizar` | Color, sombrero y nombre |
 | `/clawdsito help` | Todos los demás |
 

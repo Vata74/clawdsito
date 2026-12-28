@@ -1,6 +1,7 @@
 import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
 import {
+  treePrize,
   asGame, attackOf, canCraft, clockText, dailyOf, dealsOf, defenseOf, duoReady, enchantCost, FOOD, fromFirst, has, isGift, JOB_NAMES, JOBS, JUICE, keyOf, listItems, maxLife, needOf, newGame,
   num, partyReady, pieceOf, POTION, profileOf, SEED, tierOf, tripRange, waitOf, weeklyOf, worthOf,
 } from './game.ts'
@@ -17,6 +18,8 @@ import type { Bit, Tale } from './diary.ts'
 import { play } from './play.ts'
 import type { Done } from './play.ts'
 import { BUILD } from './version.ts'
+import { calendarReady, daysLeft, JOIN, PRESENTS, seasonOf, starOf, TASKS, taskDone, TREE, treeArt, treeOf, XMAS_SHOP, xmasOf } from './xmas.ts'
+import type { Found } from './xmas.ts'
 import { agoText, asCrew, CREW_URL, ranking } from './crew.ts'
 import type { Crew, PartyView } from './crew.ts'
 import type { Art } from './mixer.tsx'
@@ -1701,7 +1704,7 @@ const COMMANDS = [
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
-  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'],
+  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
 ] as const
 
 // 'partida' and 'game' are where the first version of the game kept its save: read once, then left
@@ -1824,6 +1827,13 @@ function jot($: Dollar, kind: Tale['kind'], text: string, bits: (Bit | false)[] 
 const coinsBit = (n: number): Bit | false => n > 0 && [`+${num(n)} monedas`, 'monedas']
 const xpBit = (n: number): Bit | false => n > 0 && [`+${num(n)} XP`, 'xp']
 const itemBits = (items: Record<string, number>, sign = '+'): Bit[] => (Object.entries(items) as [Item, number][]).map(([item, n]) => [`${sign}${countOf(item, n, num(n))}`, 'cosa'])
+/** What Christmas added to a play. */
+const foundBits = (found?: Found): Bit[] => !found ? [] : [
+  ...(found.baba ? [['Baba navideña', 'cosa'] as Bit] : []),
+  ...(found.gift === null ? [] : [[`+1 ${PRESENTS[found.gift]!.toLowerCase()}`, 'cosa'] as Bit]),
+  [`+${found.copos} ${found.copos === 1 ? 'copo' : 'copos'}`, 'xp'],
+]
+const foundText = (found?: Found) => found && found.gift !== null ? ` +1 ${PRESENTS[found.gift]!.toLowerCase()}` : ''
 const giftBit = (what: GiftKind, n: number, sign: string): Bit => [`${sign}${giftText(what, n)}`, what === 'monedas' ? 'monedas' : 'cosa']
 
 function leveled($: Dollar, before: number) {
@@ -1878,10 +1888,10 @@ async function goTrip($: Dollar, kind: 'cazar' | 'aventura'): Promise<string> {
   const drop = listItems(items)
   const found = Object.keys(items)[0]
   void jot($, kind === 'cazar' ? 'batalla' : 'aventura', died ? `Cayó contra ${foe.name}` : `Venció a ${foe.name}`, [
-    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), ...itemBits(items)]),
+    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), ...itemBits(items), ...foundBits(out.found)]),
   ])
   act($, `${kind === 'cazar' ? 'Hunt' : 'Win'}_${foe.id}`, died ? 'Dizzy' : found ? `Loot_${found}` : 'startHop', kind === 'cazar' ? 'cazando…' : 'de aventura…', () => {
-    say($, died ? 'uf, me ganó' : `+${num(coins)} monedas${drop ? ` +${drop}` : ''}`, died ? '#e06c5a' : '#77c3ab', 5000)
+    say($, died ? 'uf, me ganó' : `+${num(coins)} monedas${drop ? ` +${drop}` : ''}${foundText(out.found)}`, died ? '#e06c5a' : '#77c3ab', 5000)
     leveled($, out.was)
   })
   if (died) return `${nameOf()} se cruzó con ${foe.name}, que le sacó ${lost}, y no aguantó. ${out.game.level < out.was ? `Bajó a nivel ${out.game.level}.` : 'Perdió la experiencia que llevaba.'}`
@@ -1932,8 +1942,8 @@ async function goWork($: Dollar, job: Job): Promise<string> {
     return playError || (game.fight ? busy() : tierOf(job, game.area) < 0 ? `${label} se abre en el área ${tiers[0]}. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `${nameOf()} está descansando. Puede volver a trabajar en ${clockText(wait)}.` : FULL)
   }
   const got = listItems(haul.items) || `${num(haul.coins)} monedas`
-  void jot($, 'trabajo', label, [coinsBit(haul.coins ?? 0), ...itemBits(haul.items ?? {})], haul.best)
-  act($, clip, `Loot_${haul.best}`, doing, () => say($, `+${got}`, '#77c3ab', 6000))
+  void jot($, 'trabajo', label, [coinsBit(haul.coins ?? 0), ...itemBits(haul.items ?? {}), ...foundBits(haul.found)], haul.best)
+  act($, clip, `Loot_${haul.best}`, doing, () => say($, `+${got}${foundText(haul.found)}`, '#77c3ab', 6000))
   return `${nameOf()} trajo ${got}.`
 }
 
@@ -1944,9 +1954,9 @@ async function goFarm($: Dollar): Promise<string> {
     const wait = waitOf(game, 'cultivar', clockNow())
     return playError || (game.fight ? busy() : game.area < 4 ? `La huerta se abre en el área 4. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `La tierra descansa. Se puede plantar en ${clockText(wait)}.` : `Hace falta una semilla. En la tienda sale ${num(SEED)} monedas.`)
   }
-  void jot($, 'trabajo', 'Cosechar', [...itemBits(crop.items), xpBit(crop.xp ?? 0)], crop.best)
+  void jot($, 'trabajo', 'Cosechar', [...itemBits(crop.items), xpBit(crop.xp ?? 0), ...foundBits(crop.found)], crop.best)
   act($, 'Planting', `Loot_${crop.best}`, 'en la huerta…', () => {
-    say($, `+${listItems(crop.items)}`, '#77c3ab', 6000)
+    say($, `+${listItems(crop.items)}${foundText(crop.found)}`, '#77c3ab', 6000)
     leveled($, crop.was)
   })
   return `${nameOf()} cosechó ${listItems(crop.items)}.`
@@ -2006,7 +2016,7 @@ async function celebrate($: Dollar, done: Promise<unknown>, text: () => string) 
   kick($)
 }
 
-type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial'
+type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad'
 let bagTab: Tab = 'jugar'
 let selling = false // the backpack sells instead of counting
 /** Puts something on Clawd to see how it looks; nothing is bought, and it comes off by itself. */
@@ -2731,7 +2741,7 @@ export const register: Register = on => {
     await openBag($, 'look')
     return { text: 'Abierto en el panel.' }
   })
-  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial'] }, async ($, e) => {
+  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad'] }, async ($, e) => {
     if (e.command === 'historial') await loadDiary($)
     await openBag($, e.command === 'menu' ? 'jugar' : (e.command as Tab))
     return { text: `Abierto en el panel. Tenés ${num(game.coins)} monedas.` }
@@ -3159,7 +3169,7 @@ export const register: Register = on => {
     bagTimer?.cancel()
     // while something counts down, a redraw a second only as long as the pane is on screen
     bagTimer = waits.length && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
-    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
     if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign) return bagDrawn.tree
     const { Box, Text, Button, Input, Link, Progress } = $.ui.resolve(e)
     // The app gives the pressed button its focus back at every redraw, and that breaks the wheel. Under
@@ -3441,6 +3451,7 @@ export const register: Register = on => {
             ),
             game.life < max && game.potions === 0 && !game.items.pan && dim(`Para curarlo, comprá una poción en la tienda: ${POTION} monedas.`),
           )}
+          {xmasCard()}
           {title('Pelear', 'Al morir se pierde un nivel')}
           {game.area > 1 && stack(dim('Dónde pelear'), line(...AREAS.slice(0, game.area).map((_, i) => button(`area-${i + 1}`, `Área ${i + 1}`, () => trade($, 'viajar', { area: i + 1 }), game.here === i + 1))))}
           {outing('cazar', 'Cazar', 'Cazar', hunting)}
@@ -3670,6 +3681,80 @@ export const register: Register = on => {
         {card(...BOOSTS.map(([name, extra, price], i) => row('corazon', `Refuerzo ${name}`, buy(`refuerzo-${name}`, price, () => trade($, 'refuerzo', { i }), game.life >= max + extra ? 'Activo' : ''), `Deja la vida en ${max + extra}`)))}
       </Box>
     )
+    /** Christmas: what to do is on top, what for right under it. */
+    const x = xmasOf(game, now)
+    const daysText = () => daysLeft(now) === 1 ? 'Termina hoy' : `Quedan ${daysLeft(now)} días`
+    const treeSvg = (size: number) => {
+      if (e.surface === 'terminal') return null
+      const { Svg } = $.ui.resolve(e)
+      return <Svg source={treeArt(x!)} alt={`Árbol de Navidad, ${treeOf(x!)}%`} width={Math.round((size * 20) / 21)} height={size} />
+    }
+    /** Opens the way in from Jugar, and says if there is something to claim. */
+    const xmasCard = () => {
+      if (!x) return null
+      const closed = x.gifts.reduce((a, b) => a + b)
+      const news = [calendarReady(x, now) && 'Calendario listo', closed > 0 && `${closed} ${closed === 1 ? 'regalo' : 'regalos'} para abrir`].filter(Boolean).join(', ')
+      return callCard(row(treeSvg(44) ?? 'adorno', 'Navidad', button('ver-navidad', 'Entrar', () => { bagTab = 'navidad'; redraw() }, true), news || `Árbol al ${treeOf(x)}%`))
+    }
+    const xmasPlay = async (kind: string, args: Record<string, unknown>, text: string, bits: (out: Done) => (Bit | false)[], picture: string) => {
+      const out = await trade($, kind, args)
+      if (!out) return
+      void jot($, 'navidad', text, bits(out), picture)
+      say($, bits(out).filter(b => b !== false).map(b => (b as Bit)[0]).join(' '), '#77c3ab', 5000)
+      react($, kind === 'premioArbol' ? or('confettiCine', 'startHop') : 'startHop')
+      kick($)
+    }
+    const coposBit = (n: number): Bit | false => n > 0 && [`+${num(n)} copos`, 'xp']
+    const adornosBit = (n: number): Bit | false => n > 0 && [`+${num(n)} ${n === 1 ? 'adorno' : 'adornos'}`, 'cosa']
+    const christmas = () => {
+      if (!x) return dim('La Navidad ya terminó. Vuelve el 1 de diciembre.')
+      const percent = treeOf(x)
+      const logs = game.items.tronco ?? 0
+      const fits = Math.min(x.adornos, TREE.adornos - x.tree.adornos) + Math.min(logs, TREE.troncos - x.tree.troncos)
+      const prize = treePrize(game.area)
+      return (
+        <Box flexDirection="column" rowGap={1}>
+          {title('Navidad', daysText())}
+          {card(
+            <Box flexDirection="row" columnGap={1.5} alignItems="center">
+              <Box flexShrink={0}>{treeSvg(96)}</Box>
+              <Box flexDirection="column" rowGap={0.5} flexGrow={1} flexShrink={1} minWidth={0}>
+                {meter('Tu árbol', percent, 100, `${percent}%`, '#7fa650')}
+                {dim(`Adornos ${x.tree.adornos}/${TREE.adornos}`)}
+                {dim(`Troncos ${x.tree.troncos}/${TREE.troncos}`)}
+                {dim(`Estrella ${starOf(x)}/${TASKS.length}`)}
+                {fits > 0 && line(button('adornar', `Adornar (${num(fits)})`, () => xmasPlay('adornar', {}, 'Adornó el árbol', out => [out.adornos > 0 && [`−${out.adornos} adornos`, 'cosa'], out.troncos > 0 && [`−${out.troncos} troncos`, 'cosa']], 'adorno'), true))}
+              </Box>
+            </Box>,
+            x.prize ? good('✓ Árbol completo, premio cobrado')
+              : row(face('navidad', colorOn(), 28) ?? 'navidad', 'Premio del árbol', percent >= 100 ? button('premio-arbol', 'Cobrar', () => xmasPlay('premioArbol', {}, 'Completó el árbol', out => [coinsBit(out.coins), ...itemBits(out.items)], 'estrella'), true) : null, `${num(prize.coins)} monedas, ${countOf(prize.box, 2)} y el gorro de Navidad`),
+          )}
+          {card(
+            row('calendario', 'Calendario', calendarReady(x, now) ? button('calendario', `Abrir día ${x.days + 1}`, () => xmasPlay('calendario', {}, `Día ${x.days + 1} del calendario`, out => [coposBit(out.copos), [`+1 ${PRESENTS[out.gift]!.toLowerCase()}`, 'cosa']], 'calendario'), true) : good('✓ Mañana hay otro'), 'Un premio por día'),
+            row('copo', `Copos (${num(x.copos)})`, null, 'Copos y regalos salen al jugar'),
+          )}
+          {title('Regalos', 'Juntando 5 se arma uno mejor')}
+          {card(
+            ...PRESENTS.map((name, tier) => {
+              const own = x.gifts[tier]!
+              const n = Math.min(own, 50)
+              const unwrapped = (much: number) => xmasPlay('abrirNavidad', { tier, n: much }, much === 1 ? `Abrió 1 ${name.toLowerCase()}` : `Abrió ${much} regalos`, out => [adornosBit(out.adornos), coinsBit(out.coins), coposBit(out.copos), ...itemBits(out.items)], `regalo${tier}`)
+              return row(`regalo${tier}`, `${name} (${num(own)})`, line(own > 0 && button(`navidad-${tier}`, 'Abrir', () => unwrapped(1)), own > 1 && button(`navidad-${tier}-todo`, `×${n}`, () => unwrapped(n))),
+                tier < 3 && own >= JOIN.n ? line(button(`armar-${tier}`, `Juntar ${JOIN.n} (${JOIN.copos[tier]} copos)`, () => x.copos >= JOIN.copos[tier]! ? xmasPlay('armarNavidad', { tier }, 'Armó un regalo mejor', () => [[`+1 ${PRESENTS[tier + 1]!.toLowerCase()}`, 'cosa']], `regalo${tier + 1}`) : tell($, `Faltan ${JOIN.copos[tier]! - x.copos} copos para armarlo.`))) : undefined)
+            }),
+          )}
+          {title('La estrella', 'Una punta por tarea')}
+          {card(...TASKS.map((t, i) => row('estrella', t.text, taskDone(x, i) >= t.n ? good('✓ Lista') : dim(`${taskDone(x, i)}/${t.n}`))))}
+          {title('Tienda de copos', `Tenés ${num(x.copos)}`)}
+          {card(...XMAS_SHOP.map(it => {
+            const picture = { adornos: 'adorno', pocion: 'pocion', raro: 'regalo1', caja2: 'caja2', reno: 'reno' }[it.id]
+            const mine = it.id === 'reno' && ownsHat(game, 'reno')
+            return row(it.id === 'reno' ? face('reno', colorOn(), 24) ?? 'reno' : picture, it.label, mine ? good('✓ Ya los tenés') : x.copos < it.copos ? dim(`${it.copos} copos`) : button(`copos-${it.id}`, `${it.copos} copos`, () => xmasPlay('comprarNavidad', { id: it.id }, it.label, () => [[`−${it.copos} copos`, 'xp']], it.id === 'reno' ? 'copo' : picture)), it.id === 'reno' ? 'Un sombrero, queda para siempre' : undefined)
+          }))}
+          {dim('Los regalos y los copos se pierden cuando termina. Los sombreros quedan.')}
+        </Box>
+      )
+    }
     /** What happened, the latest first, a card for each day. */
     const history = () => {
       const tone = { vida: 'error', xp: '#5b9bd5', monedas: '#d9a13b', cosa: 'success' }
@@ -3992,7 +4077,7 @@ export const register: Register = on => {
             {updateError !== '' && <Text size="footnote">{updateError}</Text>}
           </Box>
         )}
-        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history }[bagTab]()}
+        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas }[bagTab]()}
       </Box>
     )
     bagDrawn = { sign, tree }

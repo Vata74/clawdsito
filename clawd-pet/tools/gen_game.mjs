@@ -589,6 +589,13 @@ function round(draw, kind) {
   return out
 }
 
+/** El Clawd de un amigo: el mismo cuerpo, mirando para el otro lado y con otro color. */
+const rival = (g, t) => {
+  const own = blank(), paint = { [C.skin]: C.water, [C.shade]: C.waterDark }
+  hero(own, 0, { deg: 95, hx: 28, hy: 24, top: 24 + Math.floor(t / 4) % 2 })
+  own.forEach((row, y) => row.forEach((c, x) => c && dot(g, 59 - x, y, paint[c] ?? c)))
+}
+
 /** Lo encontrado salta de los escombros por arriba de Clawd, que lo ataja con su salto oficial. */
 function loot(ore, { art: drawing, key }, ground) {
   return Array.from({ length: 16 }, (_, i) => {
@@ -672,6 +679,7 @@ const CLIPS = {
 for (const name of Object.keys(MONSTERS)) CLIPS[`Hunt_${name}`] = { fps: 12, frames: hunt(name), blocks: true }
 for (const [name, draw] of Object.entries(BEASTS)) CLIPS[`Win_${name}`] = { fps: 12, frames: round(draw, 'Win'), blocks: true }
 DRAGONS.forEach((draw, i) => { for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon${i + 1}`] = { fps: 12, frames: round(draw, kind), blocks: true } })
+for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_rival`] = { fps: 12, frames: round(rival, kind), blocks: true }
 const WHERE = { tronco: GROUND.stump, epico: GROUND.stump, super: GROUND.stump, mega: GROUND.stump, hiper: GROUND.stump, ultra: GROUND.stump, pez: GROUND.pond, dorado: GROUND.pond, pezepico: GROUND.pond, rubi: GROUND.rocks }
 for (const [name, drawing] of Object.entries({ ...THINGS, moneda: ICONS.moneda })) CLIPS[`Loot_${name}`] = { fps: 12, frames: loot(name, drawing, WHERE[name] ?? (() => {})), blocks: true }
 

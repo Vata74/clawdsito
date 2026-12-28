@@ -36,3 +36,37 @@ alter table public.players enable row level security;
 alter table public.fights enable row level security;
 revoke all on public.groups, public.players, public.fights from anon, authenticated;
 grant select, insert, update, delete on public.groups, public.players, public.fights to service_role;
+
+-- duelos y regalos
+create table public.duels (
+  id bigint generated always as identity primary key,
+  group_id bigint not null references public.groups on delete cascade,
+  host bigint not null references public.players on delete cascade,
+  guest bigint not null references public.players on delete cascade,
+  status text not null default 'espera' check (status in ('espera','pelea','fin','cancelada')),
+  state jsonb not null,
+  version int not null default 0,
+  updated_at timestamptz not null default now(),
+  check (host <> guest)
+);
+create index duels_group on public.duels (group_id);
+create index duels_host on public.duels (host);
+create index duels_guest on public.duels (guest);
+create table public.gifts (
+  id bigint generated always as identity primary key,
+  group_id bigint not null references public.groups on delete cascade,
+  giver bigint references public.players on delete set null,
+  taker bigint not null references public.players on delete cascade,
+  nonce text not null unique, -- lo pone el mod: reintentar un envío no lo duplica
+  what text not null,         -- 'monedas' o el id del objeto
+  n bigint not null check (n > 0),
+  value bigint not null check (value > 0),
+  created_at timestamptz not null default now()
+);
+create index gifts_group on public.gifts (group_id);
+create index gifts_giver on public.gifts (giver);
+create index gifts_taker on public.gifts (taker, id);
+alter table public.duels enable row level security;
+alter table public.gifts enable row level security;
+revoke all on public.duels, public.gifts from anon, authenticated;
+grant select, insert, update, delete on public.duels, public.gifts to service_role;

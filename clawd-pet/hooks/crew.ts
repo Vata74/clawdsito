@@ -1,24 +1,38 @@
 /** El grupo de amigos: lo que se le pide al servidor y lo que contesta. El código del servidor está en /server. */
 import type { DuoMove, Role } from './duo'
+import { WEAPONS } from './duel'
+import type { Weapon } from './duel'
 export const CREW_URL = 'https://roufiqhgiugmurwuxtqy.supabase.co/functions/v1/clawd'
-export type Friend = { id: number; nick: string; level: number; area: number; attack: number; defense: number; ready: boolean; doing: string; ago: number }
+export type Friend = { id: number; nick: string; level: number; area: number; attack: number; defense: number; ready: boolean; doing: string; ago: number; duelWait: number }
+export type OpenDuel = { id: number; status: 'espera' | 'pelea'; mine: boolean; other: number; weapons: Weapon[]; picked: Weapon | ''; left: number }
+export type PastDuel = { id: number; other: number; hit: number; back: number; weapon: Weapon | ''; against: Weapon | ''; xp: number; coins: number }
 export type DuoFight = {
   id: number; status: 'espera' | 'pelea' | 'gana' | 'pierde'; role: Role; mine: boolean; other: number
   round: number; charge: number; life: Record<Role, number>; text: string; shielded: boolean; picked: boolean; waiting: boolean
 }
-export type Crew = { me: number; nick: string; name: string; code: string; players: Friend[]; fight: DuoFight | null }
+export type Crew = { me: number; nick: string; name: string; code: string; players: Friend[]; fight: DuoFight | null
+  ended: { id: number; won: boolean; other: number; text: string } | null
+  duel: OpenDuel | null; duels: PastDuel[]; gifts: { id: number; giver: number; what: string; n: number }[]
+}
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0)
 const text = (s: unknown, max: number) => (typeof s === 'string' ? s.replace(/[<>\n\r]/g, '').slice(0, max) : '')
+const weapon = (w: unknown): Weapon | '' => (typeof w === 'string' && Object.hasOwn(WEAPONS, w) ? (w as Weapon) : '')
+const list = (raw: unknown) => (Array.isArray(raw) ? raw.slice(0, 20) : [])
 /** Lo que mandó el servidor, o null si no tiene la forma esperada. */
 export function asCrew(raw: any): Crew | null {
   if (!count(raw?.me) || !Array.isArray(raw.players) || !raw.group) return null
   const f = raw.fight
+  const d = raw.duel
   return {
     me: count(raw.me), nick: text(raw.nick, 20), name: text(raw.group.name, 30), code: text(raw.group.code, 20),
     players: raw.players.slice(0, 20).map((p: any) => ({
       id: count(p?.id), nick: text(p?.nick, 20), level: count(p?.level), area: count(p?.area), attack: count(p?.attack), defense: count(p?.defense),
-      ready: p?.ready === true, doing: text(p?.doing, 40), ago: count(p?.ago),
+      ready: p?.ready === true, doing: text(p?.doing, 40), ago: count(p?.ago), duelWait: count(p?.duelWait),
     })),
+    ended: raw.ended ? { id: count(raw.ended.id), won: raw.ended.won === true, other: count(raw.ended.other), text: text(raw.ended.text, 300) } : null,
+    duel: d && ['espera', 'pelea'].includes(d.status) ? { id: count(d.id), status: d.status, mine: d.mine === true, other: count(d.other), weapons: list(d.weapons).map(weapon).filter(w => w !== '') as Weapon[], picked: weapon(d.picked), left: count(d.left) } : null,
+    duels: list(raw.duels).map((p: any) => ({ id: count(p?.id), other: count(p?.other), hit: count(p?.hit), back: count(p?.back), weapon: weapon(p?.weapon), against: weapon(p?.against), xp: count(p?.xp), coins: count(p?.coins) })),
+    gifts: list(raw.gifts).map((p: any) => ({ id: count(p?.id), giver: count(p?.giver), what: text(p?.what, 20), n: count(p?.n) })).filter(p => p.n > 0),
     fight: f && ['espera', 'pelea', 'gana', 'pierde'].includes(f.status) && ['ataca', 'defiende'].includes(f.role) ? {
       id: count(f.id), status: f.status, role: f.role, mine: f.mine === true, other: count(f.other), round: count(f.round), charge: count(f.charge),
       life: { ataca: count(f.life?.ataca), defiende: count(f.life?.defiende) }, text: text(f.text, 300), shielded: f.shielded === true, picked: f.picked === true, waiting: f.waiting === true,

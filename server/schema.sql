@@ -150,3 +150,24 @@ create index friends_high on public.friends (high);
 alter table public.friends enable row level security;
 revoke all on public.friends from anon, authenticated;
 grant select, insert, update, delete on public.friends to service_role;
+
+-- eventos al azar: terminan solos por hora, y cada uno cobra lo suyo la próxima vez que se mira su partida
+create table public.events (
+  id bigint generated always as identity primary key,
+  group_id bigint not null references public.groups on delete cascade,
+  host bigint not null references public.players on delete cascade,
+  kind text not null,
+  players bigint[] not null,
+  version int not null default 0,
+  created_at timestamptz not null default now(),
+  ends_at timestamptz not null
+);
+create index events_group on public.events (group_id);
+create index events_host on public.events (host, ends_at);
+create index events_players on public.events using gin (players);
+alter table public.events enable row level security;
+revoke all on public.events from anon, authenticated;
+grant select, insert, update, delete on public.events to service_role;
+
+-- el dragón de Navidad es el 20
+alter table public.parties drop constraint parties_dungeon_check, add constraint parties_dungeon_check check (dungeon between 0 and 8 or dungeon = 20);

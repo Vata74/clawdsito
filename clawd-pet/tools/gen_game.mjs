@@ -144,6 +144,7 @@ const ICONS = {
   regalo2: { art: ['..rr.rr..', '...rrr...', 'wgggrggGG', 'rrrrrrrrr', '.gggrggG.', '.gggrggG.', '.GGGrGGG.'], key: { r: 'gemLight', w: 'plumLight', g: 'plum', G: 'plumDark' } },
   regalo3: { art: ['..rr.rr..', '...rrr...', 'wgggrggGG', 'rrrrrrrrr', '.gggrggG.', '.gggrggG.', '.GGGrGGG.'], key: { r: 'red', w: 'sparkLight', g: 'spark', G: 'goldDark' } },
   mision: { art: ['.kkkkkkkk.', 'kwwwwwwwwk', 'kwggggggwk', 'kwwwwwwwwk', 'kwggggwwwk', 'kwwwwwwwwk', 'kwwwwrrwwk', 'kwwwwrRwwk', '.kkkkrRkk.', '.....r.R..'], key: { k: 'woodDark', w: 'gemLight', g: 'metalDark', r: 'red', R: 'redDark' } },
+  caramelo: { art: ['.y.....y....', '.yy...yy....', '..rrwwr.....', '.rrwwrrr....', '.rwwkwrrw...', 'RrwrrrwwrrwR', 'RwwrrwwrrwkR', 'RrrwwrwgwgwR', 'RrwwRgggg...', '.wwrrwgwg...', '.RrrwwrrR...', '..RRRRRRR...'], key: { r: 'red', R: 'redDark', w: 'gemLight', y: 'spark', k: 'eye', g: 'gemDark' } },
   copo: { art: ['....w....', '.w.wgw.w.', '..w.g.w..', '.w.wgw.w.', 'wgggwgggw', '.w.wgw.w.', '..w.g.w..', '.w.wgw.w.', '....w....'], key: { w: 'waterLight', g: 'water' } },
   adorno: { art: ['...yy...', '...yy...', '..gggg..', '.gwwggG.', 'ggwgggGG', 'gggggGGG', '.ggggGG.', '..GGGG..'], key: { y: 'spark', w: 'gemLight', g: 'red', G: 'redDark' } },
   estrella: { art: ['....w....', '....g....', '...wgg...', 'wggggggGG', '.wgggggG.', '..ggggG..', '..gggGG..', '.wgG.gGG.', '.gG...GG.'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark' } },
@@ -707,6 +708,8 @@ const CLIPS = {
 for (const name of Object.keys(MONSTERS)) CLIPS[`Hunt_${name}`] = { fps: 12, frames: hunt(name), blocks: true }
 for (const [name, draw] of Object.entries(BEASTS)) CLIPS[`Win_${name}`] = { fps: 12, frames: round(draw, 'Win'), blocks: true }
 DRAGONS.forEach((draw, i) => { for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon${i + 1}`] = { fps: 12, frames: round(draw, kind), blocks: true } })
+// el de Navidad: 21, para que los de las áreas que falten sigan la cuenta
+for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon21`] = { fps: 12, frames: round(O('dragon', ['gemLight', 'red', 'redDark', 'gemLight'], 1), kind), blocks: true }
 for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_rival`] = { fps: 12, frames: round(rival, kind), blocks: true }
 const WHERE = { tronco: GROUND.stump, epico: GROUND.stump, super: GROUND.stump, mega: GROUND.stump, hiper: GROUND.stump, ultra: GROUND.stump, pez: GROUND.pond, dorado: GROUND.pond, pezepico: GROUND.pond, rubi: GROUND.rocks }
 for (const [name, drawing] of Object.entries({ ...THINGS, moneda: ICONS.moneda })) CLIPS[`Loot_${name}`] = { fps: 12, frames: loot(name, drawing, WHERE[name] ?? (() => {})), blocks: true }

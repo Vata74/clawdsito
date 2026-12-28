@@ -29,6 +29,17 @@ export const DUNGEONS: readonly Dungeon[] = [
   dungeon('Dragón Uwu', 2_500_000, 15_000, 283, [210_000, 310_000], 'esquiva', 55, 282, 459),
 ]
 
+/** El de Navidad se junta aparte: de 2 a 3, de cualquier área, y tienen que quedar todos en pie. Su fuerza sale de quienes pelean. */
+export const CANDY = 20
+const CANDY_DRAGON = dungeon('Dragón de Caramelo', 0, 0, 0, [0, 0], 'cura', 1, 0, 0)
+export const dungeonOf = (i: number): Dungeon | undefined => (i === CANDY ? CANDY_DRAGON : DUNGEONS[i])
+export const mostIn = (i: number) => (i === CANDY ? 3 : PARTY.most)
+/** Tres vueltas de golpes por cabeza; pega según la defensa del grupo y la vida del nivel más alto. */
+const candyOf = (members: readonly Fighter[]) => ({
+  hp: Math.round(3.4 * members.reduce((sum, m) => sum + m.attack, 0)),
+  at: Math.round(members.reduce((sum, m) => sum + m.defense, 0) / members.length + 0.2 * Math.max(...members.map(m => m.max))),
+})
+
 export type Fighter = { attack: number; defense: number; life: number; max: number }
 export type Dragon = { hp: number; max: number; at: number; second: boolean }
 /** Un golpe y la respuesta del dragón, que pega su ataque menos la defensa del que le pegó. */
@@ -79,8 +90,8 @@ export type Member = Fighter & { id: number; nick: string; gone: boolean }
 /** `dungeon`: cuál de los nueve. `turn`: a quién le toca. `step`: cuántos golpes van. `until`: cuándo se acaba el tiempo. */
 export type Party = Dragon & { dungeon: number; members: Member[]; turn: number; step: number; until: number; text: string; end: '' | 'gana' | 'pierde' }
 export function newParty(dungeon: number, members: Member[], now: number): Party {
-  const { hp, at } = DUNGEONS[dungeon]!
-  const max = Math.round(hp * PARTY.hp[members.length]!)
+  const { hp, at } = dungeon === CANDY ? candyOf(members) : DUNGEONS[dungeon]!
+  const max = Math.round(hp * (dungeon === CANDY ? 1 : PARTY.hp[members.length]!))
   return { dungeon, members, hp: max, max, at, second: false, turn: members[0]!.id, step: 0, until: now + members.length * PARTY.minutes * 60_000, text: '', end: '' }
 }
 /** Le pasa el turno al siguiente que siga en pie; si no queda nadie, perdieron. */
@@ -92,10 +103,11 @@ function pass(p: Party): Party {
 /** El golpe de quien tiene el turno; null si no le toca o no puede. */
 export function hitParty(p: Party, id: number, step: number, move: Move, random: () => number = Math.random): Party | null {
   const me = p.members.find(m => m.id === id)
-  const dungeon = DUNGEONS[p.dungeon]!
+  const dungeon = dungeonOf(p.dungeon)!
   if (p.end || !me || p.turn !== id || p.step !== step || !dungeon.moves.includes(move)) return null
   const { life, dragon, text } = clash(me, p, dungeon.name, move, random)
   const next: Party = { ...dragon, step: step + 1, members: p.members.map(m => (m.id === id ? { ...m, life } : m)), text: `${me.nick}: ${text}${life ? '' : ` ${me.nick} cayó.`}` }
+  if (p.dungeon === CANDY && !life) return { ...next, end: 'pierde', text: `${next.text} Tenían que quedar todos en pie.` }
   return next.hp === 0 ? { ...next, end: 'gana' } : pass(next)
 }
 /** Alguien se va en plena pelea: para esa persona es perder, y los demás siguen. */
@@ -103,6 +115,7 @@ export function leaveParty(p: Party, id: number): Party {
   const me = p.members.find(m => m.id === id)
   if (p.end || !me || me.gone) return p
   const next = { ...p, step: p.step + 1, members: p.members.map(m => (m.id === id ? { ...m, gone: true } : m)), text: `${me.nick} se fue de la pelea.` }
+  if (p.dungeon === CANDY) return { ...next, end: 'pierde' }
   return p.turn === id || !next.members.some(m => m.life > 0 && !m.gone) ? pass(next) : next
 }
 /** Ganan todos los que se quedaron, también los que cayeron. */

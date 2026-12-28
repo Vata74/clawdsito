@@ -1,0 +1,43 @@
+/**
+ * Los eventos al azar: aparecen mientras alguien juega y sus amigos se pueden sumar. Cuantos más son, mejor
+ * el premio, que es para todos. Este archivo corre también en el servidor.
+ */
+import type { Item, Items } from './world.ts'
+import { BOXES } from './world.ts'
+
+export type EventKind = keyof typeof EVENTS
+/** `from`: con qué jugada aparece y con qué chance; `job`, si hace falta un trabajo en especial. */
+export const EVENTS = {
+  lluvia: { label: 'Lluvia de monedas', join: 'Juntar', icon: 'moneda', from: { cazar: 0.008, trabajar: 0.015, cultivar: 0.03 }, job: '' },
+  arbol: { label: 'Árbol épico', join: 'Talar', icon: 'epico', from: { trabajar: 0.05 }, job: 'talar' },
+  megalodon: { label: 'Megalodón', join: 'Pescar', icon: 'dorado', from: { trabajar: 0.05 }, job: 'pescar' },
+  caja: { label: 'Caja misteriosa', join: 'Abrir', icon: 'caja2', from: { cazar: 0.012 }, job: '' },
+  jefe: { label: 'Jefe legendario', join: 'Pelear', icon: 'dragon', from: { aventura: 0.12 }, job: '' },
+} as const
+export const EVENT = { ms: 15 * 60_000, gap: 45 * 60_000, most: 10 } as const
+export const isEvent = (kind: unknown): kind is EventKind => typeof kind === 'string' && Object.hasOwn(EVENTS, kind)
+/** El evento que trae esta jugada; casi siempre, ninguno. */
+export function drawEvent(act: string, job: unknown, random: () => number = Math.random): EventKind | null {
+  let at = random()
+  for (const [kind, it] of Object.entries(EVENTS) as [EventKind, { from: Record<string, number>; job: string }][]) {
+    if (it.job && it.job !== job) continue
+    if ((at -= it.from[act] ?? 0) < 0) return kind
+  }
+  return null
+}
+/** Al jefe se le gana más seguido con más gente. */
+export const bossChance = (n: number) => Math.min(0.9, 0.25 + 0.2 * (n - 1))
+export type Prize = { won: boolean; coins: number; items: Items; levels: number }
+/** Lo que se lleva cada uno. `luck` es el mismo número para todos los del evento. */
+export function eventPrize(kind: EventKind, people: number, area: number, luck: number): Prize {
+  const n = Math.max(1, Math.min(EVENT.most, people))
+  const more = 1 + 0.5 * (n - 1)
+  const got = (coins: number, items: Partial<Record<Item, number>> = {}, levels = 0, won = true): Prize => ({ won, coins: Math.round(coins), items: items as Items, levels })
+  switch (kind) {
+    case 'lluvia': return got(60 * area ** 3 * more * (0.8 + 0.4 * luck))
+    case 'arbol': return got(0, { tronco: Math.round(12 * more * (1 + luck)), epico: n + 1 })
+    case 'megalodon': return got(0, { pez: Math.round(12 * more * (1 + luck)), dorado: n })
+    case 'caja': return got(0, { [BOXES[Math.min(BOXES.length - 1, n - 1 + (luck > 0.8 ? 1 : 0))]!]: 1 })
+    case 'jefe': return luck < bossChance(n) ? got(100 * area ** 3, {}, 1) : got(0, {}, 0, false)
+  }
+}

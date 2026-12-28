@@ -1,8 +1,10 @@
 import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
+import { CANDY, dungeonOf, mostIn } from './dragons.ts'
+import { bossChance, EVENT, EVENTS, isEvent } from './events.ts'
 import {
   nextStreak, questDone, questPay, treePrize,
-  asGame, attackOf, canCraft, clockText, dailyOf, dealsOf, defenseOf, duoReady, enchantCost, FOOD, fromFirst, has, isGift, JOB_NAMES, JOBS, JUICE, keyOf, listItems, maxLife, needOf, newGame,
+  asGame, attackOf, canCraft, clockText, dailyOf, dealsOf, defenseOf, candyReady, duoReady, enchantCost, FOOD, fromFirst, has, isGift, JOB_NAMES, JOBS, JUICE, keyOf, listItems, maxLife, needOf, newGame,
   num, partyReady, pieceOf, POTION, profileOf, SEED, tierOf, tripRange, waitOf, weeklyOf, worthOf,
 } from './game.ts'
 import type { Game, GiftKind, Job, Wait } from './game.ts'
@@ -1704,7 +1706,7 @@ const COMMANDS = [
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
-  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
+  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
 ] as const
 
 // 'partida' and 'game' are where the first version of the game kept its save: read once, then left
@@ -1804,6 +1806,10 @@ async function trade($: Dollar, act: string, args: Record<string, unknown> = {})
     $.ui.log(`clawdsito: game save failed: ${err}`)
   }
   if (playError && act !== 'respuesta') tell($, playError)
+  if (out?.event && isEvent(out.event)) {
+    tell($, `${nameOf()} encontró: ${EVENTS[out.event].label.toLowerCase()}. Tus amigos se pueden sumar: cuantos más, mejor el premio.`)
+    void readCrew($)
+  }
   if (out?.mission) tell($, '¡Misión cumplida! El premio está en Jugar, en el menú.')
   $.ui.invalidate('ui.render')
   return out
@@ -2086,9 +2092,9 @@ let lookPart: 'color' | 'sombreros' | 'nombre' = 'color'
 let tryTimer: Timer | undefined
 let crewDoing = '' // what Clawd did last, for the friends to see
 let copied = false // Google's code is on the clipboard
-type Seen = { duo: number; party: number; dueled: number; gifted: number }
-let seen: Seen = { duo: 0, party: 0, dueled: 0, gifted: 0 }
-const seenIn = (g: Game): Seen => ({ duo: g.duo, party: g.party, dueled: g.dueled, gifted: g.gifted })
+type Seen = { duo: number; party: number; dueled: number; gifted: number; event: number }
+let seen: Seen = { duo: 0, party: 0, dueled: 0, gifted: 0, event: 0 }
+const seenIn = (g: Game): Seen => ({ duo: g.duo, party: g.party, dueled: g.dueled, gifted: g.gifted, event: g.event })
 let friendOn = 0 // the friend whose page is open in the menu
 let giftFor = 0 // the friend a gift is being picked for
 let gift: { what: GiftKind; n: number } | null = null
@@ -2099,7 +2105,7 @@ const giftStep = (what: GiftKind, n: number) => (what === 'monedas' ? Math.max(1
 let dropFor = 0
 const myTurn = () => crew?.party?.status === 'pelea' && crew.party.turn === crew.me
 /** What waits for this player's answer. */
-const calls = () => Number(crew?.fight?.status === 'espera' && !crew.fight.mine) + Number(!!crew?.duel && (crew.duel.status === 'espera' ? !crew.duel.mine : !crew.duel.picked)) + Number(myTurn()) + Number(!crew?.party && !!crew?.lobbies.length) + (crew?.asks.filter(a => !a.mine).length ?? 0) + (account ? game.boxes.length : 0)
+const calls = () => Number(crew?.fight?.status === 'espera' && !crew.fight.mine) + Number(!!crew?.duel && (crew.duel.status === 'espera' ? !crew.duel.mine : !crew.duel.picked)) + Number(myTurn()) + Number(!crew?.party && !!crew?.lobbies.length) + (crew?.asks.filter(a => !a.mine).length ?? 0) + (account ? game.boxes.length : 0) + openEvents().length
 const friendOf = (id: number) => crew?.players.find(p => p.id === id)?.nick ?? 'tu amigo'
 
 /** One request about the friends; what came back is kept and drawn. Resolves to an error to tell, or ''. */
@@ -2117,12 +2123,13 @@ async function hearCrew($: Dollar, got: any) {
   if (crew) {
     const old = seen
     const latest = (key: keyof Seen, ids: number[]) => Math.max(old[key], ...ids)
-    seen = { duo: latest('duo', [crew.ended?.id ?? 0]), party: latest('party', crew.parties.map(p => p.id)), dueled: latest('dueled', crew.duels.map(d => d.id)), gifted: latest('gifted', crew.gifts.map(g => g.id)) }
+    seen = { duo: latest('duo', [crew.ended?.id ?? 0]), party: latest('party', crew.parties.map(p => p.id)), dueled: latest('dueled', crew.duels.map(d => d.id)), gifted: latest('gifted', crew.gifts.map(g => g.id)), event: latest('event', crew.eventsOver.map(x => x.id)) }
     if (JSON.stringify(seen) !== JSON.stringify(old)) await $.store.set(SEEN, seen).catch(() => {})
     fightMoved($, before?.fight)
     fightEnded($, old)
     partyMoved($, before, old)
     takeNews($, before, old, level)
+    eventsMoved($, before, old, level)
   }
   $.ui.invalidate('ui.render')
 }
@@ -2153,13 +2160,13 @@ function partyMoved($: Dollar, before: Crew | null, seenBefore: Seen) {
   const { party, lobbies, parties, me } = crew!
   const old = before?.party
   if (party && (party.step !== old?.step || party.status !== old.status || party.members.length !== old.members.length)) crewMovedAt = clockNow()
-  for (const l of lobbies) if (!before?.lobbies.some(b => b.id === l.id)) tell($, `${friendOf(l.host)} te invitó a su grupo contra ${DUNGEONS[l.dungeon]!.name}. Se acepta desde Amigos, en el menú.`)
+  for (const l of lobbies) if (!before?.lobbies.some(b => b.id === l.id)) tell($, `${friendOf(l.host)} te invitó a su grupo contra ${dungeonOf(l.dungeon)!.name}. Se acepta desde Amigos, en el menú.`)
   if (party && old && party.id === old.id && party.status === 'espera') {
     for (const m of party.members) if (m.id !== me && !old.members.some(o => o.id === m.id)) tell($, `${friendOf(m.id)} se sumó al grupo.`)
     for (const id of old.invited) if (party.host === me && !party.invited.includes(id) && !party.members.some(m => m.id === id)) tell($, `${friendOf(id)} no puede sumarse al grupo ahora.`)
   }
   if (party?.status === 'pelea' && !party.members.find(m => m.id === me)?.gone) {
-    const name = DUNGEONS[party.dungeon]!.name
+    const { name } = dungeonOf(party.dungeon)!
     if (old?.status === 'espera') tell($, `Empezó la pelea con ${name}. ${party.turn === me ? 'Te toca pegar primero.' : `Empieza ${friendOf(party.turn)}.`}`)
     else if (old && old.step !== party.step) {
       if (!onJob()) act($, `Fight_dragon${party.dungeon + 1}`, undefined, 'peleando en grupo…', () => {})
@@ -2169,10 +2176,11 @@ function partyMoved($: Dollar, before: Crew | null, seenBefore: Seen) {
   for (const past of parties) {
     if (past.id <= seenBefore.party) continue
     const { coins } = past
-    const { name } = DUNGEONS[past.dungeon]!
-    void jot($, 'dragon', past.won ? `En grupo, venció a ${name}` : `En grupo, cayó contra ${name}`, past.won ? [coinsBit(coins)] : [['Quedó con 1 de vida', 'vida']], '', `grupo-${past.id}`)
+    const { name } = dungeonOf(past.dungeon)!
+    const candy = past.dungeon === CANDY
+    void jot($, 'dragon', past.won ? `En grupo, venció a ${name}` : `En grupo, cayó contra ${name}`, past.won ? [coinsBit(coins), candy && ['+60 copos', 'xp'], candy && ['+1 regalo dorado', 'cosa']] : [['Quedó con 1 de vida', 'vida']], '', `grupo-${past.id}`)
     act($, past.won ? `Win_dragon${past.dungeon + 1}` : 'Dizzy', past.won ? or('confettiCine', 'startHop') : undefined, 'peleando en grupo…', () => say($, past.won ? `¡vencimos a ${name}!` : 'uf, nos ganó', past.won ? '#77c3ab' : '#e06c5a', 6000))
-    tell($, past.won ? `¡Vencieron a ${name}! +${num(coins)} monedas. Se abrió el área ${game.area}.` : `${name} les ganó. ${past.text} ${nameOf()} quedó con 1 de vida y perdió la llave.`)
+    tell($, past.won ? `¡Vencieron a ${name}! +${num(coins)} monedas${candy ? ', 60 copos y un regalo dorado' : `. Se abrió el área ${game.area}`}.` : `${name} les ganó. ${past.text} ${nameOf()} quedó con 1 de vida${candy ? ', pero la llave le queda' : ' y perdió la llave'}.`)
   }
 }
 
@@ -2207,6 +2215,30 @@ function takeNews($: Dollar, before: Crew | null, old: Seen, level: number) {
     react($, or('sparkCine', 'startHop'))
     kick($)
   }
+}
+/** Events of friends this player has not joined yet. */
+const openEvents = () => crew?.events.filter(x => !x.joined && x.people < EVENT.most) ?? []
+/** Events: the ones that showed up, and what the ended ones left. */
+function eventsMoved($: Dollar, before: Crew | null, old: Seen, level: number) {
+  for (const x of openEvents()) if (!before?.events.some(b => b.id === x.id)) tell($, `${friendOf(x.host)} encontró: ${EVENTS[x.kind].label.toLowerCase()}. Sumate desde el menú.`)
+  for (const x of crew!.eventsOver) {
+    if (x.id <= old.event) continue
+    const { label, icon } = EVENTS[x.kind]
+    const bits = [coinsBit(x.coins), ...itemBits(x.items), x.levels > 0 && (['+1 nivel', 'xp'] as Bit)]
+    const got = bits.filter(b => b !== false).map(b => (b as Bit)[0]).join(', ')
+    const many = x.people > 1 ? `, entre ${x.people}` : ''
+    void jot($, 'evento', x.won ? `${label}${many}` : `El jefe legendario escapó${many}`, bits, icon, `evento-${x.id}`)
+    tell($, x.won ? `${label}${many}: ${got}.` : `El jefe legendario escapó${many}. Con más amigos es más fácil.`)
+    act($, x.won ? or('confettiCine', 'startHop') : 'Dizzy', undefined, 'en un evento…', () => { say($, x.won ? got : 'uf, se escapó', x.won ? '#77c3ab' : '#e06c5a', 5000); leveled($, level) })
+  }
+}
+async function joinEvent($: Dollar, id: number): Promise<string> {
+  const x = crew?.events.find(x => x.id === id)
+  const error = await readCrew($, 'evento', { event: id })
+  if (error || !x) return error
+  react($, 'excitedPick')
+  kick($)
+  return `Te sumaste: ${EVENTS[x.kind].label.toLowerCase()}. El premio llega en ${clockText(x.left)}.`
 }
 const giverOf = (id: number) => crew?.players.find(p => p.id === id)?.nick ?? 'Un amigo'
 /** The gift just opened, shown until it is closed. */
@@ -2304,7 +2336,7 @@ const signSvg = (kind: Danger) => {
 
 // --- updating: the plugin asks Claude Code to fetch the new version and to load it ---
 const PLUGIN = 'clawdsito@clawdsito'
-const UPDATE_BY_HAND = 'No se pudo actualizar solo. Escribí /plugin, elegí clawdsito en Installed y Update now; después, /reload-plugins.'
+const UPDATE_BY_HAND = 'No se pudo actualizar solo. Escribí /plugin, elegí clawdsito en Installed y Update now; después, abrí una sesión nueva.'
 let updating = false
 /** Already downloaded, waiting for the person to load it. */
 let fetched = false
@@ -2724,6 +2756,11 @@ export const register: Register = on => {
 
   on('command.run', { command: ['minar', 'talar', 'pescar', 'recoger'] }, async ($, e) => ({ text: await goWork($, e.command as Job) }))
   on('command.run', { command: ['cazar', 'aventura'] }, async ($, e) => ({ text: await goTrip($, e.command as 'cazar' | 'aventura') }))
+  on('command.run', { command: 'evento' }, async $ => {
+    const error = await readCrew($)
+    const next = openEvents()[0]
+    return { text: error || (next ? await joinEvent($, next.id) : crew?.events.length ? 'Ya estás en el evento. El premio llega cuando termina.' : 'No hay ningún evento ahora. Aparecen cazando, trabajando o en una aventura.') }
+  })
   on('command.run', { command: 'mision' }, async $ => ({ text: await goQuest($) }))
   on('command.run', { command: ['diario', 'semanal'] }, async ($, e) => ({ text: await claim($, e.command as 'diario' | 'semanal') }))
   on('command.run', { command: 'curar' }, async $ => ({ text: await goHeal($) }))
@@ -3372,25 +3409,27 @@ export const register: Register = on => {
     const lifeColor = (now: number, full: number) => now < full * 0.3 ? '#e06c5a' : '#77c3ab'
     /** The group this player is in: gathering, or fighting. */
     const partyCard = (p: PartyView) => {
-      const dungeon = DUNGEONS[p.dungeon]!
+      const dungeon = dungeonOf(p.dungeon)!
+      const candy = p.dungeon === CANDY
+      const most = mostIn(p.dungeon)
       const nameIn = (id: number) => id === crew!.me ? 'Vos' : friendOf(id)
       const leave = (label: string) => line(button('dejar', label, () => readCrew($, 'dejar')))
       const lacks = (id: number) => {
         const it = crew!.players.find(f => f.id === id)
-        return !it ? '' : it.area !== p.dungeon + 1 ? `Está en el área ${it.area}` : !it.key ? 'Le falta la llave' : !it.can ? 'Todavía no puede entrar' : id !== crew!.me && it.ago > 120_000 ? 'No está conectado' : ''
+        return !it ? '' : candy && !(id === crew!.me ? candyReady(game, now) : it.candy) ? 'Le falta la llave' : candy ? (id !== crew!.me && it.ago > 120_000 ? 'No está conectado' : '') : it.area !== p.dungeon + 1 ? `Está en el área ${it.area}` : !it.key ? 'Le falta la llave' : !it.can ? 'Todavía no puede entrar' : id !== crew!.me && it.ago > 120_000 ? 'No está conectado' : ''
       }
       if (p.status === 'espera') {
         const hosting = p.host === crew!.me
         return (
           <Box flexDirection="column" rowGap="sm">
-            {title('Grupo para el dragón', `${p.members.length} de ${PARTY.most}`)}
+            {title('Grupo para el dragón', `${p.members.length} de ${most}`)}
             {card(
-              row('dragon', dungeon.name, null, `${num(Math.round(dungeon.hp * PARTY.hp[p.members.length]!))} de vida, pega ${dungeon.at}`),
+              row(candy ? 'caramelo' : 'dragon', dungeon.name, null, candy ? 'Su fuerza depende de quienes pelean' : `${num(Math.round(dungeon.hp * PARTY.hp[p.members.length]!))} de vida, pega ${dungeon.at}`),
               ...p.members.map(m => row(friendFace(m.id, 30), nameIn(m.id), lacks(m.id) ? <Text color="warning" size="footnote">{lacks(m.id)}</Text> : good('✓ Listo'), `${m.life} de vida`)),
               ...p.invited.map(id => row(friendFace(id, 30), friendOf(id), dim('Invitado'), 'Todavía no contestó')),
-              hosting ? (p.members.filter(m => !lacks(m.id)).length > 1 ? line(button('empezar', 'Empezar', () => readCrew($, 'empezar'), true)) : dim(`Invitá a tus amigos del área ${p.dungeon + 1} desde la lista de abajo.`)) : dim(`Empieza cuando ${friendOf(p.host)} quiera.`),
+              hosting ? (p.members.filter(m => !lacks(m.id)).length > 1 ? line(button('empezar', 'Empezar', () => readCrew($, 'empezar'), true)) : dim(candy ? 'Invitá a uno o dos amigos desde la lista de abajo.' : `Invitá a tus amigos del área ${p.dungeon + 1} desde la lista de abajo.`)) : dim(`Empieza cuando ${friendOf(p.host)} quiera.`),
               dim('Pelean los que estén listos cuando empiece.'),
-              dim(`Hay ${String(PARTY.minutes).replace('.', ',')} minutos por persona. Si pierden, cada uno queda con 1 de vida y sin la llave.`),
+              dim(`Hay ${String(PARTY.minutes).replace('.', ',')} minutos por persona. ${candy ? 'Tienen que quedar todos en pie. Si pierden, la llave les queda.' : 'Si pierden, cada uno queda con 1 de vida y sin la llave.'}`),
             )}
             {leave(hosting ? 'Cancelar' : 'Salir del grupo')}
           </Box>
@@ -3402,7 +3441,7 @@ export const register: Register = on => {
         <Box flexDirection="column" rowGap={1}>
           {title('Pelea en grupo', `Quedan ${clockText(p.left)}`)}
           {card(
-            row('dragon', dungeon.name, null, `Cada golpe suyo te saca unos ${Math.max(0, p.at - defenseOf(game))} de vida`),
+            row(candy ? 'caramelo' : 'dragon', dungeon.name, null, `Cada golpe suyo te saca unos ${Math.max(0, p.at - defenseOf(game))} de vida`),
             meter('Vida del dragón', p.hp, p.max, `${num(p.hp)}/${num(p.max)}`, '#c46685'),
             ...p.members.map(m => meter(`${nameIn(m.id)}${m.id === p.turn ? ' (su turno)' : ''}`.replace('Vos (su turno)', 'Vos (tu turno)'), m.gone ? 0 : m.life, m.max || 1, m.gone ? 'se fue' : m.life ? `${m.life}/${m.max}` : 'cayó', lifeColor(m.life, m.max))),
           )}
@@ -3417,12 +3456,12 @@ export const register: Register = on => {
     }
     /** Groups this player was invited to. */
     const lobbyCards = () => crew?.party ? [] : (crew?.lobbies ?? []).map(l => card(
-      row(friendFace(l.host, 34), `${friendOf(l.host)} te invitó a su grupo`, null, `Contra ${DUNGEONS[l.dungeon]!.name}. Van ${l.members.length} de ${PARTY.most}`),
+      row(friendFace(l.host, 34), `${friendOf(l.host)} te invitó a su grupo`, null, `Contra ${dungeonOf(l.dungeon)!.name}. Van ${l.members.length} de ${mostIn(l.dungeon)}`),
       line(button(`sumarse-${l.id}`, 'Aceptar', () => readCrew($, 'sumarse', { party: l.id }), true), button(`declinar-${l.id}`, 'Rechazar', () => readCrew($, 'declinar', { party: l.id }))),
-      !partyReady(game, now) && dim(game.key ? 'Podés sumarte ya; para pelear falta que pase tu espera.' : 'Podés sumarte ya; para pelear te va a hacer falta la llave.'),
+      l.dungeon === CANDY ? !candyReady(game, now) && dim('Podés sumarte ya; para pelear te hace falta la llave de caramelo: 40 copos en Navidad.') : !partyReady(game, now) && dim(game.key ? 'Podés sumarte ya; para pelear falta que pase tu espera.' : 'Podés sumarte ya; para pelear te va a hacer falta la llave.'),
     ))
     const dungeonCard = () => {
-      if (crew?.party) return partyCard(crew.party)
+      if (crew?.party && crew.party.dungeon !== CANDY) return partyCard(crew.party)
       const dungeon = DUNGEONS[game.area - 1]
       if (!dungeon) return stack(title('Último dragón', 'De a dos'), card(dim(LAST), line(button('ir-amigos', 'Ver amigos', openFriends))))
       const wait = waitOf(game, 'calabozo', now)
@@ -3488,6 +3527,7 @@ export const register: Register = on => {
             ),
             game.life < max && game.potions === 0 && !game.items.pan && dim(`Para curarlo, comprá una poción en la tienda: ${POTION} monedas.`),
           )}
+          {eventCards()}
           {xmasCard()}
           {questCard()}
           {title('Pelear', 'Al morir se pierde un nivel')}
@@ -3719,6 +3759,13 @@ export const register: Register = on => {
         {card(...BOOSTS.map(([name, extra, price], i) => row('corazon', `Refuerzo ${name}`, buy(`refuerzo-${name}`, price, () => trade($, 'refuerzo', { i }), game.life >= max + extra ? 'Activo' : ''), `Deja la vida en ${max + extra}`)))}
       </Box>
     )
+    /** Whatever is going on among the friends, to join in one press. */
+    const eventCards = () => (account ? crew?.events ?? [] : []).map(x => {
+      const { label, join, icon: picture } = EVENTS[x.kind]
+      const many = x.people > 1 ? `Ya son ${x.people}` : 'Cuantos más, mejor premio'
+      const about = x.kind === 'jefe' ? `Chance de ganarle: ${Math.round(100 * bossChance(x.people))}%` : many
+      return (x.joined ? card : callCard)(row(picture, label, x.joined ? dim('Adentro') : button(`evento-${x.id}`, join, () => joinEvent($, x.id), true), x.host === crew!.me ? about : `De ${friendOf(x.host)}. ${about}`))
+    })
     /** Seven in a row bring a box; a weekend does not break it. */
     const streakText = (days: number) => days % 7 === 0 && days > 0 ? 'Racha 7/7: trae una caja' : `Racha ${days % 7}/7, al séptimo día trae una caja`
     const questCard = () => {
@@ -3782,6 +3829,12 @@ export const register: Register = on => {
             row('calendario', 'Calendario', calendarReady(x, now) ? button('calendario', `Abrir día ${x.days + 1}`, () => xmasPlay('calendario', {}, `Día ${x.days + 1} del calendario`, out => [coposBit(out.copos), [`+1 ${PRESENTS[out.gift]!.toLowerCase()}`, 'cosa']], 'calendario'), true) : good('✓ Mañana hay otro'), 'Un premio por día'),
             row('copo', `Copos (${num(x.copos)})`, null, 'Copos y regalos salen al jugar'),
           )}
+          {title('Dragón de Caramelo', 'De a 2 o de a 3')}
+          {crew?.party ? (crew.party.dungeon === CANDY ? partyCard(crew.party) : dim('Primero hay que terminar con el otro grupo.')) : card(
+            row('caramelo', 'Ganan si nadie cae', x.key && crew ? button('grupo-caramelo', 'Armar grupo', () => readCrew($, 'invitar', { dungeon: CANDY }).then(error => { if (!error) openFriends() }), true) : null, `${num(1000 * game.area ** 3)} monedas, 60 copos y un regalo dorado`),
+            !x.key && row('llave', 'Hace falta una llave de caramelo', x.copos >= 40 ? button('llave-caramelo', '40 copos', () => xmasPlay('comprarNavidad', { id: 'llave' }, 'Llave de caramelo', () => [['−40 copos', 'vida']], 'llave')) : dim('40 copos')),
+            !crew && line(button('ir-amigos', 'Ver amigos', openFriends)),
+          )}
           {title('Regalos', 'Juntando 5 se arma uno mejor')}
           {card(
             ...PRESENTS.map((name, tier) => {
@@ -3796,9 +3849,9 @@ export const register: Register = on => {
           {card(...TASKS.map((t, i) => row('estrella', t.text, taskDone(x, i) >= t.n ? good('✓ Lista') : dim(`${taskDone(x, i)}/${t.n}`))))}
           {title('Tienda de copos', `Tenés ${num(x.copos)}`)}
           {card(...XMAS_SHOP.map(it => {
-            const picture = { adornos: 'adorno', pocion: 'pocion', raro: 'regalo1', caja2: 'caja2', reno: 'reno' }[it.id]
-            const mine = it.id === 'reno' && ownsHat(game, 'reno')
-            return row(it.id === 'reno' ? face('reno', colorOn(), 24) ?? 'reno' : picture, it.label, mine ? good('✓ Ya los tenés') : x.copos < it.copos ? dim(`${it.copos} copos`) : button(`copos-${it.id}`, `${it.copos} copos`, () => xmasPlay('comprarNavidad', { id: it.id }, it.label, () => [[`−${it.copos} copos`, 'xp']], it.id === 'reno' ? 'copo' : picture)), it.id === 'reno' ? 'Un sombrero, queda para siempre' : undefined)
+            const picture = { llave: 'llave', adornos: 'adorno', pocion: 'pocion', raro: 'regalo1', caja2: 'caja2', reno: 'reno' }[it.id]
+            const mine = it.id === 'reno' ? ownsHat(game, 'reno') : it.id === 'llave' && x.key
+            return row(it.id === 'reno' ? face('reno', colorOn(), 24) ?? 'reno' : picture, it.label, mine ? good(it.id === 'reno' ? '✓ Ya los tenés' : '✓ Ya la tenés') : x.copos < it.copos ? dim(`${it.copos} copos`) : button(`copos-${it.id}`, `${it.copos} copos`, () => xmasPlay('comprarNavidad', { id: it.id }, it.label, () => [[`−${it.copos} copos`, 'xp']], it.id === 'reno' ? 'copo' : picture)), it.id === 'reno' ? 'Un sombrero, queda para siempre' : undefined)
           }))}
           {dim('Los regalos y los copos se pierden cuando termina. Los sombreros quedan.')}
         </Box>
@@ -3981,7 +4034,7 @@ export const register: Register = on => {
       /** Same area, a dragon ahead, and room in this player's own group. */
       const canInvite = (p: Crew['players'][number]) => {
         const group = crew!.party
-        return p.area === game.area && !!DUNGEONS[game.area - 1] && (!group || (group.status === 'espera' && group.host === crew!.me && group.members.length < PARTY.most && !group.members.some(m => m.id === p.id) && !group.invited.includes(p.id)))
+        return (group?.dungeon === CANDY || (p.area === game.area && !!DUNGEONS[game.area - 1])) && (!group || (group.status === 'espera' && group.host === crew!.me && group.members.length < mostIn(group.dungeon) && !group.members.some(m => m.id === p.id) && !group.invited.includes(p.id)))
       }
       const myWait = crew.players.find(p => p.id === crew!.me)?.duelWait ?? 0
       const giftCard = (p: Crew['players'][number]) => {
@@ -4033,7 +4086,7 @@ export const register: Register = on => {
         const deeds = [
           !crew!.duel && (rest ? tile('pelea', 'Duelo', `En ${clockText(rest)}`) : press(`duelo-${p.id}`, 'Duelo', async () => { duelOver = null; const error = await readCrew($, 'duelo', { other: p.id }); if (!error) { friendOn = 0; redraw() } }, tile('pelea', 'Duelo', 'Desafiar'))),
           press(`regalar-${p.id}`, 'Regalar', () => { giftFor = p.id; gift = null; redraw() }, tile('regalo', 'Regalar', 'Elegir qué')),
-          canInvite(p) && press(`invitar-${p.id}`, 'Invitar al grupo', async () => { const error = await readCrew($, 'invitar', { other: p.id }); if (!error) { friendOn = 0; redraw() } }, tile('dragon', 'Dragón', 'En grupo')),
+          canInvite(p) && press(`invitar-${p.id}`, 'Invitar al grupo', async () => { const error = await readCrew($, 'invitar', { other: p.id, ...(crew?.party?.dungeon === CANDY ? { dungeon: CANDY } : {}) }); if (!error) { friendOn = 0; redraw() } }, tile('dragon', 'Dragón', 'En grupo')),
           both && press(`retar-ataca-${p.id}`, 'Dragón: atacar yo', () => { friendOn = 0; return readCrew($, 'retar', { other: p.id, role: 'ataca' }) }, tile('espada', 'Dragón', 'Atacar yo')),
           both && press(`retar-defiende-${p.id}`, 'Dragón: defender yo', () => { friendOn = 0; return readCrew($, 'retar', { other: p.id, role: 'defiende' }) }, tile('escudo', 'Dragón', 'Defender yo')),
         ].filter(Boolean)
@@ -4074,6 +4127,7 @@ export const register: Register = on => {
       ))
       return (
         <Box flexDirection="column" rowGap={1}>
+          {eventCards()}
           {presents()}
           {duelCard()}
           {fightCard()}
@@ -4120,7 +4174,7 @@ export const register: Register = on => {
           <Box flexDirection="column" rowGap="sm" paddingX="sm" paddingY="sm" borderStyle="round" borderColor="#efb154" backgroundColor={e.surface === 'terminal' ? undefined : '#efb15433'}>
             <Box flexDirection="row" columnGap={1} alignItems="center">
               {signIcon('precaucion', 2)}
-              {stack(<Text weight="bold" color="#efb154">{fetched ? 'Ya se instaló. Falta un paso' : 'Hay una versión nueva'}</Text>, <Text size="footnote">{fetched ? `${typed ? 'Pegá' : 'Escribí'} /reload-plugins en el chat y apretá Enter.${typed ? ' Ya está copiado.' : ''}` : updating ? 'Actualizando, tarda unos segundos…' : 'Tu partida sigue igual.'}</Text>)}
+              {stack(<Text weight="bold" color="#efb154">{fetched ? 'Ya se instaló. Falta un paso' : 'Hay una versión nueva'}</Text>, <Text size="footnote">{fetched ? `${typed ? 'Pegá' : 'Escribí'} /reload-plugins en el chat${typed ? ' (ya está copiado)' : ''}. Si no lo acepta, abrí una sesión nueva.` : updating ? 'Actualizando, tarda unos segundos…' : 'Tu partida sigue igual.'}</Text>)}
             </Box>
             {!updating && !fetched && line(button('actualizar-clawd', 'Actualizar ahora', () => { void updateSelf($) }, true))}
             {updateError !== '' && <Text size="footnote">{updateError}</Text>}

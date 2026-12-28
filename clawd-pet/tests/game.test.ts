@@ -3,19 +3,20 @@ import { expect, mock, test } from 'claude-code/testing'
 import { addTale, asTales } from '../hooks/diary.ts'
 import {
   asGame, attackOf, buyBoost, buyBox, buyKey, buyPotions, collect, cook, craft, daily, dealsOf, defenseOf, duoReady, enchant, enter, farm, fromFirst, heal, JOB_NAMES, JOBS, join, JUICE,
-  QUESTS, questDone, tierOf, learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuels, cashDuo, cashParty, profileOf, takeGifts, giveAway, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
+  candyReady, cashEvent, QUESTS, questDone, tierOf, learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuels, cashDuo, cashParty, profileOf, takeGifts, giveAway, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
 } from '../hooks/game.ts'
 import { AREAS, areaOf, BOXES, countOf, DUNGEONS, GEAR, ITEMS, KINDS, PARTS } from '../hooks/world.ts'
 import { parseSong, songLine } from '../hooks/music.ts'
 
 import { play } from '../hooks/play.ts'
+import { bossChance, drawEvent, EVENT, eventPrize, EVENTS } from '../hooks/events.ts'
 import { dyeCost, HAT_LIST, ownsHat } from '../hooks/looks.ts'
 import { WARDROBE } from '../hooks/wardrobe.ts'
 import { asXmas, daysLeft, JOIN, PRESENTS, seasonOf, starOf, TASKS, TREE, treeArt, treeOf, XMAS_SHOP } from '../hooks/xmas.ts'
 import { newDuo, pickDuo } from '../hooks/duo.ts'
 import { drawWeapons, duelHit, duelPrize } from '../hooks/duel.ts'
 import type { Duo, DuoMove } from '../hooks/duo.ts'
-import { hitParty, leaveParty, newParty, partyWon } from '../hooks/dragons.ts'
+import { CANDY, hitParty, leaveParty, mostIn, newParty, partyWon } from '../hooks/dragons.ts'
 import type { Member, Party } from '../hooks/dragons.ts'
 import { GAME_SPRITES, ICONS } from '../hooks/game-sprites.ts'
 
@@ -538,7 +539,7 @@ const KEY = 'S'.repeat(40)
 function server(on: any, w: ReturnType<typeof world>, mine?: any) {
   const s = {
     asked: [] as any[], up: true, gone: false, lost: false, refuse: '', signed: false, circle: true, game: mine ? asGame(mine) : newGame(), random: () => 0.5, now: () => w.clock.now() + 3_600_000,
-    asks: [] as any[], more: [] as any[],
+    asks: [] as any[], more: [] as any[], events: [] as any[], eventsOver: [] as any[], trigger: '',
     duel: null as any, duels: [] as any[], gifts: [] as any[], group: null as any, state: null as Party | null, past: [] as any[], given: new Map<string, any>(), fight: null as any, duo: newDuo() as Duo,
     beto: { id: 2, nick: 'Beto', level: 70, area: 10, attack: 400, defense: 400, ready: true, can: true, key: true, doing: 'pescando', ago: 5000, name: 'Pinza', color: '#3dbec4', hat: 'vikingo' },
   }
@@ -573,7 +574,7 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
       s.given.set(body.nonce, body)
       if (s.lost) { s.lost = false; throw new Error('se cortó antes de la respuesta') }
     }
-    if (body.op === 'invitar') { s.group ??= { id: 7, status: 'espera', host: 1, dungeon: s.game.area - 1, in: [1], invited: [] }; if (body.other) s.group.invited.push(body.other) }
+    if (body.op === 'invitar') { s.group ??= { id: 7, status: 'espera', host: 1, dungeon: body.dungeon ?? s.game.area - 1, in: [1], invited: [] }; if (body.other) s.group.invited.push(body.other) }
     if (body.op === 'sumarse') { s.group.in = [2, 1]; s.group.invited = [] }
     if (body.op === 'declinar') s.group = null
     if (body.op === 'dejar') s.group = null
@@ -599,13 +600,14 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
     const out = body.op === 'jugada' ? play(s.game, body.act, body.args, s.now(), s.random) : null
     if (out) s.game = out.game
     const shown = { now: s.now(), game: { ...s.game, quiz: s.game.quiz && { ...s.game.quiz, answer: '' } }, ...(body.op === 'esperar' ? { secret: KEY, note: '' } : {}) }
-    if (body.op === 'jugada') return say(200, { ...shown, out: out && { ...out, game: undefined } })
+    if (body.op === 'jugada') return say(200, { ...shown, out: out && { ...out, game: undefined, ...(s.trigger ? { event: s.trigger } : {}) } })
+    if (body.op === 'evento') s.events = s.events.map(x => (x.id === body.event ? { ...x, joined: true, people: x.people + 1 } : x))
     if (!s.circle) return say(200, shown)
     return say(200, {
       ...shown, me: 1, nick: 'Vale', group: { name: 'Amigos' }, players: [{ ...profileOf(s.game, s.now()), id: 1, nick: 'Vale', ago: 0 }, s.beto, ...s.more], asks: s.asks,
       party: s.group?.in.includes(1) ? { ...s.group, ...(s.group.status === 'pelea' ? { ...s.state, left: 290_000 } : { members: s.group.in.map(fighter) }) } : null,
       lobbies: s.group && !s.group.in.includes(1) ? [{ ...s.group, members: s.group.in.map(fighter) }] : [], parties: s.past.filter(p => p.id > body.seen?.party),
-      duel: s.duel, duels: s.duels.filter(d => d.id > body.seen?.dueled), gifts: s.gifts.filter(g => g.id > body.seen?.gifted),
+      duel: s.duel, duels: s.duels.filter(d => d.id > body.seen?.dueled), gifts: s.gifts.filter(g => g.id > body.seen?.gifted), events: s.events, eventsOver: s.eventsOver.filter(x => x.id > body.seen?.event),
       ended: over && s.fight.id > body.seen?.duo ? { id: s.fight.id, won: s.fight.status === 'gana', other: 2, text: s.duo.text, coins: 250_000 } : null,
       fight: s.fight && { ...s.fight, round: s.duo.round, charge: s.duo.charge, life: s.duo.life, text: s.duo.text, shielded: s.duo.shielded, picked: false, waiting: true },
     })
@@ -1040,7 +1042,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 57
+  let build = 58
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1550,5 +1552,115 @@ test('la misión en el menú: pedirla y dejarla', async ($, on) => {
   expect(w.game().quest).not.toBe(null)
   await bag.press({ key: 'dejar-mision' })
   expect(w.game().quest).toBe(null)
+  await bag.unmount()
+})
+
+test('eventos: cada jugada trae los suyos, y el premio crece con la gente', () => {
+  const kinds = (act: string, job = '') => new Set(Array.from({ length: 4000 }, (_, i) => drawEvent(act, job, () => i / 4000)))
+  expect(kinds('cazar')).toEqual(new Set(['lluvia', 'caja', null]))
+  expect(kinds('trabajar', 'talar')).toEqual(new Set(['lluvia', 'arbol', null]))
+  expect(kinds('trabajar', 'pescar')).toEqual(new Set(['lluvia', 'megalodon', null]))
+  expect(kinds('aventura')).toEqual(new Set(['jefe', null]))
+  expect(kinds('vender')).toEqual(new Set([null]))
+  for (const kind of Object.keys(EVENTS) as (keyof typeof EVENTS)[]) for (let n = 1; n < EVENT.most; n++) {
+    const worth = (people: number) => { const p = eventPrize(kind, people, 3, 0.2); return p.coins + Object.entries(p.items).reduce((sum, [id, many]) => sum + many! * (id.startsWith('caja') ? 10_000 * (1 + Number(id.at(-1))) : 1), 0) }
+    expect(worth(n)).toBeGreaterThan(0)
+    expect(worth(n + 1)).toBeGreaterThanOrEqual(worth(n))
+  }
+  expect(bossChance(1) < bossChance(3)).toBe(true)
+  expect(eventPrize('jefe', 1, 3, 0.99).won).toBe(false)
+})
+
+test('un evento se cobra una sola vez, y el jefe sube un nivel justo', () => {
+  const before = at(3, { level: 12, xp: 500 })
+  const out = cashEvent(before, { id: 9, kind: 'jefe', people: 3, luck: 0 })!
+  expect([out.game.level, out.game.xp, out.game.event, out.game.done.evento]).toEqual([13, 500, 9, 1])
+  expect(cashEvent(out.game, { id: 9, kind: 'jefe', people: 3, luck: 0 })).toBe(null)
+  expect(asGame(JSON.parse(JSON.stringify(out.game)))).toEqual(out.game)
+})
+
+test('un amigo encuentra un evento: avisa, se suma con un botón y el premio se cuenta una vez', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(3))
+  s.events = [{ id: 4, kind: 'lluvia', host: 2, people: 1, joined: false, left: 600_000 }]
+  await boot($)
+  await w.clock.advance(100)
+  const told = (text: RegExp) => w.toasts.filter(t => text.test(t.text)).length
+  expect(told(/Beto encontró: lluvia de monedas/)).toBe(1)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await bag.press({ key: 'evento-4' })
+  expect(s.asked.some(a => a.op === 'evento' && a.event === 4)).toBe(true)
+  expect(await bag.find({ type: 'Text', text: /^Adentro$/ })).toBeDefined()
+  s.events = []
+  s.eventsOver = [{ id: 4, kind: 'lluvia', people: 2, won: true, coins: 1234, levels: 0, items: {} }]
+  await w.clock.advance(70_000)
+  await w.clock.advance(70_000)
+  expect(told(/Lluvia de monedas, entre 2: \+1\.234 monedas/)).toBe(1)
+  expect(told(/Beto encontró/)).toBe(1)
+  await bag.unmount()
+})
+
+test('si una jugada trae un evento, se cuenta y se vuelve a mirar a los amigos', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(3))
+  s.trigger = 'arbol'
+  await boot($)
+  await w.clock.advance(100)
+  const looks = s.asked.filter(a => a.op === 'ver').length
+  await run($, 'talar')
+  expect(w.toasts.some(t => /encontró: árbol épico/.test(t.text))).toBe(true)
+  await w.clock.advance(100)
+  expect(s.asked.filter(a => a.op === 'ver').length).toBeGreaterThan(looks)
+})
+
+test('el Dragón de Caramelo: se gana seguido si todos se cuidan, y si cae uno pierden todos', () => {
+  const one = (id: number, level: number): Member => ({ id, nick: `J${id}`, attack: level * 3, defense: level * 3, life: 95 + 5 * level, max: 95 + 5 * level, gone: false })
+  let seed = 7
+  const random = () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647
+  for (const team of [[one(1, 5), one(2, 5)], [one(1, 12), one(2, 14), one(3, 12)], [one(1, 40), one(2, 45)]]) {
+    let wins = 0
+    for (let i = 0; i < 200; i++) {
+      let p: Party = newParty(CANDY, team, 0)
+      while (!p.end) { const me = p.members.find(m => m.id === p.turn)!; p = hitParty(p, me.id, p.step, me.life < me.max * 0.45 ? 'cura' : 'mordida', random)! }
+      if (p.end === 'gana') wins++
+    }
+    expect(wins).toBeGreaterThan(120)
+    expect(wins).toBeLessThan(200)
+  }
+  const frail = newParty(CANDY, [{ ...one(1, 12), life: 1, defense: 0 }, one(2, 12)], 0)
+  expect(hitParty(frail, 1, 0, 'mordida', () => 0.5)!.end).toBe('pierde')
+  expect(leaveParty(newParty(CANDY, [one(1, 12), one(2, 12)], 0), 2).end).toBe('pierde')
+  expect(mostIn(CANDY)).toBe(3)
+})
+
+test('el Dragón de Caramelo: la llave cuesta copos, se gasta solo al ganar y no toca la espera ni el área', () => {
+  const now = Date.UTC(2026, 11, 28, 15)
+  const poor = at(3, { key: true, xmas: asXmas({ season: 2026, copos: 50 }) })
+  expect(candyReady(poor, now)).toBe(false)
+  const ready = play(poor, 'comprarNavidad', { id: 'llave' }, now)!.game
+  expect([ready.xmas!.copos, ready.xmas!.key, candyReady(ready, now), candyReady(ready, now + 30 * 86_400_000)]).toEqual([10, true, true, false])
+  expect(play({ ...ready, xmas: { ...ready.xmas!, copos: 90 } }, 'comprarNavidad', { id: 'llave' }, now)).toBe(null)
+  const lost = cashParty(ready, { id: 5, dungeon: CANDY, won: false, life: 0, text: '' }, now)!.game
+  expect([lost.life, lost.xmas!.key, lost.key, lost.area, waitOf(lost, 'calabozo', now)]).toEqual([1, true, true, 3, 0])
+  const won = cashParty(ready, { id: 5, dungeon: CANDY, won: true, life: 40, text: '' }, now)!
+  expect([won.coins, won.game.life, won.game.area, won.game.xmas!.key, won.game.xmas!.copos, won.game.xmas!.gifts[3], waitOf(won.game, 'calabozo', now)]).toEqual([27_000, 40, 3, false, 70, 1, 0])
+  expect(cashParty(won.game, { id: 5, dungeon: CANDY, won: true, life: 40, text: '' }, now)).toBe(null)
+})
+
+test('el Dragón de Caramelo en el menú: comprar la llave, armar el grupo e invitar', async ($, on) => {
+  const w = world(on, { now: Date.UTC(2026, 11, 28, 15) })
+  const s = server(on, w, at(3, { xmas: asXmas({ season: 2026, copos: 50 }) }))
+  s.now = () => w.clock.now()
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await bag.press({ key: 'ver-navidad' })
+  await bag.press({ key: 'llave-caramelo' })
+  await bag.press({ key: 'grupo-caramelo' })
+  expect(s.asked.findLast(a => a.op === 'invitar')).toMatchObject({ dungeon: CANDY })
+  expect(await bag.find({ type: 'Text', text: /^Dragón de Caramelo$/ })).toBeDefined()
+  await bag.press({ key: 'amigo-2' })
+  await bag.press({ key: 'invitar-2' })
+  expect(s.asked.findLast(a => a.op === 'invitar')).toMatchObject({ other: 2, dungeon: CANDY })
   await bag.unmount()
 })

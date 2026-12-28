@@ -2,10 +2,11 @@
 // devuelve la partida que queda, o null si no se puede.
 import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, DUNGEONS, ENCHANTS, GEAR, ITEMS, PARTS, priceOf, RATES, WEEKLY_BOX } from './world.ts'
 import { DUO } from './duo.ts'
-import { clash } from './dragons.ts'
+import { CANDY, clash } from './dragons.ts'
 import { isColor, isHat } from './looks.ts'
-import { asXmas, dress, findXmas, joinPresents, openDay, treeOf, unwrap, XMAS_SHOP, xmasOf } from './xmas.ts'
+import { asXmas, beatCandy, dress, findXmas, joinPresents, openDay, treeOf, unwrap, XMAS_SHOP, xmasOf } from './xmas.ts'
 import type { Found, Xmas } from './xmas.ts'
+import { type EventKind, eventPrize, type Prize } from './events.ts'
 import type { BoxId, Dungeon, Foe, Item, Items, Move, Piece, Range, Slot } from './world.ts'
 
 const MIN = 60_000
@@ -37,11 +38,11 @@ export type Game = {
   items: Items; gear: Record<Slot, string>; enchant: Record<Slot, number>; next: Partial<Record<Wait, number>>
   done: Record<string, number>; juice: number; duo: number; party: number; dueled: number; gifted: number; fight: Fight | null
   quiz: Quiz | null; heard: number; name: string; color: string; hat?: string; hats: string[]; dyed: number; boxes: Present[]; xmas: Xmas | null
-  quest: Quest | null; streak: number
+  quest: Quest | null; streak: number; event: number
 }
 export const newGame = (): Game => ({
   v: 2, coins: 250, level: 1, xp: 0, life: 100, area: 1, here: 1, potions: 0, key: false, items: {}, gear: { espada: '', armadura: '' },
-  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0,
+  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0,
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -69,7 +70,7 @@ export function asGame(raw: unknown): Game {
     quiz: g.quiz && typeof g.quiz.ask === 'string' && Array.isArray(g.quiz.options) && typeof g.quiz.answer === 'string' ? { ask: g.quiz.ask, options: g.quiz.options.map(String), answer: g.quiz.answer } : null,
     heard: count(g.heard), name: typeof g.name === 'string' ? [...g.name].slice(0, 12).join('') : '', color: isColor(g.color) ? g.color : '', hats: Array.isArray(g.hats) ? g.hats.filter(isHat) : [], dyed: count(g.dyed),
     boxes: Array.isArray(g.boxes) ? g.boxes.filter((b: any) => count(b?.id) && count(b.n) && isGift(b.what)).map((b: any) => ({ id: count(b.id), giver: count(b.giver), what: b.what, n: count(b.n) })) : [],
-    xmas: asXmas(g.xmas), quest: asQuest(g.quest), streak: count(g.streak),
+    xmas: asXmas(g.xmas), quest: asQuest(g.quest), streak: count(g.streak), event: count(g.event),
   }
   if (made.hat !== '' && !isHat(made.hat)) delete made.hat
   return { ...made, life: Math.max(1, count(g.life) || (g.life === undefined ? maxLife(made) : 1)) }
@@ -345,7 +346,7 @@ export const profileOf = (game: Game, now: number) => ({
   level: game.level, area: game.area, life: game.life, max: maxLife(game), attack: attackOf(game), defense: defenseOf(game), coins: game.coins,
   gear: (pieceOf(game, 'espada')?.stat ?? 0) + (pieceOf(game, 'armadura')?.stat ?? 0),
   enchant: (['espada', 'armadura'] as const).reduce((sum, slot) => sum + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0), 0),
-  ready: duoReady(game, now), can: partyReady(game, now), key: game.key, name: game.name, color: game.color, hat: game.hat ?? '',
+  ready: duoReady(game, now), candy: candyReady(game, now), can: partyReady(game, now), key: game.key, name: game.name, color: game.color, hat: game.hat ?? '',
 })
 /** Los regalos nuevos quedan cerrados hasta que los abre. Las versiones viejas del plugin no saben abrirlos: con `closed` en falso van derecho a la mochila. */
 export function takeGifts(game: Game, gifts: readonly { id: number; giver?: number; what: string; n: number }[], closed = true): Game | null {
@@ -369,11 +370,30 @@ export function cashDuo(game: Game, id: number, won: boolean, now: number, rando
   const after = { ...rest(game, 'calabozo', now), duo: id, key: false, coins: game.coins + coins, life: won ? game.life : 1 }
   return { coins, game: won ? tally(after, 'calabozo10') : after }
 }
+export type PastEvent = { id: number; kind: EventKind; people: number; luck: number }
+/** Cobra un evento que terminó, una sola vez. */
+export function cashEvent(game: Game, past: PastEvent): ({ game: Game } & Prize) | null {
+  if (past.id <= game.event) return null
+  const prize = eventPrize(past.kind, past.people, game.area, past.luck)
+  const paid = { ...game, event: past.id, coins: game.coins + prize.coins, items: add(game.items, prize.items) }
+  return { ...prize, game: tally(prize.levels ? learn(paid, needOf(game.level)) : paid, 'evento') }
+}
 /** Puede ir a un dragón 1 a 9, solo o en grupo: con la llave y sin esperas. */
 export const partyReady = (game: Game, now: number) => !!DUNGEONS[game.area - 1] && game.key && !game.fight && waitOf(game, 'calabozo', now) === 0
+/** Puede ir al Dragón de Caramelo: en Navidad y con su llave. No gasta la espera de los otros dragones. */
+export const candyReady = (game: Game, now: number) => !!xmasOf(game, now)?.key && !game.fight
+const candyCoins = (area: number) => 1000 * area ** 3
+function cashCandy(game: Game, past: PastParty, now: number): { game: Game; coins: number } | null {
+  if (past.id <= game.party) return null
+  const x = xmasOf(game, now)
+  const coins = past.won ? candyCoins(game.area) : 0
+  const after = { ...game, party: past.id, life: past.won ? Math.max(1, past.life) : 1, coins: game.coins + coins }
+  return { coins, game: past.won ? tally(x ? { ...after, xmas: beatCandy(x) } : after, 'caramelo') : after }
+}
 export type PastParty = { id: number; dungeon: number; won: boolean; life: number; text: string }
 /** Cobra una pelea en grupo que terminó, una sola vez aunque la vean varias sesiones. */
 export function cashParty(game: Game, past: PastParty, now: number, random: () => number = Math.random): { game: Game; coins: number } | null {
+  if (past.dungeon === CANDY) return cashCandy(game, past, now)
   const dungeon = DUNGEONS[past.dungeon]
   if (past.id <= game.party || !dungeon) return null
   const coins = past.won ? between(dungeon.coins, random) : 0
@@ -527,10 +547,11 @@ export function cashTree(game: Game, now: number): { game: Game; coins: number; 
 export function buyXmas(game: Game, id: unknown, now: number): Game | null {
   const x = xmasOf(game, now)
   const it = XMAS_SHOP.find(s => s.id === id)
-  if (!x || !it || x.copos < it.copos || (id === 'reno' && game.done.reno)) return null
+  if (!x || !it || x.copos < it.copos || (id === 'reno' && game.done.reno) || (id === 'llave' && x.key)) return null
   const paid = { ...game, xmas: { ...x, copos: x.copos - it.copos } }
   if (id === 'adornos') return { ...paid, xmas: { ...paid.xmas, adornos: x.adornos + 5 } }
   if (id === 'raro') return { ...paid, xmas: { ...paid.xmas, gifts: x.gifts.map((n, i) => (i === 1 ? n + 1 : n)) } }
+  if (id === 'llave') return { ...paid, xmas: { ...paid.xmas, key: true } }
   if (id === 'pocion') return { ...paid, potions: game.potions + 1 }
   return id === 'reno' ? tally(paid, 'reno') : { ...paid, items: add(game.items, { caja2: 1 }) }
 }

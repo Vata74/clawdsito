@@ -37,7 +37,7 @@ export function dig(random: () => number = Math.random): Haul {
 export function mine(game: Game, now: number, haul: Haul): Game {
   const items = { ...game.items }
   for (const ore of ORES) if (haul.items[ore]) items[ore] = (items[ore] ?? 0) + haul.items[ore]!
-  return { ...game, items, coins: game.coins + haul.coins, xp: game.xp + haul.xp, mined: game.mined + 1, mineAt: now + MINE_MS }
+  return { ...game, items, coins: game.coins + coinsOf(game, haul), xp: game.xp + haul.xp, mined: game.mined + 1, mineAt: now + MINE_MS }
 }
 
 /** Lo que falta para minar. Un reloj atrasado no puede dejar una espera más larga que la normal. */
@@ -54,6 +54,17 @@ export function levelOf(xp: number): { level: number; into: number; need: number
   }
   return { level, into: xp, need }
 }
+
+// Los rangos: cada uno trae más monedas al minar que el anterior
+const RANKS = [[1, 'Novato', 0], [5, 'Aprendiz', 10], [10, 'Minero', 20], [20, 'Aventurero', 30], [35, 'Veterano', 45], [50, 'Maestro', 60], [75, 'Leyenda', 80], [100, 'Mítico', 100]] as const
+type Rank = { level: number; name: string; bonus: number }
+const asRank = ([level, name, bonus]: (typeof RANKS)[number]): Rank => ({ level, name, bonus })
+export const rankOf = (level: number): Rank => asRank([...RANKS].reverse().find(([from]) => from <= level) ?? RANKS[0])
+export const nextRank = (level: number): Rank | null => {
+  const next = RANKS.find(([from]) => from > level)
+  return next ? asRank(next) : null
+}
+export const coinsOf = (game: Game, haul: Haul) => Math.round(haul.coins * (1 + rankOf(levelOf(game.xp).level).bonus / 100))
 
 export const listItems = (items: Game['items']) =>
   ORES.filter(o => items[o]).reverse().map(o => `${items[o]} ${ORE_NAMES[o].toLowerCase()}`).join(', ')

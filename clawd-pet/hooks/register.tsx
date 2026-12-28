@@ -1,9 +1,11 @@
 import type { Hook, Register, Timer } from 'claude-code'
 
-import { asGame, clockText, dig, levelOf, listItems, mine, mineWait, newGame, ORE_NAMES, ORES, TURN_XP } from './game'
+import { asGame, clockText, coinsOf, dig, levelOf, listItems, mine, mineWait, newGame, nextRank, ORE_NAMES, ORES, rankOf, TURN_XP } from './game'
 import type { Game } from './game'
 import { GAME_HEADS, GAME_SPRITES, ICONS } from './game-sprites'
 import { HATS, HEADS } from './hats'
+import { MUSIC_COMMANDS, parseSong, READ_SONG, songLine } from './music'
+import type { MusicAction, Song } from './music'
 import { CLIPS, SPRITES } from './sprites'
 import { mergeSaved } from './storage'
 import type { DayTokens, Pet, Saved, Journal } from './storage'
@@ -512,24 +514,6 @@ const knows = (move: string) => levelFor(move) <= levelNow()
 /** The move if Clawd knows it, else the plainer one it falls back on. */
 const or = (move: string, plain: string) => (knows(move) ? move : plain)
 
-// a title every few levels, in /pet stats and the level-up toast
-const TITLES: [number, string][] = [
-  [1, 'Cachorro'],
-  [3, 'Explorador'],
-  [5, 'Bailarín'],
-  [7, 'Estrella'],
-  [8, 'Mago'],
-  [10, 'Leyenda'],
-  [20, 'Héroe'],
-  [30, 'Campeón'],
-  [50, 'Mítico'],
-  [100, 'Celestial'],
-  [200, 'Cósmico'],
-  [300, 'Galáctico'],
-  [500, 'Eterno'],
-  [1000, 'Infinito'],
-]
-const titleOf = (level: number) => [...TITLES].reverse().find(([lv]) => lv <= level)![1]
 /** The /pet tricks by the level each is learned at (a trick plays a move, often a learned one). */
 const TRICK_LEVEL: Record<string, number> = {
   dance: 2, excited: 2, hula: 3, jump: 3, crab: 3, idea: 4, think: 4, meditate: 4,
@@ -713,10 +697,12 @@ function retryPictures(now: number): boolean {
 }
 
 const clamp = (n: number) => Math.max(0, Math.min(100, n))
-// Clawd's level is how many tokens Claude Code has used, all told: one level per 100 million,
-// no cap. The days /stats has counted come from stats-cache.json; the turns since, this mod counts
+// What Clawd has learned goes by how many tokens Claude Code has used, all told: a step per 100
+// million, no cap. The level on screen is another, won by playing (levelOf in game.ts). The days /stats has counted come from stats-cache.json; the turns since, this mod counts
 // per local day in its store (every session adds to the same days) until stats-cache catches up.
 const TOKENS_PER_LEVEL = 100_000_000
+let game: Game = newGame()
+let song: Song | null = null
 const STATS_REFRESH_MS = 5 * 60_000
 let statsBase = 0
 let statsThrough = '' // the last day stats-cache.json has counted, YYYY-MM-DD
@@ -1165,7 +1151,7 @@ async function checkNight($: Dollar, now: number) {
  */
 function fitSide(line: SideLine | null, total: number): { segments: Segment[]; width: number } {
   if (!line) return { segments: [], width: 0 }
-  const caption = widthOf(`${nameOf()} ${badge()} · `) + CAP_ROOM
+  const caption = widthOf(`${nameOf()} ${badge()} · ${songNow() ? `${songNow()} · ` : ''}`) + CAP_ROOM
   const room = total - sizeOf() - PET_ROOM - SIDE_GAP - widthOf(SIDE_SEP) - caption
   for (const segments of [line.full, line.compact]) {
     const width = segments.reduce((w, seg) => w + widthOf(seg.children), 0)
@@ -1503,9 +1489,13 @@ const captionNow = () => {
   const long = elapsed(now)
   return long ? `${base} · ${long}` : base
 }
-/** "Lv.5 Dancer": the level and its title, always beside Clawd's name. */
-const badge = () => `Nv.${levelNow()} ${titleOf(levelNow())}`
-const captionText = () => `${nameOf()} ${badge()} · ${captionNow()}`
+/** The level won by playing, always beside Clawd's name. */
+const badge = () => `Nv.${levelOf(game.xp).level}`
+let lineColumns = 160 // the band's width at its last drawing: how much of the song fits
+const songNow = () => (song?.playing ? songLine(song, lineColumns) : '')
+/** What Clawd is up to; nothing while it only strolls to the music, for the song says it. */
+const doingNow = () => (songNow() && !working && !noteNow() && (shownMood === 'idle' || shownMood === 'sleep') ? '' : captionNow())
+const captionText = () => `${nameOf()} ${badge()} · ${[songNow(), doingNow()].filter(Boolean).join(' · ')}`
 
 const short = (text: string, n = 28) => (text.length > n ? `${text.slice(0, n - 1)}…` : text)
 const base = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path
@@ -1556,7 +1546,6 @@ function say($: Dollar, text: string, color = '#d97757', ms = 3000) {
 // --- the game: the save, mining, and the backpack's pane ---
 const BAG = 'clawd-mochila'
 const BAG_CELLS = 14 // the room the backpack's button takes at the band's right end
-let game: Game = newGame()
 let bagTimer: Timer | undefined
 
 /** Changes the save over its latest copy: other sessions play the same game. */
@@ -1574,7 +1563,11 @@ async function loadGame($: Dollar) {
 
 function leveled($: Dollar, before: number) {
   const { level } = levelOf(game.xp)
-  if (level > levelOf(before).level) $.ui.toast(`¡Subiste a nivel de aventura ${level}!`)
+  const old = levelOf(before).level
+  if (level <= old) return
+  const rank = rankOf(level)
+  react($, or('sparkCine', 'startHop'))
+  $.ui.toast(`¡${nameOf()} llegó a nivel ${level}!${rank.name !== rankOf(old).name ? ` Ahora es ${rank.name}: ${rank.bonus}% más de monedas.` : ''}`)
 }
 
 async function goMining($: Dollar): Promise<string> {
@@ -1583,10 +1576,12 @@ async function goMining($: Dollar): Promise<string> {
   const haul = dig()
   let wait = 0
   let before = 0
+  let coins = 0
   try {
     await changeGame($, latest => {
       wait = mineWait(latest, now)
       before = latest.xp
+      coins = coinsOf(latest, haul)
       return wait > 0 ? latest : mine(latest, now, haul)
     })
   } catch (err) {
@@ -1610,7 +1605,7 @@ async function goMining($: Dollar): Promise<string> {
     leveled($, before)
   })
   kick($)
-  return `${nameOf()} trajo ${listItems(haul.items)}. +${haul.coins} monedas, +${haul.xp} de experiencia.`
+  return `${nameOf()} trajo ${listItems(haul.items)}. +${coins} monedas, +${haul.xp} de experiencia.`
 }
 
 async function openBag($: Dollar) {
@@ -1619,9 +1614,43 @@ async function openBag($: Dollar) {
   $.ui.invalidate('ui.render')
 }
 
+// --- music: what plays on this computer, read every few seconds ---
+let musicTimer: Timer | undefined
+async function readMusic($: Dollar) {
+  musicTimer?.cancel()
+  let wait = 10_000
+  let found: Song | null = null
+  try {
+    const { stdout } = await $.process.run(READ_SONG, { timeoutMs: 2000 })
+    found = parseSong(stdout)
+    if (found) wait = 3000
+  } catch {
+    wait = 60_000 // no playerctl here
+  }
+  if (JSON.stringify(found) !== JSON.stringify(song)) {
+    song = found
+    $.ui.invalidate('ui.render')
+    kick($)
+  }
+  musicTimer?.cancel() // two reads at once leave one timer
+  musicTimer = $.clock.after(wait, () => void readMusic($))
+}
+
+async function controlMusic($: Dollar, action: MusicAction): Promise<boolean> {
+  if (!song) return false
+  try {
+    const { exitCode } = await $.process.run(['playerctl', '-p', song.player, MUSIC_COMMANDS[action]], { timeoutMs: 2000 })
+    $.clock.after(400, () => void readMusic($)) // the player takes a moment to say what changed
+    return exitCode === 0
+  } catch {
+    return false
+  }
+}
+
 const HELP = [
   '/minar                              sale a minar (cada 5 minutos)',
   '/mochila                            abre la mochila: minerales, monedas y nivel de aventura',
+  '/musica                             qué está sonando; /musica pausa | siguiente | anterior',
   '/clawd-pet                          mostrar u ocultar (se oculta solo hasta que termina la sesión)',
   '/clawd-pet feed | pat               darle de comer | mimarlo',
   '/clawd-pet size 6                   tamaño de 4 a 40; /clawd-pet bigger | smaller',
@@ -1763,23 +1792,25 @@ async function command($: Dollar, raw: string): Promise<string> {
     return pet.sound ? `${nameOf()} ahora hace ruiditos. /clawd-pet sound off lo calla.` : `${nameOf()} está en silencio.`
   }
   if (verb === 'stats') {
+    const mine = levelOf(game.xp)
     const level = levelNow()
     const next = LEARNED.filter(([lv]) => lv > level)
     const at = next[0]?.[0]
     const known = FLOURISH.filter(([m]) => knows(m)).length + routines().length
     const total = FLOURISH.length + ROUTINES.length
     return [
-      `${nameOf()}  Nv.${level} ${titleOf(level)} (${millions(tokensTotal())} de tokens · Nv.${level + 1} a los ${millions((level + 1) * TOKENS_PER_LEVEL)})`,
+      `${nameOf()}  Nv.${mine.level} ${rankOf(mine.level).name} (${mine.into} de ${mine.need} de experiencia)`,
       `comida ${bar(pet.food)} ${Math.round(pet.food)}%`,
       `ánimo ${bar(pet.love)} ${Math.round(pet.love)}%`,
       `tamaño ${sizeOf()} · ${hdOn() ? 'imágenes' : background ? 'oculto (sesión de fondo)' : 'bloques'} · sonido ${pet.sound ? 'sí' : 'no'}`,
-      `movimientos: aprendió ${known} de ${total}${at ? ` · en Nv.${at}: ${next.filter(([lv]) => lv === at).map(([, , name]) => name).join(', ')}` : ' · ¡todos!'}`,
+      `tokens usados con Claude: ${millions(tokensTotal())}`,
+      `movimientos: aprendió ${known} de ${total}${at ? ` · a los ${millions(at * TOKENS_PER_LEVEL)} de tokens: ${next.filter(([lv]) => lv === at).map(([, , name]) => name).join(', ')}` : ' · ¡todos!'}`,
     ].join('\n')
   }
   const trick = TRICKS[verb]
   if (trick && (TRICK_LEVEL[verb] ?? 1) > levelNow()) {
     react($, 'turning')
-    return `${nameOf()} aprende ${verb} en Nv.${TRICK_LEVEL[verb]} (ahora es Nv.${levelNow()}). ¡Sigan trabajando juntos!`
+    return `${nameOf()} aprende ${verb} a los ${millions(TRICK_LEVEL[verb]! * TOKENS_PER_LEVEL)} de tokens (van ${millions(tokensTotal())}). ¡Sigan trabajando juntos!`
   }
   if (trick) {
     react($, trick[0], trick[1])
@@ -1816,7 +1847,9 @@ export const register: Register = on => {
     await catchUp($)
     await syncHosts($)
     void checkNight($, clockNow())
+    void readMusic($)
     kick($)
+    await $.command.register({ name: 'musica', description: 'Qué está sonando; pausa, siguiente o anterior' }).catch(err => $.ui.log(`clawd-pet: /musica unavailable: ${err}`))
     await $.command.register({ name: 'clawd-pet', description: 'Clawd: /clawd-pet help muestra los comandos' }).catch(err => $.ui.log(`clawd-pet: command unavailable: ${err}`))
     await $.command.register({ name: 'minar', description: 'Clawd sale a minar (cada 5 minutos)' }).catch(err => $.ui.log(`clawd-pet: /minar unavailable: ${err}`))
     await $.command.register({ name: 'mochila', description: 'Abre la mochila de Clawd' }).catch(err => $.ui.log(`clawd-pet: /mochila unavailable: ${err}`))
@@ -1854,6 +1887,14 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'minar' }, async $ => ({ text: await goMining($) }))
+  on('command.run', { command: 'musica' }, async ($, e) => {
+    await readMusic($)
+    if (!song) return { text: 'No encuentro ningún reproductor con música.' }
+    const arg = e.args.trim().toLowerCase()
+    if (!arg) return { text: `${song.playing ? 'Sonando' : 'En pausa'}: ${song.title}${song.artist ? `, de ${song.artist}` : ''}.` }
+    if (!Object.hasOwn(MUSIC_COMMANDS, arg)) return { text: 'Probá /musica pausa, /musica siguiente o /musica anterior.' }
+    return { text: (await controlMusic($, arg as MusicAction)) ? 'Listo.' : 'El reproductor no respondió.' }
+  })
   on('command.run', { command: 'mochila' }, async $ => {
     await openBag($)
     return { text: `Mochila: ${listItems(game.items) || 'vacía'}. ${game.coins} monedas.` }
@@ -1912,14 +1953,11 @@ export const register: Register = on => {
     await countTokens($, turnTokens(e.usage))
     addFood(2) // a snack for every finished turn
     const level = levelNow()
-    if (level > before) {
-      // a level up: the newest move it learned, and a toast with all it learned
-      const learned = LEARNED.filter(([lv]) => lv > before && lv <= level)
-      const newest = learned.map(([, m]) => m).filter(m => !GAIT_SPEED[m]).pop()
-      react($, newest ?? or('sparkCine', 'startHop'))
-      const title = titleOf(level) !== titleOf(before) ? ` · ${titleOf(level)}` : ''
-      const what = learned.length ? ` Aprendió: ${learned.map(([, , name]) => name).join(', ')}.` : ''
-      $.ui.toast(`¡${nameOf()} llegó a Nv.${level}${title}!${what}`)
+    const learned = LEARNED.filter(([lv]) => lv > before && lv <= level)
+    if (learned.length) {
+      // the newest move it learned, and a toast with all of them
+      react($, learned.map(([, m]) => m).filter(m => !GAIT_SPEED[m]).pop() ?? or('sparkCine', 'startHop'))
+      $.ui.toast(`¡${nameOf()} aprendió ${learned.map(([, , name]) => name).join(', ')}!`)
     } else react($, finale())
     kick($)
     await save($)
@@ -1992,8 +2030,19 @@ export const register: Register = on => {
     await syncClock($)
     const now = clockNow()
     settle(now)
+    lineColumns = e.surface === 'mobile' || e.surface === 'vscode' ? 60 : e.props.bodyColumns
     const caption = captionNow()
     const color = noteNow() ? noteColor : CAPTION_COLOR[shownMood]
+    /** The line past the level: the song, then what Clawd is up to. */
+    const tail = () => {
+      const { Text } = $.ui.resolve(e)
+      const [music, doing] = [songNow(), doingNow()]
+      return [
+        ...(music ? [<Text color="#77c3ab">{music}</Text>] : []),
+        ...(music && doing ? [<Text dimColor> · </Text>] : []),
+        ...(doing ? [<Text color={color}>{doing}</Text>] : []),
+      ]
+    }
     const below = await next(e)
 
     // the readout (token-weather) rides on Clawd's line on both surfaces; where that line has no
@@ -2034,7 +2083,7 @@ export const register: Register = on => {
               <Text wrap="truncate">
                 <Text bold color="#d97757">{nameOf()}</Text>
                 <Text dimColor> · </Text>
-                <Text color={color}>{caption}</Text>
+                {tail()}
               </Text>
             </Box>
             <Button key="mochila" label="Mochila" onPress={() => openBag($)} />
@@ -2101,10 +2150,8 @@ export const register: Register = on => {
           <Box flexShrink={0} alignSelf="center">
             <Text wrap="truncate">
               <Text bold color="#d97757">{nameOf()}</Text>
-              <Text dimColor> Nv.{levelNow()} </Text>
-              <Text color="#efb154">{titleOf(levelNow())}</Text>
-              <Text dimColor> · </Text>
-              <Text color={color}>{caption}</Text>
+              <Text dimColor> {badge()} · </Text>
+              {tail()}
             </Text>
           </Box>
           {hudRows.length === 0 && lane}
@@ -2165,10 +2212,8 @@ export const register: Register = on => {
     // Clawd's caption as runs of Text, to sit inside another Text (a fragment there is refused)
     const own = [
       <Text bold color="#d97757">{nameOf()}</Text>,
-      <Text dimColor> Nv.{levelNow()} </Text>,
-      <Text color="#efb154">{titleOf(levelNow())}</Text>,
-      <Text dimColor> · </Text>,
-      <Text color={color}>{caption}</Text>,
+      <Text dimColor> {badge()} · </Text>,
+      ...tail(),
     ]
     const block = (
       <Box flexDirection="column" width={blockWidth}>
@@ -2245,6 +2290,9 @@ export const register: Register = on => {
       return <Svg source={ICONS[name]!} alt="" width={size} height={size} />
     }
     const found = ORES.filter(ore => game.items[ore]).reverse()
+    const rank = rankOf(level)
+    const next = nextRank(level)
+    const control = (action: MusicAction, label: string) => <Button key={action} label={label} onPress={async () => { await controlMusic($, action) }} />
     return (
       <Box flexDirection="column" rowGap={1} paddingX={1} width="100%">
         <Box flexDirection="row" justifyContent="space-between" alignItems="center">
@@ -2254,7 +2302,11 @@ export const register: Register = on => {
             <Text color="#efb154">{game.coins} monedas</Text>
           </Box>
         </Box>
-        <Progress label={`Nivel de aventura ${level}`} value={into} max={need} valueText={`${into} de ${need}`} color="#d97757" />
+        <Progress label={`Nivel ${level} · ${rank.name}`} value={into} max={need} valueText={`${into} de ${need}`} color="#d97757" />
+        <Text dimColor>
+          {rank.bonus > 0 ? `${rank.name}: ${rank.bonus}% más de monedas. ` : ''}
+          {next ? `En nivel ${next.level} pasa a ${next.name}: ${next.bonus}% más de monedas.` : 'Llegó al rango más alto.'}
+        </Text>
         {wait > 0 ? (
           <Text dimColor>Descansando: vuelve a minar en {clockText(wait)}</Text>
         ) : (
@@ -2271,6 +2323,20 @@ export const register: Register = on => {
             <Text bold>{game.items[ore]}</Text>
           </Box>
         ))}
+        {song && (
+          <Box flexDirection="column" rowGap={1}>
+            <Text bold>{song.playing ? 'Sonando' : 'En pausa'}</Text>
+            <Box flexDirection="column">
+              <Text color="#77c3ab" wrap="truncate">♪ {song.title}</Text>
+              {song.artist !== '' && <Text dimColor wrap="truncate">{song.artist}</Text>}
+            </Box>
+            <Box flexDirection="row" columnGap={1}>
+              {control('anterior', 'Anterior')}
+              {control('pausa', song.playing ? 'Pausar' : 'Seguir')}
+              {control('siguiente', 'Siguiente')}
+            </Box>
+          </Box>
+        )}
       </Box>
     )
   })

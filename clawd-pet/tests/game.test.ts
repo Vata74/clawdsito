@@ -1,16 +1,19 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { asGame, dig, levelOf, mine, mineWait, MINE_MS, newGame } from '../hooks/game'
+import { asGame, coinsOf, dig, levelOf, mine, mineWait, MINE_MS, newGame, nextRank, rankOf } from '../hooks/game'
+import { parseSong, songLine } from '../hooks/music'
 
 const NOW = 1_700_000_000_000
 const props = { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 160, scroll: { offset: 0, bodyRows: 20 }, view: {} }
 const BAND = { plugin: 'clawd-pet', component: 'AbovePrompt', props } as const
 const BAG = { plugin: 'clawd-pet', component: 'Pane', requestId: 'clawd-mochila', props: { title: 'Mochila', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } } as const
 
-function world(on: any, opts: { game?: unknown; full?: boolean } = {}) {
+function world(on: any, opts: { game?: unknown; full?: boolean; song?: string | null } = {}) {
   const clock = mock.clock(on, { now: NOW })
   const store = new Map<string, unknown>(opts.game ? [['game', opts.game]] : [])
   const opened: string[] = []
+  const ran: string[] = []
+  const player = { song: opts.song ?? '' }
   on('store.get', async (_: any, e: any) => ({ value: store.get(e.key) }))
   on('store.keys', async () => ({ value: [...store.keys()] }))
   on('store.delete', async (_: any, e: any) => ({ value: store.delete(e.key) }))
@@ -27,7 +30,11 @@ function world(on: any, opts: { game?: unknown; full?: boolean } = {}) {
   on('session.start', async (_: any, e: any) => ({ cwd: e.cwd }))
   on('command.register', async (_: any, e: any) => ({ value: { command: e.name } }))
   on('command.list', async () => ({ value: [] }))
-  on('process.run', async () => ({ value: { exitCode: 0, stdout: '14\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('process.run', async (_: any, e: any) => {
+    if (e.argv[0] === 'playerctl') ran.push(e.argv.slice(1).join(' '))
+    if (e.argv[0] === 'playerctl' && opts.song === null) throw new Error('ENOENT')
+    return { value: { exitCode: 0, stdout: e.argv[0] === 'playerctl' ? player.song : '14\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
   on('ui.render', { component: 'AbovePrompt' }, async () => ({ type: 'Box', props: {}, children: [] }))
   on('ui.blit', async () => ({ value: {} }))
   on('ui.log', async () => ({ value: undefined }))
@@ -39,7 +46,7 @@ function world(on: any, opts: { game?: unknown; full?: boolean } = {}) {
   on('prompt.submit', async () => ({ text: 'hi' }))
   on('tool.call', async () => ({ result: 'ok', text: 'ok' }))
   on('turn.complete', async () => ({ text: '' }))
-  return { clock, store, opened, game: () => asGame(store.get('game')) }
+  return { clock, store, opened, ran, player, game: () => asGame(store.get('game')) }
 }
 const boot = ($: any, surface = 'desktop') => $.session.start({ surface, isInteractive: true, cwd: '/work' })
 const run = async ($: any, command: string) => (await $.command.run({ command, args: '' })).text as string
@@ -144,3 +151,74 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await bag.unmount()
     await band.unmount()
   })
+
+const SONG = 'firefox.1\tPaused\t\tUn video\nspotify\tPlaying\tNicky Jam\tEl Perdón (with Enrique Iglesias)\n'
+
+test('la canción: elige lo que suena, limpia el título y se acorta', async () => {
+  const song = parseSong(SONG)!
+  expect(song).toEqual({ player: 'spotify', title: 'El Perdón (with Enrique Iglesias)', artist: 'Nicky Jam', playing: true })
+  expect(songLine(song, 160)).toBe('♪ El Perdón · Nicky Jam')
+  expect(songLine(song, 80)).toBe('♪ El Perdón')
+  expect(songLine({ ...song, title: 'x'.repeat(90), artist: '' }, 160)).toBe(`♪ ${'x'.repeat(27)}…`)
+  expect(parseSong('')).toBe(null)
+  expect(parseSong('spotify\tStopped\ta\tb')).toBe(null)
+  expect(parseSong('firefox.1\tPaused\t\tUn video')!.playing).toBe(false)
+})
+
+test('los rangos dan más monedas', async () => {
+  expect(rankOf(1)).toEqual({ level: 1, name: 'Novato', bonus: 0 })
+  expect(rankOf(9).name).toBe('Aprendiz')
+  expect(rankOf(400).name).toBe('Mítico')
+  expect(nextRank(1)!.name).toBe('Aprendiz')
+  expect(nextRank(100)).toBe(null)
+  const haul = { ...dig(() => 0), coins: 20 }
+  expect(coinsOf(newGame(), haul)).toBe(20)
+  expect(coinsOf({ ...newGame(), xp: 350 }, haul)).toBe(22) // nivel 5
+  expect(mine({ ...newGame(), xp: 350 }, NOW, haul).coins).toBe(22)
+})
+
+for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
+  test(`la línea muestra la canción y el panel la controla: ${surface}`, async ($, on) => {
+    const w = world(on, { song: SONG })
+    await boot($, surface)
+    const ui = await $.ui.mount({ ...BAND, surface } as never) as any
+    const line = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text).find((t: string) => /^Clawd.*·/.test(t))
+    await w.clock.advance(1000)
+    const wide = surface === 'terminal' || surface === 'desktop'
+    if (wide) expect(await line()).toBe('Clawd Nv.1 · ♪ El Perdón · Nicky Jam')
+    else expect(await line()).toBe('Clawd · ♪ El Perdón')
+    await $.prompt.submit({ text: 'hi' } as never)
+    const bag = await $.ui.mount({ ...BAG, surface } as never) as any
+    await bag.press({ key: 'siguiente' })
+    expect(w.ran).toContain('-p spotify next')
+    w.player.song = ''
+    await w.clock.advance(4000)
+    expect(await line()).not.toMatch(/♪/)
+    expect(await bag.find({ type: 'Text', text: /Nicky/ })).toBeUndefined()
+    await bag.unmount()
+    await ui.unmount()
+  })
+
+test('mientras Claude trabaja se ven la canción y la tarea', async ($, on) => {
+  const w = world(on, { song: SONG })
+  await boot($)
+  await $.tool.call({ tool: 'Edit', file_path: '/work/a.ts' } as never)
+  const ui = await $.ui.mount({ ...BAND, props: { ...props, isWorking: true }, surface: 'desktop' } as never) as any
+  await w.clock.advance(1000)
+  expect(await ui.find({ type: 'Text', text: /♪ El Perdón · Nicky Jam · \S/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('/musica, y sin playerctl no pasa nada', async ($, on) => {
+  const w = world(on, { song: SONG })
+  await boot($)
+  expect(await run($, 'musica')).toBe('Sonando: El Perdón (with Enrique Iglesias), de Nicky Jam.')
+  expect((await $.command.run({ command: 'musica', args: 'pausa' } as never) as any).text).toBe('Listo.')
+  expect(w.ran).toContain('-p spotify play-pause')
+})
+
+test('sin playerctl, Clawd sigue igual', async ($, on) => {
+  world(on, { song: null })
+  await boot($)
+  expect(await run($, 'musica')).toMatch(/No encuentro/)
+})

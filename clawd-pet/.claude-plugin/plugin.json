@@ -1,6 +1,6 @@
 {
   "name": "clawd-pet",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "Clawd vive arriba del prompt, reacciona a lo que hace Claude y sale a minar: /minar, /mochila, y /clawd-pet help para el resto.",
   "author": {
     "name": "yanyan"

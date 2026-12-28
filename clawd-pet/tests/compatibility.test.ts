@@ -79,7 +79,7 @@ test('another session retains its tokens and name while this session changes its
   stored.set('journal:other', { base, changes: [{ at: NOW, food: 5, love: 3, settings: { name: 'Other' } }], tokens: { '2023-11-14': 300_000_000 } } satisfies Journal)
   await command($, 'hat wizard')
   await done($, 'our-turn')
-  expect((await command($, 'stats')).text).toContain('Nv.3 Explorador')
+  expect((await command($, 'stats')).text).toMatch(/tokens usados con Claude: 3\d\d M/)
   const parts = [...stored].filter(([key]) => key.startsWith('journal:')).map(([, value]) => value as Journal)
   const merged = mergeSaved(base, parts)
   expect(merged.pet?.name).toBe('Other')
@@ -273,7 +273,7 @@ test('an archive and a leftover store copy count only once', async ($, on) => {
   stored.set('journal:closed', part)
   files.set('/home/me/.claude/clawd-pet-history/closed.json', JSON.stringify(part))
   await boot($)
-  expect((await command($, 'stats')).text).toContain('Nv.3 Explorador')
+  expect((await command($, 'stats')).text).toMatch(/tokens usados con Claude: 3\d\d M/)
 })
 
 test('unchanged periodic saves do not create empty archives when the store is full', async ($, on) => {

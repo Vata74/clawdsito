@@ -61,7 +61,7 @@ const boot = ($: Engine) => $.session.start({ surface: 'terminal', isInteractive
 const pet = ($: Engine, args: string) => $.command.run({ command: 'pet', args } as never)
 const spriteOf = (b: Blit) => b.source?.file?.match(/frames\/([^/]+)\//)?.[1]
 const caption = async (ui: { find: (q: object) => Promise<{ text?: string } | undefined> }) =>
-  (await ui.find({ type: 'Text', text: /Nv\.\d+ \S+ · / }))?.text ?? ''
+  (await ui.find({ type: 'Text', text: /Nv\.\d+ · / }))?.text ?? ''
 /** The left edge of Clawd's picture box on the terminal. */
 const pictureLeft = async (ui: { findAll: (q: object) => Promise<any[]> }) => {
   const box = (await ui.findAll({ type: 'Box' })).find(b => b.props.position === 'absolute' && b.children?.[0]?.type === 'Image')
@@ -302,19 +302,19 @@ test('a trick waits for its level, and stats say what comes next', async ($, on)
   world(on, { tokens: 520_000_000 })
   await boot($)
   const locked = await pet($, 'spark')
-  expect(locked.text).toContain('aprende spark en Nv.8')
+  expect(locked.text).toContain('aprende spark a los 800 M de tokens (van 520 M)')
   const open = await pet($, 'breakdance')
   expect(open.text).toContain('mirá estos pasos')
   const stats = (await pet($, 'stats')).text ?? ''
-  expect(stats).toContain('Nv.5 Bailarín (520 M de tokens · Nv.6 a los 600 M)')
-  expect(stats).toContain('en Nv.6: a girar hasta marearse, a tirar confeti')
+  expect(stats).toContain('tokens usados con Claude: 520 M')
+  expect(stats).toContain('a los 600 M de tokens: a girar hasta marearse, a tirar confeti')
 })
 
 test('a level up says what Clawd learned', async ($, on) => {
   const { toasts } = world(on, { tokens: 599_000_000 })
   await boot($)
   await $.turn.complete({ reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false, turnId: 't1', usage: { model: 'claude-opus-5', input_tokens: 10, output_tokens: 990, cache_read_input_tokens: 1_500_000, cache_creation_input_tokens: 0 } } as never)
-  expect(toasts.join(' ')).toContain('llegó a Nv.6! Aprendió: a girar hasta marearse, a tirar confeti.')
+  expect(toasts.join(' ')).toContain('aprendió a girar hasta marearse, a tirar confeti!')
 })
 
 test('the title rides beside the name, all the time', async ($, on) => {
@@ -323,7 +323,7 @@ test('the title rides beside the name, all the time', async ($, on) => {
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount(band(160, surface))
     await clock.advance(300)
-    expect(await caption(ui)).toMatch(/^Clawd Nv\.5 Bailarín · /)
+    expect(await caption(ui)).toMatch(/^Clawd Nv\.1 · /)
     await ui.unmount()
   }
 })
@@ -359,20 +359,8 @@ test('the level has no cap: one per 一亿 tokens, every move past Lv.10', async
   world(on, { tokens: 20_586_000_000 })
   await boot($)
   const stats = (await pet($, 'stats')).text ?? ''
-  expect(stats).toContain('Nv.205 Cósmico (20586 M de tokens · Nv.206 a los 20600 M)')
+  expect(stats).toContain('tokens usados con Claude: 20586 M')
   expect(stats).toContain('movimientos: aprendió 31 de 31 · ¡todos!')
-})
-
-test('past Legend the titles keep coming: Mythic at Lv.50, Celestial at Lv.100', async ($, on) => {
-  world(on, { tokens: 5_000_000_000 })
-  await boot($)
-  expect((await pet($, 'stats')).text ?? '').toContain('Nv.50 Mítico')
-})
-
-test('Celestial at Lv.100', async ($, on) => {
-  world(on, { tokens: 10_050_000_000 })
-  await boot($)
-  expect((await pet($, 'stats')).text ?? '').toContain('Nv.100 Celestial')
 })
 
 test('from Lv.10 Clawd shows off at work too: big moves between bouts at the desk', { timeoutMs: 20_000 }, async ($, on) => {
@@ -391,12 +379,6 @@ test('from Lv.10 Clawd shows off at work too: big moves between bouts at the des
   const big = new Set(blits.map(spriteOf).filter(s => s && BIG.has(s)))
   expect(big.size).toBeGreaterThanOrEqual(2)
   await ui.unmount()
-})
-
-test('titles keep going: Hero at Lv.20', async ($, on) => {
-  world(on, { tokens: 2_000_000_000 })
-  await boot($)
-  expect((await pet($, 'stats')).text ?? '').toContain('Nv.20 Héroe')
 })
 
 test('/pet hat puts a hat on: the pictures come from frames-hat, and off takes it off', async ($, on) => {

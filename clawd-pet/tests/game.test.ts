@@ -1,12 +1,14 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import {
-  asGame, attackOf, buyBoost, buyBox, buyKey, buyPotions, collect, cook, craft, daily, dealsOf, defenseOf, enchant, enter, farm, fromFirst, heal, JOB_NAMES, JOBS, join, JUICE,
-  learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, split, strike, swap, train, trip, WAITS, waitOf, weekly, work,
+  asGame, attackOf, buyBoost, buyBox, buyKey, buyPotions, collect, cook, craft, daily, dealsOf, defenseOf, duoReady, enchant, enter, farm, fromFirst, heal, JOB_NAMES, JOBS, join, JUICE,
+  learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuo, split, strike, swap, train, trip, WAITS, waitOf, weekly, work,
 } from '../hooks/game'
 import { AREAS, areaOf, BOXES, countOf, DUNGEONS, GEAR, ITEMS, KINDS, PARTS } from '../hooks/world'
 import { parseSong, songLine } from '../hooks/music'
 
+import { newDuo, pickDuo } from '../hooks/duo'
+import type { Duo, DuoMove } from '../hooks/duo'
 import { GAME_SPRITES, ICONS } from '../hooks/game-sprites'
 
 const NOW = 1_700_000_000_000
@@ -82,6 +84,7 @@ test('las tablas cierran: todo objeto se consigue, tiene ícono y dibujo, y todo
     for (const { id } of area.adventure) expect([id, !!GAME_SPRITES[`Win_${id}`]]).toEqual([id, true])
   }
   DUNGEONS.forEach((_, i) => { for (const kind of ['Fight', 'Guard', 'Win']) expect(!!GAME_SPRITES[`${kind}_dragon${i + 1}`]).toBe(true) })
+  for (const kind of ['Guard', 'Win']) expect(!!GAME_SPRITES[`${kind}_dragon10`]).toBe(true)
   // nada que se fabrique para un calabozo pide algo de un área posterior
   READY.forEach(([espada, armadura], i) => { for (const [slot, id] of [['espada', espada], ['armadura', armadura]] as const) for (const item of Object.keys(GEAR[slot].find(p => p.id === id)!.items)) expect([id, item, areaOf(item as never) <= i + 1]).toEqual([id, item, true]) })
 })
@@ -186,7 +189,7 @@ test('encantar, comprar, vender y abrir cajas', async () => {
   expect(buyPotions(at(1), 11)).toBe(null)
   expect(buyKey(at(1, { coins: 5000 }))).toMatchObject({ coins: 0, key: true })
   expect(buyKey(at(1, { coins: 9000, key: true }))).toBe(null)
-  expect(buyKey(at(10, { coins: 1e9 }))).toBe(null)
+  expect(buyKey(at(10, { coins: 10_000_000 }))).toMatchObject({ coins: 0, key: true })
   expect(buyBoost(at(1, { coins: 10_000, life: 20 }), 0)).toMatchObject({ coins: 0, life: 110 })
   const boxed = buyBox(at(1, { coins: 9000, level: 2 }), 'caja0', NOW)!
   expect(boxed).toMatchObject({ coins: 8200, items: { caja0: 1 } })
@@ -355,7 +358,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const w = world(on, { game: at(1, { coins: 6700, level: 5, life: 60, items: { tronco: 65, pez: 20, caja0: 1 } }) })
     await boot($, surface)
     const band = await $.ui.mount({ ...BAND, surface } as never) as any
-    await band.press({ key: 'mochila' })
+    await band.press({ key: 'menu' })
     expect(w.opened).toEqual(['clawd-mochila'])
     const bag = await $.ui.mount({ ...BAG, surface } as never) as any
     const shows = async (text: RegExp) => expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
@@ -465,6 +468,158 @@ test('la partida vieja se conserva en la primera acción', async ($, on) => {
   await run($, 'talar')
   expect(w.game()).toMatchObject({ v: 2, coins: 328, level: 1, xp: 0 })
   expect(w.store.get('partida')).toMatchObject({ v: 1, coins: 60 })
+})
+
+// --- de a dos ---
+const DEFENDS: DuoMove[][] = [
+  ['debilitar', 'proteger', 'reforzar', 'reforzar', 'proteger', 'proteger', 'proteger', 'proteger', 'invulnerable', 'curar', 'proteger', 'proteger', 'proteger', 'proteger', 'proteger'],
+  ['debilitar', 'proteger', 'proteger', 'proteger', 'reforzar', 'reforzar', 'invulnerable', 'curar', 'proteger', 'proteger', 'proteger', 'proteger', 'proteger'],
+]
+const duel = (defends: DuoMove[], charges: number) => {
+  let d = newDuo()
+  for (let i = 0; !d.end; i++) {
+    if (d.life.defiende > 0) d = pickDuo(d, 'defiende', defends[i] ?? 'proteger') ?? pickDuo(d, 'defiende', 'proteger')!
+    d = pickDuo(d, 'ataca', i < charges ? 'cargar' : 'atacar')!
+  }
+  return d
+}
+test('el dragón de a dos: ganan los dos órdenes de la wiki, y no apurarse, pasarse o improvisar', async () => {
+  for (const order of DEFENDS) expect(duel(order, 20).end).toBe('gana')
+  expect(duel(DEFENDS[1]!, 19).end).toBe('pierde')
+  expect(duel(DEFENDS[1]!, 21).end).toBe('pierde')
+  expect(duel(['proteger'], 20).end).toBe('pierde')
+  expect(duel(['debilitar', 'proteger'], 20).end).toBe('pierde')
+  const one = pickDuo(newDuo(), 'ataca', 'cargar')!
+  expect(one.round).toBe(1) // espera al otro
+  expect(pickDuo(one, 'ataca', 'cargar')).toBe(null)
+  expect(pickDuo(one, 'defiende', 'cargar')).toBe(null)
+  expect(pickDuo(one, 'defiende', 'constructor' as never)).toBe(null)
+})
+
+const EXTREME = { level: 60, key: true, gear: { espada: 'extrema', armadura: 'extrema' } }
+test('la pelea de a dos se cobra una sola vez, con espera', async () => {
+  const g = at(10, { ...EXTREME, life: 200, coins: 5 })
+  expect(duoReady(g, NOW)).toBe(true)
+  for (const more of [{ key: false }, { area: 9 }, { gear: { espada: 'extrema', armadura: 'electronica' } }, { next: { calabozo: NOW + 1000 } }]) expect(duoReady({ ...g, ...more } as never, NOW)).toBe(false)
+  const won = cashDuo(g, 7, true, NOW, () => 0)!
+  expect(won.game).toMatchObject({ coins: 250_005, key: false, life: 200, duo: 7, area: 10, done: { calabozo10: 1 } })
+  expect(cashDuo(won.game, 7, true, NOW)).toBe(null)
+  expect(duoReady({ ...won.game, key: true }, NOW)).toBe(false)
+  expect(cashDuo(g, 7, false, NOW)!.game).toMatchObject({ coins: 5, key: false, life: 1, done: {} })
+  expect(asGame(JSON.parse(JSON.stringify(won.game)))).toEqual(won.game)
+})
+
+/** Un servidor de mentira con un amigo, Beto, que juega solo. */
+function server(on: any) {
+  const s = { asked: [] as any[], up: true, gone: false, fight: null as any, duo: newDuo() as Duo, beto: { id: 2, nick: 'Beto', level: 70, area: 10, attack: 400, defense: 400, ready: true, doing: 'pescando', ago: 5000 } }
+  on('http.fetch', async (_: any, e: any) => {
+    if (!s.up) throw new Error('sin red')
+    const body = JSON.parse(e.init?.body ?? e.body)
+    s.asked.push(body)
+    const say = (status: number, value: unknown) => ({ value: { status, ok: status === 200, headers: {}, text: JSON.stringify(value) } })
+    if (body.op === 'entrar' && body.code !== 'CODIGO2345') return say(409, { error: 'Ese código no es de ningún grupo.' })
+    if (s.gone) return say(409, { error: 'Ya no estás en el grupo.' })
+    if (body.op === 'salir') return say(200, { left: true })
+    if (body.op === 'retar') s.fight = { id: 5, status: 'espera', role: body.role, mine: true, other: 2 }
+    if (body.op === 'aceptar') s.fight.status = 'pelea'
+    if (body.op === 'irse') s.fight = null
+    if (body.op === 'jugar') {
+      if (s.duo.life.defiende > 0) s.duo = pickDuo(s.duo, 'defiende', DEFENDS[1]![s.duo.round - 1] ?? 'proteger')!
+      s.duo = pickDuo(s.duo, 'ataca', body.move)!
+      if (s.duo.end) s.fight.status = s.duo.end
+    }
+    return say(200, {
+      ...(body.op === 'crear' || body.op === 'entrar' ? { secret: 'S'.repeat(40) } : {}),
+      me: 1, nick: 'Vale', group: { name: 'Grupo de Vale', code: 'CODIGO2345' }, players: [{ id: 1, nick: 'Vale', level: 60, area: 10, ago: 0 }, s.beto],
+      fight: s.fight && { ...s.fight, round: s.duo.round, charge: s.duo.charge, life: s.duo.life, text: s.duo.text, shielded: s.duo.shielded, picked: false, waiting: true },
+    })
+  })
+  return s
+}
+
+test('sin grupo no se manda nada; crear, entrar, salir y sin red', async ($, on) => {
+  const w = world(on)
+  const s = server(on)
+  await boot($)
+  await w.clock.advance(30 * 60_000)
+  expect(s.asked).toEqual([])
+  const grupo = async (args = '') => (await $.command.run({ command: 'grupo', args } as never) as any).text as string
+  expect(await grupo()).toMatch(/No estás en ningún grupo/)
+  expect(await grupo('crear')).toMatch(/Falta tu apodo/)
+  expect(await grupo('entrar MALO Vale')).toBe('Ese código no es de ningún grupo.')
+  expect(await grupo('crear Vale')).toMatch(/código a tus amigos: CODIGO2345/)
+  expect(await grupo('crear Otro')).toMatch(/Ya estás en un grupo/)
+  expect(await grupo()).toBe('Grupo de Vale · código CODIGO2345\n1. Beto: área 10, nivel 70\n2. Vale: área 10, nivel 60')
+  // lo que se manda es solo del juego
+  expect(Object.keys(s.asked.at(-1).profile).sort()).toEqual(['area', 'attack', 'defense', 'doing', 'level', 'life', 'max', 'ready'])
+  s.up = false
+  expect(await grupo()).toMatch(/No pude conectarme/)
+  expect(await run($, 'talar')).toMatch(/trajo/) // el juego propio sigue
+  s.up = true
+  expect(await grupo('salir')).toMatch(/Saliste/)
+  const n = s.asked.length
+  await w.clock.advance(30 * 60_000)
+  expect(s.asked.length).toBe(n)
+  expect(await grupo('entrar CODIGO2345 Vale')).toMatch(/Entraste a Grupo de Vale/)
+  s.gone = true
+  await w.clock.advance(11 * 60_000)
+  expect(w.store.has('amigos')).toBe(false)
+})
+
+for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
+  test(`pelear de a dos desde el menú: ${surface}`, { timeoutMs: 20_000 }, async ($, on) => {
+    const w = world(on, { game: at(10, { ...EXTREME, life: 395 }) })
+    const s = server(on)
+    w.store.set('amigos', { secret: 'S'.repeat(40) })
+    await boot($, surface)
+    const bag = await $.ui.mount({ ...BAG, surface } as never) as any
+    const band = await $.ui.mount({ ...BAND, surface } as never) as any
+    const shows = async (text: RegExp) => expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
+    await bag.press({ key: 'ver-amigos' })
+    await w.clock.advance(100)
+    await shows(/1\. Beto/)
+    await shows(/Estás listo/)
+    await bag.press({ key: 'retar-ataca-2' })
+    await shows(/Esperando a Beto/)
+    s.fight.status = 'pelea' // Beto acepta
+    const quiet = s.asked.length
+    await w.clock.advance(21_000)
+    expect(s.asked.length > quiet).toBe(true)
+    await shows(/Ronda 1/)
+    for (let i = 0; i < 20; i++) await bag.press({ key: 'duo-cargar' })
+    await shows(/Ronda 21/)
+    await shows(/Espada en 100%/)
+    await bag.press({ key: 'duo-atacar' })
+    expect(w.game()).toMatchObject({ key: false, duo: 5, done: { calabozo10: 1 } })
+    const { coins } = w.game()
+    expect(coins >= 250_250).toBe(true)
+    await w.clock.advance(60_000)
+    expect(w.game().coins).toBe(coins) // no se cobra de nuevo
+    await bag.unmount()
+    await band.unmount()
+  })
+
+test('una invitación avisa, y una pelea quieta deja de preguntar seguido', async ($, on) => {
+  const w = world(on, { game: at(10, { ...EXTREME }) })
+  const s = server(on)
+  w.store.set('amigos', { secret: 'S'.repeat(40) })
+  s.fight = { id: 9, status: 'espera', role: 'defiende', mine: false, other: 2 }
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await $.ui.mount({ ...BAG, surface: 'desktop' } as never) as any
+  await bag.press({ key: 'ver-amigos' })
+  expect(await bag.find({ type: 'Text', text: /Beto te invita/ })).toBeDefined()
+  await bag.press({ key: 'aceptar' })
+  expect(await bag.find({ type: 'Text', text: /Vida de Beto|Ronda 1/ })).toBeDefined()
+  await bag.press({ key: 'ver-tienda' })
+  const n = s.asked.length
+  await w.clock.advance(60_000)
+  expect(s.asked.length - n > 15 && s.asked.length - n < 25).toBe(true)
+  await w.clock.advance(10 * 60_000)
+  const m = s.asked.length
+  await w.clock.advance(30 * 60_000)
+  expect(s.asked.length - m <= 4).toBe(true)
+  await bag.unmount()
 })
 
 const SONG = 'firefox.1\tPaused\t\tUn video\nspotify\tPlaying\tNicky Jam\tEl Perdón (with Enrique Iglesias)\n'

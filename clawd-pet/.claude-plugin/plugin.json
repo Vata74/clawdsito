@@ -1,7 +1,7 @@
 {
   "name": "clawd-pet",
-  "version": "0.40.0",
-  "description": "Clawd vive arriba del prompt, reacciona a lo que hace Claude y juega un RPG: /jugar abre el panel, /cazar, /aventura, /talar, /calabozo y más. /clawd-pet help muestra todo.",
+  "version": "0.41.0",
+  "description": "Clawd vive arriba del prompt, reacciona a lo que hace Claude y juega un RPG: /menu abre el panel, /grupo para jugar con amigos, /cazar, /aventura, /talar, /calabozo y más. /clawd-pet help muestra todo.",
   "author": {
     "name": "yanyan"
   },
@@ -14,5 +14,10 @@
     "mod",
     "fun"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "network": {
+    "hosts": [
+      "roufiqhgiugmurwuxtqy.supabase.co"
+    ]
+  }
 }

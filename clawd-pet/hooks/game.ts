@@ -1,6 +1,7 @@
 // Las reglas del juego, sin dibujo ni reloj propio: quien llama trae la hora y el azar. Cada acción
 // devuelve la partida que queda, o null si no se puede.
 import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, DUNGEONS, ENCHANTS, GEAR, ITEMS, MOVES, PARTS, priceOf, RATES, WEEKLY_BOX } from './world'
+import { DUO } from './duo'
 import type { BoxId, Dungeon, Foe, Item, Items, Move, Piece, Range, Slot } from './world'
 
 const MIN = 60_000
@@ -24,15 +25,15 @@ export const JOB_NAMES = Object.keys(JOBS) as Job[]
 export const tierOf = (job: Job, area: number) => JOBS[job].tiers.filter(from => from <= area).length - 1
 
 export type Fight = { dungeon: number; hp: number; max: number; at: number; second: boolean; text: string }
-/** `area`: la última abierta; `here`: donde caza. `life` puede pasar el máximo por un refuerzo. `next`: cuándo se puede volver a cada cosa. `juice`: los jugos que tomó. */
+/** `area`: la última abierta; `here`: donde caza. `life` puede pasar el máximo por un refuerzo. `next`: cuándo se puede volver a cada cosa. `juice`: los jugos que tomó. `duo`: la última pelea de a dos ya cobrada. */
 export type Game = {
   v: 2; coins: number; level: number; xp: number; life: number; area: number; here: number; potions: number; key: boolean
   items: Items; gear: Record<Slot, string>; enchant: Record<Slot, number>; next: Partial<Record<Wait, number>>
-  done: Record<string, number>; juice: number; fight: Fight | null
+  done: Record<string, number>; juice: number; duo: number; fight: Fight | null
 }
 export const newGame = (): Game => ({
   v: 2, coins: 250, level: 1, xp: 0, life: 100, area: 1, here: 1, potions: 0, key: false, items: {}, gear: { espada: '', armadura: '' },
-  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, fight: null,
+  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, fight: null,
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -53,7 +54,7 @@ export function asGame(raw: unknown): Game {
     here: Math.min(area, Math.max(1, count(g.here))), potions: count(g.potions), key: g.key === true, items: counts(g.items) as Items,
     gear: { espada: slot('espada'), armadura: slot('armadura') },
     enchant: { espada: Math.min(ENCHANTS.length, count(g.enchant?.espada)), armadura: Math.min(ENCHANTS.length, count(g.enchant?.armadura)) },
-    next: counts(g.next), done: counts(g.done), juice: Math.min(JUICE.max, count(g.juice)),
+    next: counts(g.next), done: counts(g.done), juice: Math.min(JUICE.max, count(g.juice)), duo: count(g.duo),
     fight: f && count(f.hp) && DUNGEONS[count(f.dungeon)] ? { dungeon: count(f.dungeon), hp: count(f.hp), max: Math.max(count(f.hp), count(f.max)), at: count(f.at), second: f.second === true, text: typeof f.text === 'string' ? f.text : '' } : null,
   }
   return { ...made, life: Math.max(1, count(g.life) || (g.life === undefined ? maxLife(made) : 1)) }
@@ -329,9 +330,20 @@ export function buyPotions(game: Game, n: number): Game | null {
   const paid = spend(game, POTION * n)
   return paid && { ...paid, potions: paid.potions + n }
 }
+/** Lo que sale la llave del calabozo del área. */
+export const keyOf = (game: Game) => DUNGEONS[game.area - 1]?.key ?? DUO.key
+/** Puede entrar al dragón de a dos: todo el equipo extremo, la llave y sin esperas. */
+export const duoReady = (game: Game, now: number) =>
+  game.area === AREAS.length && game.gear.espada === 'extrema' && game.gear.armadura === 'extrema' && game.key && !game.fight && waitOf(game, 'calabozo', now) === 0
+/** Cobra una pelea de a dos que terminó, una sola vez aunque la vean varias sesiones. */
+export function cashDuo(game: Game, id: number, won: boolean, now: number, random: () => number = Math.random): { game: Game; coins: number } | null {
+  if (id <= game.duo) return null
+  const coins = won ? between(DUO.coins, random) : 0
+  const after = { ...rest(game, 'calabozo', now), duo: id, key: false, coins: game.coins + coins, life: won ? game.life : 1 }
+  return { coins, game: won ? tally(after, 'calabozo10') : after }
+}
 export function buyKey(game: Game): Game | null {
-  const dungeon = DUNGEONS[game.area - 1]
-  const paid = dungeon && !game.key && !game.fight ? spend(game, dungeon.key) : null
+  const paid = !game.key && !game.fight ? spend(game, keyOf(game)) : null
   return paid && { ...paid, key: true }
 }
 export function buySeed(game: Game): Game | null {

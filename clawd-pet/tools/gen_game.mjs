@@ -507,6 +507,7 @@ const DRAGONS = [
   O('dragon', ['leafLight', 'leaf', 'leafDark', 'sparkLight'], 0), O('dragon', ['waterLight', 'water', 'waterDark', 'gemLight'], 0), O('dragon', ['redLight', 'red', 'redDark', 'sparkLight'], 0),
   O('dragon', ['plumLight', 'plum', 'plumDark', 'jellyLight'], 1), O('dragon', ['sparkLight', 'spark', 'goldDark', 'redLight'], 1), O('dragon', ['gemLight', 'gem', 'gemDark', 'plumLight'], 1),
   O('dragon', ['fishLight', 'fishDark', 'coal', 'gem'], 2), O('dragon', ['redLight', 'orange', 'orangeDark', 'gemLight'], 2), O('dragon', ['gemLight', 'jelly', 'jellyDark', 'jellyLight'], 2),
+  O('dragon', ['metal', 'coal', 'coalDark', 'red'], 2),
 ]
 function sword(g, hx, hy, deg) {
   const a = deg * Math.PI / 180, ux = Math.cos(a), uy = -Math.sin(a), vx = -uy, vy = ux

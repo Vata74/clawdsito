@@ -260,3 +260,25 @@ revoke all on public.dice, public.codes, public.boons from anon, authenticated;
 revoke all on function public.clawd_boon(text, bigint) from public, anon, authenticated;
 grant select, insert, update, delete on public.dice, public.codes, public.boons to service_role;
 grant execute on function public.clawd_boon(text, bigint) to service_role;
+
+-- El pozo del Dado gigante, uno solo para todos los que juegan. `clawd_pot` suma, o con `plus` nulo se lo lleva
+-- quien ganó: devuelve lo que había y lo deja en `base`.
+create table public.pot (id int primary key default 1 check (id = 1), coins bigint not null);
+create function public.clawd_pot(plus bigint, base bigint) returns bigint language plpgsql set search_path = '' as $$
+declare had bigint;
+begin
+  insert into public.pot (coins) values (base) on conflict (id) do nothing;
+  select coins into had from public.pot where id = 1 for update;
+  if plus is null then
+    update public.pot set coins = base where id = 1;
+    return had;
+  end if;
+  if plus > 0 then update public.pot set coins = had + plus where id = 1; end if;
+  return had + plus;
+end
+$$;
+alter table public.pot enable row level security;
+revoke all on public.pot from anon, authenticated;
+revoke all on function public.clawd_pot(bigint, bigint) from public, anon, authenticated;
+grant select, insert, update, delete on public.pot to service_role;
+grant execute on function public.clawd_pot(bigint, bigint) to service_role;

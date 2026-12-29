@@ -2,7 +2,7 @@ import { BACKS, BADGES, ownsBadge } from '../hooks/flair.ts'
 import { easter, FEAST_SHOP, partyNow } from '../hooks/feasts.ts'
 import { drawOddity, isOddity, ODDITIES } from '../hooks/odd.ts'
 import { clockText } from '../hooks/clocktext.ts'
-import { rollOff, WHEEL } from '../hooks/bets.ts'
+import { GIANT, giantSides, rollGiant, rollOff, WHEEL } from '../hooks/bets.ts'
 import { BOON, cashCode, PROVOKE } from '../hooks/game.ts'
 import { isMeet, nextMeet } from '../hooks/events.ts'
 import { leftToAscend, WAVES_AREA } from '../hooks/deep.ts'
@@ -17,7 +17,7 @@ import {
 import { AREAS, areaOf, BOXES, countOf, priceOf, dungeonOf, DUNGEONS, GEAR, ITEMS, KINDS, PARTS } from '../hooks/world.ts'
 import { parseSong, songLine } from '../hooks/music.ts'
 
-import { play } from '../hooks/play.ts'
+import { play, stakeGiant, winGiant } from '../hooks/play.ts'
 import { bossChance, drawEvent, EVENT, eventPrize, EVENTS, placeIn, phraseOf, saidRight } from '../hooks/events.ts'
 import { CAREER_NAMES, careerOf, careerNeed, practice } from '../hooks/careers.ts'
 import { CUPS, CUPS_ALL, cupsReady, cupsWon } from '../hooks/cups.ts'
@@ -579,7 +579,7 @@ const KEY = 'S'.repeat(40)
 function server(on: any, w: ReturnType<typeof world>, mine?: any) {
   const s = {
     asked: [] as any[], up: true, gone: false, lost: false, refuse: '', signed: false, circle: true, game: mine ? asGame(mine) : newGame(), random: () => 0.5, now: () => w.clock.now() + 3_600_000,
-    asks: [] as any[], more: [] as any[], events: [] as any[], eventsOver: [] as any[], trigger: '', guild: null as any, guildAsks: [] as any[], lottery: { pot: 0, people: 0, last: null } as any, boss: null as any, bossOver: [] as any[],
+    asks: [] as any[], more: [] as any[], events: [] as any[], eventsOver: [] as any[], trigger: '', guild: null as any, guildAsks: [] as any[], lottery: { pot: 0, people: 0, last: null } as any, giant: 1_000_000, boss: null as any, bossOver: [] as any[],
     duel: null as any, duels: [] as any[], gifts: [] as any[], group: null as any, state: null as Party | null, past: [] as any[], given: new Map<string, any>(), fight: null as any, duo: newDuo() as Duo,
     beto: { id: 2, nick: 'Beto', level: 70, area: 10, attack: 400, defense: 400, ready: true, can: true, key: true, doing: 'pescando', ago: 5000, name: 'Pinza', color: '#3dbec4', hat: 'vikingo' },
   }
@@ -633,6 +633,7 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
       if (body.what === 'irse') s.guild = null
     }
     if (body.op === 'santevil') { const hit = hitBoss(s.game, s.now(), s.random); if (!hit) return say(409, { error: 'Todavía no podés pegarle de nuevo.' }); s.game = hit.game; s.boss = { ...s.boss, hp: s.boss.hp - hit.damage, mine: s.boss.mine + hit.damage }; extra = { damage: hit.damage, beaten: false } }
+    if (body.op === 'gigante') { const paid = stakeGiant(s.game, body.bet, s.now()); if (!paid) return say(409, { error: 'Ahora no se puede apostar eso.' }); const roll = rollGiant(s.giant, body.bet, s.random); s.game = roll.won ? winGiant(paid, s.giant) : paid; extra = { ...roll, bet: body.bet, prize: roll.won ? s.giant : 0 }; s.giant = roll.won ? GIANT.base : s.giant + body.bet / 2 }
     if (body.op === 'mejorar') s.game = { ...s.game, epic: s.game.epic - BOON.price, world: { ...s.game.world, [body.kind]: s.now() + BOON.ms } }
     if (body.op === 'codigo') s.game = cashCode(s.game, 5, { coins: 700, epic: 3 }) ?? s.game
     if (body.op === 'dados') Object.assign(s, body.what === 'pedir' ? { dice: { id: 8, mine: true, other: body.other, bet: body.bet, own: [], theirs: [] } } : { dice: null, dices: body.what === 'tirar' ? [{ id: body.dice, mine: false, other: 2, bet: 500, own: [6, 5], theirs: [1, 2] }] : [] })
@@ -658,7 +659,7 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
     if (body.op === 'evento') s.events = s.events.map(x => (x.id === body.event ? { ...x, joined: true, people: x.people + 1 } : x))
     if (!s.circle) return say(200, shown)
     return say(200, {
-      ...shown, out: extra, guild: s.guild, guildAsks: s.guildAsks, lottery: s.lottery, boss: s.boss, bossOver: s.bossOver.filter(b => b.id > body.seen?.boss), me: 1, nick: 'Vale', group: { name: 'Amigos' }, players: [{ ...profileOf(s.game, s.now()), id: 1, nick: 'Vale', ago: 0 }, s.beto, ...s.more], asks: s.asks,
+      ...shown, out: extra, guild: s.guild, guildAsks: s.guildAsks, giant: s.giant, lottery: s.lottery, boss: s.boss, bossOver: s.bossOver.filter(b => b.id > body.seen?.boss), me: 1, nick: 'Vale', group: { name: 'Amigos' }, players: [{ ...profileOf(s.game, s.now()), id: 1, nick: 'Vale', ago: 0 }, s.beto, ...s.more], asks: s.asks,
       party: s.group?.in.includes(1) ? { ...s.group, ...(s.group.status === 'pelea' ? { ...s.state, left: 290_000 } : { members: s.group.in.map(fighter) }) } : null,
       lobbies: s.group && !s.group.in.includes(1) ? [{ ...s.group, members: s.group.in.map(fighter) }] : [], parties: s.past.filter(p => p.id > body.seen?.party),
       duel: s.duel, duels: s.duels.filter(d => d.id > body.seen?.dueled), gifts: s.gifts.filter(g => g.id > body.seen?.gifted), events: s.events, dices: (s as any).dices?.filter((x: any) => x.id > body.seen?.dice) ?? [], dice: (s as any).dice ?? null, eventsOver: s.eventsOver.filter(x => x.id > (isMeet(x.kind) ? body.seen?.meet : body.seen?.event)),
@@ -1107,7 +1108,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 67
+  let build = 68
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1893,6 +1894,32 @@ test('apuestas: tienen tope y espera, no regalan plata y el veintiuno se juega c
   expect([stood.game.table, handOf(stood.table.house) >= 17]).toEqual([null, true])
   expect(playTable({ bet: 10, mine: [10, 10], house: [10] }, true, () => 0.99).back).toBe(10)
   expect(play(stood.game, 'carta', { stand: true }, NOW)).toBe(null)
+})
+
+test('el Dado gigante: el pozo es de todos, y más apuesta son menos caras', async ($, on) => {
+  expect([giantSides(1_000_000, 19_600), giantSides(1_000_000, 196_000), giantSides(1_000_000, 10_000_000)]).toEqual([341, 35, 12])
+  let [paid, back, pot] = [0, 0, GIANT.base as number]
+  for (let i = 0; i < 200_000; i++) { paid += 100_000; back += rollGiant(pot, 100_000, Math.random).won ? pot : 0 }
+  expect(back / paid).toBeGreaterThan(0.8)
+  expect(back / paid).toBeLessThan(1)
+  expect(stakeGiant(at(13, { coins: 500_000 }), 1_000, NOW)).toBe(null)
+  expect(stakeGiant(at(14, { coins: 500_000 }), betCap(14) + 1, NOW)).toBe(null)
+  const w = world(on)
+  const s = server(on, w, at(14, { coins: 500_000 }))
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await say($, 'apuestas')
+  expect(await bag.find({ type: 'Text', text: /^Pozo de 1\.000\.000$/ })).toBeDefined()
+  s.random = () => 0.9
+  await bag.press({ key: 'gigante' })
+  expect([s.game.coins, s.giant]).toEqual([480_400, 1_009_800])
+  expect((await bag.find({ type: 'Client', key: 'gigante-rueda' })).props.props.text).toMatch(/^Salió 307 de 341\. Perdió 19\.600\.$/)
+  await w.clock.advance(25_000)
+  s.random = () => 0
+  await bag.press({ key: 'gigante' })
+  expect([s.game.coins, s.giant, s.game.done.apuestaGanada]).toEqual([480_400 - 19_600 + 1_009_800, GIANT.base, 1])
+  await bag.unmount()
 })
 
 test('oficios, logros y apuestas en el menú', async ($, on) => {

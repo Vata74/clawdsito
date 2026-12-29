@@ -37,7 +37,7 @@ export type Crew = { me: number; nick: string; name: string; players: Friend[]; 
   dice: DiceView | null; dices: DiceView[]
   events: OpenEvent[]; eventsOver: EndedEvent[]
   guild: GuildView | null; guildAsks: { id: number; name: string }[]
-  lottery: LotteryView | null; boss: BossView | null; bossOver: { id: number; n: number; copos: number; coins: number }[]
+  giant: number; lottery: LotteryView | null; boss: BossView | null; bossOver: { id: number; n: number; copos: number; coins: number }[]
 }
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0)
 const text = (s: unknown, max: number) => (typeof s === 'string' ? s.replace(/[<>\n\r]/g, '').slice(0, max) : '')
@@ -74,7 +74,7 @@ export function asCrew(raw: any): Crew | null {
       rivals: list(raw.guild.rivals).map((p: any) => ({ name: text(p?.name, 20), points: count(p?.points), mine: p?.mine === true })),
     } : null,
     guildAsks: list(raw.guildAsks).map((p: any) => ({ id: count(p?.id), name: text(p?.name, 20) })),
-    lottery: raw.lottery ? { pot: count(raw.lottery.pot), people: count(raw.lottery.people), last: raw.lottery.last ? { round: count(raw.lottery.last.round), pot: count(raw.lottery.last.pot), people: count(raw.lottery.last.people), nick: text(raw.lottery.last.nick, 20), mine: raw.lottery.last.mine === true } : null } : null,
+    giant: count(raw.giant), lottery: raw.lottery ? { pot: count(raw.lottery.pot), people: count(raw.lottery.people), last: raw.lottery.last ? { round: count(raw.lottery.last.round), pot: count(raw.lottery.last.pot), people: count(raw.lottery.last.people), nick: text(raw.lottery.last.nick, 20), mine: raw.lottery.last.mine === true } : null } : null,
     boss: count(raw.boss?.max) ? { n: count(raw.boss.n), hp: count(raw.boss.hp), max: count(raw.boss.max), mine: count(raw.boss.mine), people: count(raw.boss.people), back: count(raw.boss.back) } : null,
     bossOver: list(raw.bossOver).map((p: any) => ({ id: count(p?.id), n: count(p?.n), copos: count(p?.copos), coins: count(p?.coins) })),
     events: list(raw.events).filter((p: any) => isEvent(p?.kind)).map((p: any) => ({ id: count(p.id), kind: p.kind, host: count(p.host), people: count(p.people), joined: p.joined === true, left: count(p.left) })),

@@ -15,7 +15,7 @@ import { GOALS, goalOf, goalsMet, GUILD, guildLevel, weekEnds, weekOf, RING_SHOP
 import { BREED, HORSE, HORSES, horseText, levelCap } from './horse.ts'
 import { CAREER_NAMES, CAREER_TOP, careerOf, CAREERS, nextMark, perkOf } from './careers.ts'
 import { CUP_KINDS, CUP_PAY, cupAt, CUPS, CUPS_ALL, cupsReady, cupsWon, ownsTitle, stepsDone, titleText } from './cups.ts'
-import { type Bet, BETS, betSizes, cardText, handOf, WHEEL } from './bets.ts'
+import { type Bet, BETS, betSizes, cardText, GIANT, giantSides, handOf, WHEEL } from './bets.ts'
 import {
   nextStreak, questDone, questPay, treePrize,
   asGame, attackOf, canCraft, clockText, dailyOf, dealsOf, defenseOf, candyReady, duoReady, enchantCost, fromFirst, has, isGift, JOB_NAMES, JOBS, JUICE, keyOf, listItems, maxLife, needOf, newGame,
@@ -40,6 +40,7 @@ import { agoText, asCrew, CREW_URL, ranking } from './crew.ts'
 import type { Crew, PartyView } from './crew.ts'
 import { hasMoment, type Look, moment } from './clock.tsx'
 import { type Film, pair } from './mixer.tsx'
+import { ROLL } from './roll.tsx'
 import { SPIN } from './wheel.tsx'
 import { duelHit, giftCap, WEAPONS } from './duel.ts'
 import type { Weapon } from './duel.ts'
@@ -1711,7 +1712,7 @@ let bagTimer: Timer | undefined
  */
 let bagRow = 0
 let bagDrawn: { sign: string; tree: RenderElement; until: number } | null = null // `until`: when the first thing it counts down to is due
-const RESTLESS = new Set(['xp', 'ago', 'left', 'duelWait', 'doing', 'next', 'heard'])
+const RESTLESS = new Set(['xp', 'ago', 'left', 'duelWait', 'doing', 'next', 'heard', 'giant'])
 /** Of the friends, what is worth redrawing a scrolled menu for: who they are and what waits, not how they are doing. */
 const crewSign = () => crew && { ...crew, players: crew.players.map(p => [p.id, p.friend]) }
 const COMMANDS = [
@@ -2367,25 +2368,39 @@ async function goCall($: Dollar, kind: Called): Promise<string> {
 }
 /** One bet, or one step of a hand of twenty-one; what happened stays on the screen. */
 let betSize = 0
-let betLast: { kind: string; text: string; gain: number; at: number; spot: number; table?: { mine: number[]; house: number[] } } | null = null
+let betLast: { kind: string; text: string; gain: number; at: number; spot: number; sides?: number; table?: { mine: number[]; house: number[] } } | null = null
 async function goBet($: Dollar, kind: Bet | 'veintiuno', args: Record<string, unknown>) {
   await syncClock($)
   const out = await trade($, args.stand === undefined ? (kind === 'veintiuno' ? 'veintiuno' : 'apostar') : 'carta', { kind, ...args })
   if (!out) return
   betLast = out.text === undefined ? null : { kind, text: out.text, gain: out.back - out.bet, at: clockNow(), spot: out.spot ?? 0, table: out.table }
   if (betLast) {
-    const { gain } = betLast
+    feelBet($, betLast.gain, kind === 'suerte' ? SPIN : 0)
+  }
+  $.ui.invalidate('ui.render')
+  kick($)
+}
+/** What Clawd makes of a bet, once what was turning stops. */
+function feelBet($: Dollar, gain: number, after: number) {
     const feel = () => {
       say($, gain > 0 ? `+${num(gain)} monedas` : gain < 0 ? `-${num(-gain)} monedas` : 'empate', gain > 0 ? '#77c3ab' : gain < 0 ? '#e06c5a' : '#efb154', 4000)
       if (gain) react($, gain > 0 ? 'startHop' : 'Dizzy')
       kick($)
     }
-    // Clawd finds out when the wheel stops
-    if (kind === 'suerte') $.clock.after(SPIN, feel)
+    if (after) $.clock.after(after, feel)
     else feel()
-  }
+}
+/** The giant die, for the pot everybody feeds. */
+async function goGiant($: Dollar, bet: number) {
+  await syncClock($)
+  crewOut = null
+  await readCrew($, 'gigante', { bet })
+  const out = crewOut as { sides: number; face: number; won: boolean; bet: number; prize: number } | null
+  if (!out?.sides) return
+  betLast = { kind: 'gigante', text: `Salió ${num(out.face)} de ${num(out.sides)}`, gain: out.prize - out.bet, at: clockNow(), spot: out.face, sides: out.sides }
+  feelBet($, betLast.gain, ROLL)
+  if (out.won) void jot($, 'premio', 'Ganó el pozo del Dado gigante', [coinsBit(out.prize)], 'dado')
   $.ui.invalidate('ui.render')
-  kick($)
 }
 /** What the last oddity came to, until it is closed. */
 let oddOver: { label: string; text: string; bits: Bit[]; won: boolean } | null = null
@@ -4562,6 +4577,22 @@ export const register: Register = on => {
         const mine = betLast?.kind === 'suerte' ? betLast : null
         return <Client key="ruleta" module="./wheel.tsx" width="100%" height={5} props={{ at: mine?.at ?? 0, spot: mine?.spot ?? 0, text: mine ? verdict() : '', tone: mine ? tone() : '', colors: WHEEL.map(w => w.color) }} />
       }
+      const giant = () => {
+        if (!account || !crew?.giant) return null
+        const sides = giantSides(crew.giant, bet)
+        const rolled = betLast?.kind === 'gigante' ? betLast : null
+        const { Client } = $.ui.resolve(e) as { Client: any }
+        return stack2(
+          title('Dado gigante', `Pozo de ${num(crew.giant)}`),
+          card(
+            row('dado', `Un dado de ${num(sides)} caras`, null, `Del 1 al ${GIANT.wins} se lleva el pozo de todos. Si no, la mitad de la apuesta se suma. Con más apuesta, menos caras`),
+            game.area < GIANT.area ? dim(`Desde el área ${GIANT.area}`) : closed || hand ? shut() : line(button('gigante', `Tirar por ${num(bet)}`, () => goGiant($, bet), true)),
+            crewError !== '' && !rolled && <Text color="warning">{crewError}</Text>,
+            e.surface === 'desktop' ? game.area >= GIANT.area && <Client key="gigante-rueda" module="./roll.tsx" width="100%" height={2} props={{ at: rolled?.at ?? 0, face: rolled?.spot ?? sides, sides: rolled?.sides ?? sides, text: rolled ? verdict() : '', tone: rolled ? tone() : '' }} /> : outcome('gigante'),
+          ),
+        )
+      }
+      const shut = () => <Box height={e.surface === 'desktop' ? 1.6 : 1} alignItems="center">{dim(closed || 'Primero terminá la mano')}</Box>
       const cards = (name: string, list: readonly number[]) => row('', name, <Text weight="semibold">{`${list.map(cardText).join('  ')}  (${handOf(list)})`}</Text>)
       const hand = game.table
       const last = betLast?.kind === 'veintiuno' ? betLast.table : undefined
@@ -4583,10 +4614,11 @@ export const register: Register = on => {
             const { label, icon: picture, about, pick } = BETS[kind]
             return card(
               row(picture, label, null, about),
-              closed || hand ? <Box height={e.surface === 'desktop' ? 1.6 : 1} alignItems="center">{dim(closed || 'Primero terminá la mano')}</Box> : line(...pick.map((name, choice) => button(`${kind}-${choice}`, name, () => goBet($, kind, { bet, choice })))),
+              closed || hand ? shut() : line(...pick.map((name, choice) => button(`${kind}-${choice}`, name, () => goBet($, kind, { bet, choice })))),
               kind === 'suerte' && e.surface === 'desktop' ? wheel() : outcome(kind),
             )
           })}
+          {giant()}
         </Box>
       )
     }

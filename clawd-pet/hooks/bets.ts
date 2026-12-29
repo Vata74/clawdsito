@@ -71,6 +71,18 @@ export function rollOff(random: () => number): [number[], number[]] {
   }
   return [[6, 6], [1, 1]]
 }
+/**
+ * El Dado gigante, con un pozo de todos: del 1 al 6 se lo lleva, y si no, la mitad de la apuesta se suma. Epic RPG
+ * no dice cuántas caras tiene, solo que son menos con más apuesta y más con más pozo; acá, las que dejan lo mismo
+ * que las otras apuestas: en promedio vuelve el 90%.
+ */
+export const GIANT = { area: 14, base: 1_000_000, wins: 6, least: 12 } as const
+export const giantSides = (pot: number, bet: number) => Math.max(GIANT.least, Math.ceil((GIANT.wins * pot) / (0.9 * bet)))
+export const rollGiant = (pot: number, bet: number, random: () => number) => {
+  const sides = giantSides(pot, bet)
+  const face = 1 + die(random, sides)
+  return { sides, face, won: face <= GIANT.wins }
+}
 /** Una mano de veintiuno a medias: las cartas de la casa se tiran recién cuando Clawd se planta. */
 export type Table = { bet: number; mine: number[]; house: number[] }
 /** 1 es un as; 11 a 13 valen diez. */

@@ -34,7 +34,7 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/caballo` | El caballo: entrenarlo, criarlo y correr |
 | `/oficios` | En qué se está haciendo bueno Clawd |
 | `/logros` | Los logros, que pagan monedas épicas y dejan títulos |
-| `/apuestas` | Dados, vasos, tragamonedas y veintiuno, con monedas del juego |
+| `/apuestas` | Cara o cruz, dado, vasos, tragamonedas, rueda, veintiuno, lotería y el Dado gigante, con monedas del juego |
 | `/mascotas` | Las mascotas: pasearlas, fusionarlas y competir |
 | `/gremio` | El gremio: asaltar juntos y cobrar cada semana |
 | `/loteria`, `/loteria 3` | El pozo del día, y comprar boletos |

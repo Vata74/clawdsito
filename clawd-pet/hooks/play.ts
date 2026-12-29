@@ -14,7 +14,7 @@ import { canHard } from './game.ts'
 import { ascend, brew, moveBank, openBank, openVoid, payWaves, ultraTrain, wave } from './deep.ts'
 import { brewOn, isBrew, isTravelGift, isUltra, VOID } from './extras.ts'
 import { isCalled } from './events.ts'
-import { betCap, handOf, isBet, newTable, playBet, playTable } from './bets.ts'
+import { betCap, GIANT, handOf, isBet, newTable, playBet, playTable } from './bets.ts'
 import { perkOf, practice } from './careers.ts'
 import { findThings } from './finds.ts'
 import { cashCups, ownsTitle } from './cups.ts'
@@ -78,6 +78,18 @@ function schooled(before: Game, done: Done | null, act: string, args: Record<str
   const { game, rose } = practice(done.game, id, xp)
   return { ...done, game, ...(rose ? { rose } : {}) }
 }
+
+/** Paga una apuesta, si se puede apostar eso ahora. */
+export const stake = (game: Game, bet: unknown, now: number): Game | null => {
+  const paid = !game.table && amount(bet) && amount(bet) <= betCap(game.area) && waitOf(game, 'apuesta', now) <= 0 ? spend(game, amount(bet)) : null
+  return paid && rested(paid, 'apuesta', now)
+}
+/** El Dado gigante: el pozo lo lleva el servidor, que después suma lo ganado. */
+export const stakeGiant = (game: Game, bet: unknown, now: number): Game | null => {
+  const paid = game.area >= GIANT.area ? stake(game, bet, now) : null
+  return paid && tally(paid, 'apuesta')
+}
+export const winGiant = (game: Game, pot: number): Game => tally({ ...game, coins: game.coins + pot }, 'apuestaGanada')
 
 const ACTS: Record<string, Act> = {
   cazar: outing('cazar'),
@@ -186,17 +198,17 @@ const ACTS: Record<string, Act> = {
   titulo: (game, { id }) => (id === '' || ownsTitle(game, id) ? { game: { ...game, title: id as string } } : null),
   comprarEpica: (game, { id }, now) => some(buyEpic(game, id, now)),
   apostar(game, { kind, bet, choice }, now, random) {
-    const paid = isBet(kind) && !game.table && amount(bet) && amount(bet) <= betCap(game.area) && waitOf(game, 'apuesta', now) <= 0 ? spend(game, amount(bet)) : null
+    const paid = isBet(kind) ? stake(game, bet, now) : null
     if (!paid || !isBet(kind)) return null
     const { back, text, spot, gift } = playBet(kind, amount(bet), choice === 1 || choice === 2 ? choice : 0, random)
-    const done = settled(rested(paid, 'apuesta', now), amount(bet), back, text)
+    const done = settled(paid, amount(bet), back, text)
     return { ...done, spot, ...(gift && { game: gift === 'pocion' ? { ...done.game, potions: done.game.potions + 1 } : freeTicket(done.game, now) }) }
   },
   veintiuno(game, { bet }, now, random) {
-    const paid = !game.table && amount(bet) && amount(bet) <= betCap(game.area) && waitOf(game, 'apuesta', now) <= 0 ? spend(game, amount(bet)) : null
+    const paid = stake(game, bet, now)
     if (!paid) return null
     const table = newTable(amount(bet), random)
-    return handOf(table.mine) === 21 ? { ...settled(rested(paid, 'apuesta', now), table.bet, 2 * table.bet, 'Veintiuno justo'), table } : { game: { ...rested(paid, 'apuesta', now), table } }
+    return handOf(table.mine) === 21 ? { ...settled(paid, table.bet, 2 * table.bet, 'Veintiuno justo'), table } : { game: { ...paid, table } }
   },
   carta(game, { stand }, _, random) {
     if (!game.table) return null

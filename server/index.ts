@@ -7,11 +7,11 @@ import { DUEL_PICK, DUEL_WAIT, drawWeapons, duelHit, duelPrize, giftCap, type We
 import { CANDY, leastIn, PARTY, dungeonOf, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
 import { drawEvent, EVENT, isCalled, isMeet, MEETS, nextMeet, phraseOf, placeIn, saidRight, type EventKind } from '../clawd-pet/hooks/events.ts'
-import { rollOff, betCap } from '../clawd-pet/hooks/bets.ts'
+import { betCap, GIANT, rollGiant, rollOff } from '../clawd-pet/hooks/bets.ts'
 import { asGame, BOON, cashCode, isBoon, isProvoked, payBoon, bestPet, cashBoss, cashGuild, cashLotto, fortify, hitBoss, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, learn, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
 import { type GuildView, goalsMet, GUILD, raidLoss, sigilGain, weekOf } from '../clawd-pet/hooks/guild.ts'
 import { WED } from '../clawd-pet/hooks/extras.ts'
-import { likeOf, play } from '../clawd-pet/hooks/play.ts'
+import { likeOf, play, stakeGiant, winGiant } from '../clawd-pet/hooks/play.ts'
 import { type Draw, drawWinner, type LotteryView, potOf, roundOf } from '../clawd-pet/hooks/lottery.ts'
 import { BOSS, bossLife, type BossView, seasonOf } from '../clawd-pet/hooks/xmas.ts'
 import { BUILD, OLDEST } from '../clawd-pet/hooks/version.ts'
@@ -249,6 +249,8 @@ async function drawOf(round: number): Promise<Draw | null> {
   return find()
 }
 /** Un azar que no se puede calcular desde afuera, para lo que se reparte entre varios. */
+/** El pozo del Dado gigante: le suma y dice cuánto hay, o con `null` se lo lleva entero. */
+const addPot = async (plus: number | null) => Number(ok(await db.rpc('clawd_pot', { plus, base: GIANT.base })))
 const secretLuck = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32
 async function ticketsIn(round: number): Promise<{ id: number; n: number }[]> {
   const all = ok(await db.from('accounts').select('lotto:game->lotto,players(id)').eq('game->lotto->>round', String(round))) as any[]
@@ -357,7 +359,7 @@ async function view(me: Me, body: any = {}) {
     db.from('players').select('id,nick').in('id', bonds.filter(b => !b.accepted).map(otherIn)).then(ok),
     db.from('duels').select('host,guest,updated_at').or(`host.in.(${ids}),guest.in.(${ids})`).eq('status', 'fin').gt('updated_at', recent).then(ok),
   ])
-  const [guilds, events, eventsOver, lottery, boss, bossOver, dice, dices] = await Promise.all([
+  const [guilds, events, eventsOver, lottery, boss, bossOver, dice, dices, giant] = await Promise.all([
     guildView(id, [...friends].filter(x => x !== id), Date.now()),
     db.from('events').select('*').or(`host.in.(${[...friends]}),host.is.null`).gt('ends_at', new Date().toISOString()).order('id').limit(10).then(ok),
     endedEvents(id, seen('event'), seen('meet')),
@@ -366,6 +368,7 @@ async function view(me: Me, body: any = {}) {
     beatenBosses(id, seen('boss')),
     openDice(id),
     db.from('dice').select('*').or(inDuel(id)).eq('status', 'fin').gt('id', seen('dice')).gt('created_at', new Date(Date.now() - 86_400_000).toISOString()).order('id').limit(5).then(ok),
+    addPot(0),
   ])
   const now = Date.now()
   if (!(events as Happening[]).some(x => x.host === null)) await setMeet(now)
@@ -375,7 +378,7 @@ async function view(me: Me, body: any = {}) {
   const last = ended![0] as Fight | undefined
   const role = f && roleOf(f, id)
   return {
-    ...shown(me), ...guilds, lottery, boss: bossView(boss, id, now),
+    ...shown(me), ...guilds, giant, lottery, boss: bossView(boss, id, now),
     bossOver: bossOver.map(b => ({ id: b.id, n: b.n, ...cashBoss({ ...newGame(), area: me.game.area }, pastBoss(b, id), now), game: undefined })), me: id, nick, group: { name: 'Amigos' },
     asks: bonds.filter(b => !b.accepted).map(b => ({ id: otherIn(b), nick: (asking as any[]).find(p => p.id === otherIn(b))?.nick ?? '', mine: b.asked_by === id })),
     players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, friend: friends.has(p.id), nick: p.nick, wed: p.id === id ? '' : wedIn(p.id), doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
@@ -598,6 +601,22 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     if (!it) return refuse('Ese código no existe o ya venció.')
     if (!(await change(me, game => { const after = cashCode(game, it.id, it.prize); return after && { game: after } }))) refuse('Ese código ya lo usaste.')
     return { ...(await view(me, body)), out: it.prize }
+  },
+  /** El Dado gigante: se paga, se tira, y el pozo se lo lleva quien gana o crece con la mitad de la apuesta. */
+  async gigante(body) {
+    const me = await meOf(body.secret, body.build)
+    inGroup(me)
+    await settle(me)
+    const bet = count(body.bet, betCap(15))
+    const pot = await addPot(0)
+    if (!(await change(me, game => { const paid = stakeGiant(game, bet, Date.now()); return paid && { game: paid } }))) refuse(me.game.area < GIANT.area ? `El Dado gigante es desde el área ${GIANT.area}.` : 'Ahora no se puede apostar eso.')
+    const roll = rollGiant(pot, bet, secretLuck)
+    let prize = 0
+    if (roll.won) {
+      prize = await addPot(null)
+      await change(me, game => ({ game: winGiant(game, prize) }))
+    } else await addPot(Math.floor(bet / 2))
+    return { ...(await view(me, body)), out: { ...roll, bet, prize } }
   },
   /** Un golpe a Santevil, el jefe que comparten todos en Navidad. */
   async santevil(body) {

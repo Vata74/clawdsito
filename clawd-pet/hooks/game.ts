@@ -104,7 +104,7 @@ export function asGame(raw: unknown): Game {
     enchant: { espada: Math.min(ENCHANTS.length, count(g.enchant?.espada)), armadura: Math.min(ENCHANTS.length, count(g.enchant?.armadura)) },
     next: counts(g.next), done: counts(g.done), juice: Math.min(JUICE.max, count(g.juice)), duo: count(g.duo), party: count(g.party), dueled: count(g.dueled), gifted: count(g.gifted),
     fight: f && count(f.hp) && dungeonOf(count(f.dungeon)) ? { dungeon: count(f.dungeon), hp: count(f.hp), max: Math.max(count(f.hp), count(f.max)), at: count(f.at), second: f.second === true, text: typeof f.text === 'string' ? f.text : '' } : null,
-    quiz: g.quiz && typeof g.quiz.ask === 'string' && Array.isArray(g.quiz.options) && typeof g.quiz.answer === 'string' ? { ask: g.quiz.ask, options: g.quiz.options.map(String), answer: g.quiz.answer } : null,
+    quiz: g.quiz && typeof g.quiz.ask === 'string' && Array.isArray(g.quiz.options) && typeof g.quiz.answer === 'string' ? { ask: g.quiz.ask, ...(Array.isArray(g.quiz.show) ? { show: g.quiz.show.slice(0, 5).map(String) } : {}), ...(typeof g.quiz.words === 'string' ? { words: g.quiz.words } : {}), options: g.quiz.options.map(String), answer: g.quiz.answer } : null,
     heard: count(g.heard), name: typeof g.name === 'string' ? [...g.name].slice(0, 12).join('') : '', color: isColor(g.color) ? g.color : '', hats: Array.isArray(g.hats) ? g.hats.filter(isHat) : [], dyed: count(g.dyed),
     boxes: Array.isArray(g.boxes) ? g.boxes.filter((b: any) => count(b?.id) && count(b.n) && isGift(b.what)).map((b: any) => ({ id: count(b.id), giver: count(b.giver), what: b.what, n: count(b.n) })) : [],
     xmas: asXmas(g.xmas), quest: asQuest(g.quest), streak: count(g.streak), event: count(g.event), horse: asHorse(g.horse),
@@ -295,14 +295,18 @@ export function heal(game: Game, what: 'pocion' | 'pan' = 'pocion'): Game | null
 }
 
 // --- entrenar ---
-export type Quiz = { ask: string; options: readonly string[]; answer: string }
+/** `show`: los dibujos que hay que reconocer; `words`: la misma pregunta sin dibujos, para la terminal. */
+export type Quiz = { ask: string; show?: readonly string[]; words?: string; options: readonly string[]; answer: string }
 const WORDS = ['MANZANA', 'BANANA']
 export function quiz(game: Game, random: () => number = Math.random): Quiz {
   const kind = Math.floor(random() * (game.area >= 5 ? 4 : 3))
   if (kind === 0) {
-    const logs = Array.from({ length: 5 }, () => pick(['tronco', 'épico', 'súper'], random))
-    const of = pick(['tronco', 'épico', 'súper'], random)
-    return { ask: `En el bosque hay: ${logs.join(', ')}. ¿Cuántos son ${of}?`, options: ['0', '1', '2', '3', '4', '5'], answer: String(logs.filter(l => l === of).length) }
+    const all = { tronco: ['común', 'comunes'], epico: ['épico', 'épicos'], super: ['súper', 'súper'] } as const
+    const kinds = Object.keys(all) as (keyof typeof all)[]
+    const logs = Array.from({ length: 5 }, () => pick(kinds, random))
+    const of = pick(kinds, random)
+    const ask = `¿Cuántos troncos ${all[of][1]} hay?`
+    return { ask, show: logs, words: `En el bosque hay: ${logs.map(l => all[l][0]).join(', ')}. ${ask}`, options: ['0', '1', '2', '3', '4', '5'], answer: String(logs.filter(l => l === of).length) }
   }
   if (kind === 1) {
     const word = pick(WORDS, random)
@@ -311,9 +315,9 @@ export function quiz(game: Game, random: () => number = Math.random): Quiz {
   }
   if (kind === 2) {
     const all = [['pez', 'Pez'], ['dorado', 'Pez dorado'], ['pezepico', 'Pez épico']] as const
-    const [, name] = pick(all, random)
+    const [fish, name] = pick(all, random)
     const about = { 'Pez': 'gris y vale 20 monedas', 'Pez dorado': 'amarillo y vale 200 monedas', 'Pez épico': 'rarísimo y vale 75.000 monedas' }[name]
-    return { ask: `En el río pasa uno ${about}. ¿Cuál es?`, options: all.map(([, n]) => n), answer: name }
+    return { ask: '¿Qué pez es este?', show: [fish], words: `En el río pasa uno ${about}. ¿Cuál es?`, options: all.map(([, n]) => n), answer: name }
   }
   const mine = game.items.rubi ?? 0
   const off = 1 + Math.floor(random() * 5)

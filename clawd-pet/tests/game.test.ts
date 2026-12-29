@@ -274,7 +274,25 @@ test('la huerta, los premios y el entrenamiento', async () => {
     const q = quiz(at(6, { items: { rubi: i % 7 } }))
     expect(q.options).toContain(q.answer)
     expect(q.ask).not.toMatch(/-\d/)
+    // lo que se ve son dibujos que existen, y dan la respuesta
+    for (const name of q.show ?? []) expect(ICONS[name]).toBeDefined()
+    if (q.show?.length === 5) expect(String(q.show.filter(l => l === (q.ask.includes('épicos') ? 'epico' : q.ask.includes('súper') ? 'super' : 'tronco')).length)).toBe(q.answer)
+    expect(asGame({ ...at(6), quiz: q } as never).quiz).toEqual(q)
   }
+})
+
+for (const surface of ['desktop', 'terminal'] as const) test(`entrenar muestra dibujos, y en la terminal palabras: ${surface}`, async ($, on) => {
+  world(on, { game: at(3, { quiz: { ask: '¿Cuántos troncos épicos hay?', show: ['epico', 'tronco', 'epico', 'super', 'tronco'], words: 'En el bosque hay: épico, común, épico, súper, común. ¿Cuántos troncos épicos hay?', options: ['0', '1', '2', '3', '4', '5'], answer: '2' } }) })
+  await boot($)
+  const bag = await panel($, { ...BAG, surface } as never)
+  const words = await bag.find({ type: 'Text', text: /^En el bosque hay/ })
+  if (surface === 'terminal') expect(words).toBeDefined()
+  else {
+    expect(words).toBeUndefined()
+    expect(await bag.find({ type: 'Text', text: /^¿Cuántos troncos épicos hay\?$/ })).toBeDefined()
+  }
+  await bag.press({ key: 'opcion-2' })
+  await bag.unmount()
 })
 
 test('el calabozo: llave, turnos, premio y derrota', async () => {
@@ -1108,7 +1126,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 68
+  let build = 69
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })

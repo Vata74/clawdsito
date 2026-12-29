@@ -2019,7 +2019,7 @@ async function goFarm($: Dollar): Promise<string> {
 async function goTrain($: Dollar): Promise<string> {
   await syncClock($)
   if (!game.quiz && !(await trade($, 'entrenar')) && !game.quiz) return playError || (game.area < 2 ? 'Entrenar se abre en el área 2.' : `Puede entrenar en ${clockText(waitOf(game, 'entrenar', clockNow()))}.`)
-  return `${game.quiz!.ask} Se contesta desde el panel.`
+  return `${game.quiz!.words ?? game.quiz!.ask} Se contesta desde el panel.`
 }
 async function answer($: Dollar, option: string) {
   const out = await trade($, 'contestar', { option })
@@ -3958,7 +3958,8 @@ export const register: Register = on => {
           )}
           {game.quiz ? card(
             title('Entrenamiento'),
-            <Text>{game.quiz.ask}</Text>,
+            <Text>{(e.surface === 'terminal' && game.quiz.words) || game.quiz.ask}</Text>,
+            e.surface !== 'terminal' && game.quiz.show && <Box flexDirection="row" columnGap={1.5} alignItems="center">{game.quiz.show.map(name => icon(name, 36))}</Box>,
             line(...game.quiz.options.map(option => button(`opcion-${option}`, option, () => answer($, option)))),
           ) : game.area >= 2 ? card(row('reloj', 'Entrenar', action('entrenar', 'entrenar', 'Entrenar', () => goTrain($)), 'Una pregunta fácil a cambio de experiencia')) : null}
           {offerCard()}

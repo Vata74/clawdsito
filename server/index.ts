@@ -34,7 +34,7 @@ const clean = (raw: unknown, max: number) => (typeof raw === 'string' ? raw.norm
 const count = (raw: unknown, max: number) => (typeof raw === 'number' && Number.isFinite(raw) ? Math.min(max, Math.max(0, Math.floor(raw))) : 0)
 
 type Player = { id: number; group_id: number; nick: string }
-type Me = { world?: Record<string, number>; account: number; device: number; version: number; game: Game; player: Player | null; closed: boolean }
+type Me = { world?: Record<string, number>; account: number; device: number; version: number; game: Game; player: Player | null; closed: boolean; words: boolean }
 type Fight = { id: number; group_id: number; attacker: number; defender: number; host: number; status: string; state: Duo; version: number; updated_at: string }
 const PLAYER = 'id,group_id,nick'
 const one = (x: any) => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null))
@@ -44,7 +44,7 @@ async function meOf(secret: unknown, build: unknown): Promise<Me> {
   if (typeof secret !== 'string' || secret.length < 20 || secret.length > 100) return refuse('Falta entrar con tu cuenta.')
   const it: any = ok(await db.from('devices').select(`id,accounts(id,version,game,players(${PLAYER}))`).eq('secret_hash', await hash(secret)).maybeSingle()) ?? refuse('Esta computadora ya no está vinculada.')
   const account = one(it.accounts)
-  return { account: account.id, device: it.id, version: account.version, game: asGame(account.game), player: one(account.players), closed: Number(build) >= 55 }
+  return { account: account.id, device: it.id, version: account.version, game: asGame(account.game), player: one(account.players), closed: Number(build) >= 55, words: !(Number(build) >= 69) }
 }
 const inGroup = (me: Me): Player => me.player ?? refuse('Primero elegí tu apodo.')
 /** Cambia la partida sobre su última versión; null si no se puede. Con `gift`, el regalo sale en el mismo paso. */
@@ -331,7 +331,8 @@ const pastDuel = (d: Duel, id: number) => {
   return { id: d.id, other, hit, back, weapon: d.state.picks[id] ?? '', against: d.state.picks[other] ?? '', xp: 0, coins: 0, ...(hit > back ? d.state.prize : {}) }
 }
 /** La partida para mandar: la respuesta de la pregunta no viaja. */
-const shown = (me: Me) => ({ now: Date.now(), game: { ...me.game, quiz: me.game.quiz && { ...me.game.quiz, answer: '' } } })
+/** Los que todavía no muestran los dibujos de Entrenar reciben la pregunta en palabras. */
+const shown = (me: Me) => ({ now: Date.now(), game: { ...me.game, quiz: me.game.quiz && { ...me.game.quiz, ...(me.words && me.game.quiz.words ? { ask: me.game.quiz.words } : {}), answer: '' } } })
 
 async function view(me: Me, body: any = {}) {
   await settle(me)

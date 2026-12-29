@@ -1,9 +1,10 @@
 /** Las jugadas de las áreas altas: banco, alquimia, ultraentrenamiento, misión épica, vacío y ascender. Corre también en el servidor. */
 import { CAREER_NAMES, CAREER_TOP, careerOf, practice } from './careers.ts'
-import { ALCHEMY, BANK, boostOf, BREWS, type Brew, type BrewCost, flasksFor, lastWave, ULTRA, type UltraMove, VOID, voidCost, waveForce, wavePrize } from './extras.ts'
-import { addItems, attackOf, defenseOf, type Game, has, learn, maxLife, rested, tally, endSpace, soloSpace, spaceExtra, spaceHere, spaceReady, trainXp, travelXp, waitOf } from './game.ts'
+import { ALCHEMY, BANK, boostOf, BREWS, type Brew, type BrewCost, flasksFor, lastWave, ULTRA, type UltraMove, waveForce, wavePrize } from './extras.ts'
+import { addItems, attackOf, defenseOf, type Game, has, learn, maxLife, needOf, rested, tally, endSpace, soloSpace, spaceExtra, spaceHere, spaceReady, trainXp, travelXp, waitOf } from './game.ts'
 import { type Blow, blow, beast, ETERNAL, eternalLife, eternalOf, forge, MILESTONE, openCost, type Slot2 } from './eternity.ts'
 import { fitMod, fly, GALAXY, gather, GOLD_SHOP, type GoldId, newSpace, openGalactic, pickStep, pointsTop, type Polish, polish, produce, type Recipe, RECIPES, type RigPart, scrapMod, type Step, swapRig } from './galaxy.ts'
+import { canGive, DEEP, depthOf, FAILS, type Gift, isUnsealed, TIRING } from './abyss.ts'
 import { hasRelic, RELIC } from './relics.ts'
 import { dayOf } from './turns.ts'
 import { AREAS } from './world.ts'
@@ -145,18 +146,42 @@ export function payWaves(game: Game, part = 1): { game: Game; coins: number; xp:
   return { coins: money, xp: wisdom, game: { ...paid, done: { ...paid.done, oleada: Math.max(paid.done.oleada ?? 0, n) } } }
 }
 
-/** Lo que sale abrirla, con lo que bajan el tomo y la poción del vacío. */
-export function offeringOf(game: Game): { coins: number; items: Items } {
-  const { coins, items } = voidCost(game.voids + 1)
-  const part = (hasRelic(game, 'tomo') ? RELIC.voidCost : 1) * (1 - boostOf(game, 'offering', game.last))
-  return { coins: Math.round(coins * part), items: Object.fromEntries(Object.entries(items).map(([item, n]) => [item, Math.ceil(n * part)])) }
+// --- el vacío, entre todos ---
+/** Cuánto suma lo que entrega: el tomo y la poción del vacío lo hacen valer más. */
+export const worthGiven = (game: Game, n: number) => Math.round(n * (hasRelic(game, 'tomo') ? RELIC.offering : 1) * (1 + boostOf(game, 'offering', game.last)))
+export const ownGift = (game: Game, what: Gift) => (what === 'esencia' ? game.abyss.essence : what === 'energia' ? game.abyss.energy : (game.items[what] ?? 0))
+/** Entrega algo suyo para abrir el vacío `k`. Lo juntado entre todos lo lleva el servidor. */
+export function giveVoid(game: Game, k: number, what: Gift, n: number, now: number): Game | null {
+  if (!canGive(game, k) || isUnsealed(game, k, now) || !Number.isSafeInteger(n) || n < 1 || ownGift(game, what) < n || !(what in DEEP[k - 1]!.needs)) return null
+  const paid = what === 'esencia' ? { ...game, abyss: { ...game.abyss, essence: game.abyss.essence - n } } : what === 'energia' ? { ...game, abyss: { ...game.abyss, energy: game.abyss.energy - n } } : addItems(game, { [what]: -n })
+  return tally(paid, 'aporte')
 }
-/** Abre la próxima área del vacío. Hace falta haber vencido al Dragón del Tiempo. */
-export function openVoid(game: Game): Game | null {
-  const k = game.voids + 1
-  const { coins, items } = offeringOf(game)
-  if (game.area < AREAS.length || !game.done.calabozo15 || k > VOID.length || game.coins < coins || !has(game, items)) return null
-  return tally({ ...addItems(game, less(items)), coins: game.coins - coins, voids: k, here: AREAS.length + k }, 'vacio')
+/** Las contras del vacío donde está parado, después de cada jugada. `failed`: se perdió lo que llevaba. */
+export function wear<T extends { game: Game; died?: boolean }>(before: Game, done: T, act: string, args: Record<string, unknown>, random: () => number): T & { failed?: boolean; floated?: [Item, number] } {
+  const k = depthOf(before.here)
+  if (!k || done.died || !TIRING.has(act)) return done
+  let game = done.game
+  let failed = false
+  if (k === 1) game = { ...game, life: Math.max(1, game.life - Math.max(1, Math.round(maxLife(game) / 100))) }
+  if (k === 2) {
+    failed = act in FAILS && random() < FAILS[act]!
+    // se queda sin lo hecho, y sin lo que puso
+    if (failed) game = { ...game, gear: before.gear, enchant: before.enchant, juice: before.juice, brews: before.brews, items: Object.fromEntries((Object.entries(game.items) as [Item, number][]).map(([item, n]) => [item, Math.min(n, before.items[item] ?? 0)]).filter(([, n]) => n)) }
+    const xp = game.xp - Math.round(needOf(game.level) / 100)
+    game = xp >= 0 ? { ...game, xp } : game.level > 1 ? { ...game, level: game.level - 1, xp: needOf(game.level - 1) + xp } : { ...game, xp: 0 }
+  }
+  let floated: [Item, number] | undefined
+  if (k === 4 && random() < 0.08) {
+    const all = Object.entries(game.items) as [Item, number][]
+    const it = all[Math.floor(random() * all.length)]
+    if (it) { floated = [it[0], Math.max(1, Math.round(it[1] * 0.02))]; game = addItems(game, { [floated[0]]: -floated[1] }) }
+  }
+  if (k === 5) {
+    const id = CAREER_NAMES[Math.floor(random() * CAREER_NAMES.length)]!
+    game = { ...game, jobs: { ...game.jobs, [id]: Math.max(0, (game.jobs[id] ?? 0) - 50) } }
+    if (game.horse && game.horse.level > 1 && random() < 0.03) game = { ...game, horse: { ...game.horse, level: game.horse.level - 1 } }
+  }
+  return { ...done, game, ...(failed ? { failed } : {}), ...(floated ? { floated } : {}) }
 }
 /** Los que le faltan llevar al máximo para ascender. */
 export const leftToAscend = (game: Game) => CAREER_NAMES.filter(id => careerOf(game, id).level < CAREER_TOP)

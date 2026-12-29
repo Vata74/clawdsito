@@ -4,7 +4,9 @@
 // Google solo contesta un número de identificación, sin nombre ni email, y acá se guarda su huella.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { DUEL_PICK, DUEL_WAIT, drawWeapons, duelHit, duelPrize, giftCap, type Weapon } from '../clawd-pet/hooks/duel.ts'
-import { CANDY, leastIn, PARTY, dungeonOf, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
+import { boonOf, canGive, isFull, isGiven, isUnsealed, needsOf, openFor, type Pool, VOIDS } from '../clawd-pet/hooks/abyss.ts'
+import { giveVoid, worthGiven } from '../clawd-pet/hooks/deep.ts'
+import { ABYSS, CANDY, isAbyssal, leastIn, PARTY, dungeonOf, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
 import { isSpace, isStep, newSpace, pickStep, type Space, spacePrize } from '../clawd-pet/hooks/galaxy.ts'
 import { cashSpace, nextSpace, spaceExtra, spaceHere, spaceReady } from '../clawd-pet/hooks/game.ts'
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
@@ -94,6 +96,12 @@ async function spouseOf(me: Me): Promise<Me | null> {
 const inBond = (id: number) => `low.eq.${id},high.eq.${id}`
 /** Hasta cuándo dura cada mejora que alguien pagó para todos. */
 const worldNow = async () => Object.fromEntries((ok(await db.from('boons').select('kind,until').gt('until', new Date().toISOString())) as { kind: string; until: string }[]).map(b => [b.kind, Date.parse(b.until)]))
+/** Lo que se juntó entre todos para cada vacío; solo lo lee quien ya llegó a la cima. */
+async function poolNow(): Promise<Pool> {
+  const pool: Pool = {}
+  for (const { area, what, n } of ok(await db.from('void_pool').select('area,what,n')) as { area: number; what: string; n: number }[]) (pool[area] ??= {})[what] = n
+  return pool
+}
 type Dice = { id: number; host: number; guest: number; bet: number; status: string; rolls: { host: number[]; guest: number[] } | null; created_at: string }
 const openDice = async (id: number) => ok(await db.from('dice').select('*').or(inDuel(id)).eq('status', 'espera').gt('created_at', new Date(Date.now() - 3_600_000).toISOString()).order('id', { ascending: false }).limit(1).maybeSingle()) as Dice | null
 const diceView = (d: Dice, id: number) => ({ id: d.id, mine: d.host === id, other: d.host === id ? d.guest : d.host, bet: d.bet, own: d.rolls?.[d.host === id ? 'host' : 'guest'] ?? [], theirs: d.rolls?.[d.host === id ? 'guest' : 'host'] ?? [] })
@@ -157,7 +165,7 @@ async function readyIn(p: Group): Promise<{ members: Member[]; missing: string[]
   const members: Member[] = p.players.flatMap(id => {
     const it = all.find(x => x.id === id)
     const stats = it && profileOf(asGame(one(it.accounts).game), now)
-    const why = !it ? '' : now - Date.parse(it.seen_at) > 120_000 ? 'no está conectado' : p.dungeon === CANDY ? (stats!.candy ? '' : 'no tiene la llave de caramelo') : stats!.area !== p.dungeon + 1 ? 'está en otra área' : !stats!.key ? 'no tiene la llave' : !stats!.can ? 'todavía no puede volver a entrar' : ''
+    const why = !it ? '' : now - Date.parse(it.seen_at) > 120_000 ? 'no está conectado' : p.dungeon === CANDY ? (stats!.candy ? '' : 'no tiene la llave de caramelo') : isAbyssal(p.dungeon) ? (stats!.here !== 15 + p.dungeon - ABYSS ? 'está en otra área' : !stats!.deepCan ? 'todavía no puede volver a entrar' : '') : stats!.area !== p.dungeon + 1 ? 'está en otra área' : !stats!.key ? 'no tiene la llave' : !stats!.can ? 'todavía no puede volver a entrar' : ''
     if (why) missing.push(`${it.nick} ${why}`)
     return it && !why ? [{ id, nick: it.nick, attack: stats!.attack, defense: stats!.defense, life: stats!.life, max: stats!.max, gone: false }] : []
   })
@@ -380,6 +388,7 @@ async function view(me: Me, body: any = {}) {
     db.from('dice').select('*').or(inDuel(id)).eq('status', 'fin').gt('id', seen('dice')).gt('created_at', new Date(Date.now() - 86_400_000).toISOString()).order('id').limit(5).then(ok),
     addPot(0),
   ])
+  const voids = me.game.done.calabozo15 ? await poolNow() : {}
   const now = Date.now()
   if (!(events as Happening[]).some(x => x.host === null)) await setMeet(now)
   const wedIn = (who: number) => { const b = bonds.find(x => otherIn(x) === who); return b?.wed ? 'si' : b?.ring ? (b.ring === id ? 'pedido' : 'pide') : '' }
@@ -388,7 +397,7 @@ async function view(me: Me, body: any = {}) {
   const last = ended![0] as Fight | undefined
   const role = f && roleOf(f, id)
   return {
-    ...shown(me), ...guilds, giant, lottery, boss: bossView(boss, id, now),
+    ...shown(me), ...guilds, giant, voids, lottery, boss: bossView(boss, id, now),
     bossOver: bossOver.map(b => ({ id: b.id, n: b.n, ...cashBoss({ ...newGame(), area: me.game.area }, pastBoss(b, id), now), game: undefined })), me: id, nick, group: { name: 'Amigos' },
     asks: bonds.filter(b => !b.accepted).map(b => ({ id: otherIn(b), nick: (asking as any[]).find(p => p.id === otherIn(b))?.nick ?? '', mine: b.asked_by === id })),
     players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, friend: friends.has(p.id), nick: p.nick, wed: p.id === id ? '' : wedIn(p.id), doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
@@ -602,6 +611,30 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     ok(await db.rpc('clawd_boon', { what: body.kind, plus: BOON.ms }))
     return view(me, body)
   },
+  /** Un aporte para abrir un vacío. Con lo último que falta, se abre para todos por unos días. */
+  async aportar(body) {
+    const me = await meOf(body.secret, body.build)
+    inGroup(me)
+    await settle(me)
+    const { area, what } = body
+    if (typeof area !== 'number' || !Number.isInteger(area) || !isGiven(what) || !canGive(me.game, area)) return refuse('Para aportar ahí hay que haber llegado al anterior.')
+    if (isUnsealed(me.game, area, Date.now())) return refuse('Ese vacío ya está abierto.')
+    const pool = (await poolNow())[area] ?? {}
+    if (!needsOf(area, 0)[what]) return refuse('Ese vacío no pide eso.')
+    const left = (needsOf(area, pool.veces ?? 0)[what] ?? 0) - (pool[what] ?? 0)
+    // si le vale más, entrega solo lo que hace falta
+    const each = worthGiven(me.game, 1_000) / 1_000
+    const n = Math.min(count(body.n, 1e9), Math.ceil(left / each))
+    if (n > 0) {
+      if (!(await change(me, game => { const after = giveVoid(game, area, what, n, Date.now()); return after && { game: after } }))) refuse('No tiene todo eso.')
+      ok(await db.rpc('clawd_give', { k: area, thing: what, plus: worthGiven(me.game, n) }))
+    } else if (left > 0) refuse('Elegí cuánto aportar.')
+    const now = (await poolNow())[area] ?? {}
+    if (isFull(area, now)) ok(await db.rpc('clawd_unseal', { k: area, seen: now.veces ?? 0, boon: boonOf(area), plus: openFor(area) }))
+    me.world = await worldNow()
+    me.game = { ...me.game, world: me.world }
+    return view(me, body)
+  },
   /** Un código de regalo: cada cuenta lo usa una vez. */
   async codigo(body) {
     const me = await meOf(body.secret, body.build)
@@ -796,12 +829,15 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     await settle(me)
-    const candy = body.dungeon === CANDY
-    const dungeon = candy ? CANDY : me.game.area - 1
+    const deep = body.deep === true
+    const candy = !deep && body.dungeon === CANDY
+    const dungeon = candy ? CANDY : deep ? ABYSS + me.game.here - 15 : me.game.area - 1
+    if (deep && !isAbyssal(dungeon)) refuse('Hay que estar en el vacío.')
     if (candy && !seasonOf(Date.now())) refuse('La Navidad ya terminó.')
     if (!candy && !dungeonOf(dungeon)) refuse('El Dragón Extremo se pelea de a dos: se invita desde su botón.')
     const other = body.other ? await friendOf(me, body.other) : null
-    if (other && !candy && other.game.area !== me.game.area) refuse(`${other.nick} está en el área ${other.game.area} y vos en la ${me.game.area}. Tienen que estar en la misma.`)
+    if (other && deep && other.game.here !== me.game.here) refuse(`${other.nick} no está en el mismo vacío.`)
+    if (other && !candy && !deep && other.game.area !== me.game.area) refuse(`${other.nick} está en el área ${other.game.area} y vos en la ${me.game.area}. Tienen que estar en la misma.`)
     for (let i = 0; i < 4; i++) {
       const p = await openParty(my.id)
       if (!p) {
@@ -825,7 +861,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     for (let i = 0; i < 4; i++) {
       const p = ok(await db.from('parties').select('*').eq('id', count(body.party, 1e15)).contains('invited', [my.id]).eq('status', 'espera').maybeSingle()) as Group | null
       if (!p) return refuse('Ese grupo ya no está.')
-      if (p.dungeon !== CANDY && p.dungeon !== me.game.area - 1) refuse('Tienen que estar todos en la misma área.')
+      if (p.dungeon !== CANDY && p.dungeon !== (isAbyssal(p.dungeon) ? ABYSS + me.game.here - 15 : me.game.area - 1)) refuse('Tienen que estar todos en la misma área.')
       if (p.players.length >= mostIn(p.dungeon)) refuse('Ese grupo ya está completo.')
       if (await saveParty(p, { players: [...p.players, my.id], invited: p.invited.filter(x => x !== my.id) })) break
     }

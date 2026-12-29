@@ -47,8 +47,8 @@ export const BREWS = {
   pCajas: recipe(2, 'Poción de cajas', 8, '35% más cajas al pelear, y cada una sale un nivel mejor', { boxes: 0.35, boxUp: 1 }, { items: { caja0: 1, caja1: 1, caja2: 1, caja3: 1, caja4: 1 } }, 'pCajas'),
   pElectrica: recipe(2, 'Poción electrónica', 24, 'De todo: 30% más monedas y experiencia, 20% más objetos y cajas, 25% más al trabajar y en la huerta, 35% más rarezas, y las mascotas vuelven 30% antes', { trip: 0.3, xp: 0.3, coins: 0.3, boxes: 0.2, drops: 0.2, work: 0.25, farm: 0.25, rare: 0.05, odd: 0.35 }, { items: { chip: 30 } }, 'pElectrica'),
   pReal: recipe(3, 'Poción del rey', 8, '250% más monedas al pelear, 35% más al vender y 50% más rarezas', { coins: 2.5, sell: 0.35, odd: 0.5 }, { coins: 5_000_000, items: { rubi: 60 } }, 'pReal'),
-  pVacio: recipe(3, 'Poción del vacío', 36, '50% más objetos, cajas dos niveles mejores, tres intentos más al encantar, y abrir el vacío sale 10% menos', { offering: 0.1, boxUp: 2, luck: 3, drops: 0.5 }, { items: { ultra: 1, pezepico: 1, chip: 10 } }, 'pVacio', { voids: true }),
-  pSalto: recipe(3, 'Poción saltarina', 48, '50% más monedas épicas al pelear en el vacío', { voidEpic: 0.5 }, { epic: 10 }, 'pSalto', { voids: true }),
+  pVacio: recipe(3, 'Poción del vacío', 36, '50% más objetos, cajas dos niveles mejores, tres intentos más al encantar, y lo que aporta al vacío vale 10% más', { offering: 0.1, boxUp: 2, luck: 3, drops: 0.5 }, { items: { ultra: 1, pezepico: 1, chip: 10 } }, 'pVacio', { voids: true }),
+  pSalto: recipe(3, 'Poción saltarina', 48, '50% más monedas épicas y energía oscura al pelear en el vacío', { voidEpic: 0.5 }, { epic: 10 }, 'pSalto', { voids: true }),
   // en Epic RPG dura 42 años: hasta viajar en el tiempo
   pTiempo: recipe(3, 'Poción del tiempo', 42 * 365 * 24, 'Hasta el próximo viaje en el tiempo, que conserva 7,5% de los objetos', { keep: 0.075 }, { epic: 8 }, 'pTiempo'),
 } as const satisfies Record<string, Recipe>
@@ -111,7 +111,9 @@ export const wavePrize = (n: number, area: number) => ({ coins: WAVES.coins * ar
 
 /** El vacío: cinco áreas más allá de la 15. Cada una se abre con una ofrenda. */
 const echo = (id: string, name: string): Foe => ({ id, name: `el eco de ${name}` })
-const empty = (at: number, hunt: Foe[], adventure: Foe[]): Area => ({ hunt, adventure, power: [2_120 + 180 * at, 2_230 + 180 * at], drop: 'escama' })
+/** Cada una pide el equipo de la anterior: se llega al techo de fuerza y lo demás lo pone la espada (abyss.ts). */
+const VOID_POWER = [[2_150, 2_260], [2_950, 3_070], [3_850, 3_980], [4_900, 5_050], [6_350, 6_530]] as const
+const empty = (at: number, hunt: Foe[], adventure: Foe[]): Area => ({ hunt, adventure, power: VOID_POWER[at]!, drop: 'escama' })
 export const VOID: readonly Area[] = [
   empty(0, [echo('lobo', 'un lobo'), echo('zombi', 'un zombi'), echo('sirena', 'una sirena')], [echo('ogro', 'un ogro'), echo('golem', 'un gólem')]),
   empty(1, [echo('unicornio', 'un unicornio'), echo('robot', 'un robot'), echo('bruja', 'una bruja')], [echo('mamut', 'un mamut'), echo('hidra', 'una hidra')]),
@@ -119,7 +121,6 @@ export const VOID: readonly Area[] = [
   empty(3, [echo('yeti', 'un yeti'), echo('momia', 'una momia'), echo('magma', 'una baba de magma')], [echo('golem5', 'una esfinge'), echo('ogro6', 'un titán')]),
   empty(4, [echo('androide', 'un androide'), echo('doble', 'un caballero del tiempo'), echo('paradoja', 'una medusa del vacío')], [echo('kraken3', 'un devorador de estrellas'), echo('ogro7', 'un coloso')]),
 ]
-export const voidCost = (k: number): { coins: number; items: Items } => ({ coins: 50_000_000 * k, items: { ultra: k, escama: 20 * k } })
 /** Pelear en el vacío a veces deja una moneda épica. */
 export const VOID_EPIC = 0.02
 

@@ -1,3 +1,5 @@
+import { newHorse } from '../hooks/horse.ts'
+import { arrive } from '../hooks/game.ts'
 import { sceneryOf, scenerySvg } from '../hooks/scenery.ts'
 import { buyCool, cashBack, horseTop, payTask, supremeScore } from '../hooks/game.ts'
 import { COOL_SHOP, SUPREME } from '../hooks/extras.ts'
@@ -21,7 +23,10 @@ import { GIANT, giantSides, rollGiant, rollOff, WHEEL } from '../hooks/bets.ts'
 import { barterLeft, type Game, saleOf, BOON, cashCode, endSpace, PROVOKE } from '../hooks/game.ts'
 import { isMeet, nextMeet } from '../hooks/events.ts'
 import { leftToAscend, WAVES_AREA } from '../hooks/deep.ts'
-import { bankBoost, type Brew, BREW_NAMES, type BrewCost, BREWS, flasksFor, lastWave, voidCost, VOID } from '../hooks/extras.ts'
+import { asAbyss, isFull as isJoined } from '../hooks/abyss.ts'
+import { giveVoid } from '../hooks/deep.ts'
+import { answerOf, lastChance, phaseOf } from '../hooks/summit.ts'
+import { bankBoost, type Brew, BREW_NAMES, type BrewCost, BREWS, flasksFor, lastWave, VOID } from '../hooks/extras.ts'
 import { expect, mock, test } from 'claude-code/testing'
 
 import { addTale, asTales } from '../hooks/diary.ts'
@@ -144,6 +149,7 @@ const ready = (i: number, level = DUNGEONS[i]!.level) => {
   return { ...g, life: maxLife(g) + boost }
 }
 
+const unsealed: { world: Record<string, number> } = { world: Object.fromEntries([1, 2, 3, 4, 5].map(k => [`vacio${k}`, NOW + 9 * 86_400_000])) }
 test('las tablas cierran: todo objeto se consigue, tiene ícono y dibujo, y todo monstruo está dibujado', async () => {
   const listed = KINDS.flatMap(k => k.items)
   expect([...listed].sort()).toEqual([...ITEMS].sort())
@@ -1146,7 +1152,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 80
+  let build = 81
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -2202,7 +2208,7 @@ test('las mascotas especiales llegan de su fiesta, del árbol, de los regalos, d
   expect([kinds(gifts), kinds(play(gifts, 'abrirNavidad', { tier: 3, n: 10 }, XMAS, () => 0.01)!.game)]).toEqual([['pinguino'], ['pinguino']])
   expect(asGame(JSON.parse(JSON.stringify(gifts)))).toEqual(gifts)
   // el vacío y los viajes
-  const deep = at(15, { level: 900, voids: 3, here: 18, life: 1e6 })
+  const deep = at(15, { ...unsealed, voids: 3, here: 18, life: 1e6 })
   expect([kinds(play(deep, 'aventura', {}, NOW, () => 0.01)?.game), kinds(play(deep, 'aventura', {}, NOW, () => 0.5)?.game)]).toEqual([['perrovacio'], []])
   const ten = play(at(12, { travels: 9 }), 'viajeTiempo', {}, NOW, () => 0.99)!.game
   expect([kinds(ten), kinds(play({ ...ten, area: 12 }, 'viajeTiempo', {}, NOW, () => 0.99)!.game)]).toEqual([['panda'], ['panda']])
@@ -2343,7 +2349,7 @@ test('hay cartas de casi todo, cada una con su rareza', () => {
   const seq = (...ns: number[]) => { let i = 0; return () => ns[Math.min(i++, ns.length - 1)]! }
   expect(play(at(5), 'trabajar', { job: 'talar' }, NOW, seq(0.99, 0.5, 0.01, 0.9))!.finds.card).toBe('x-tronco')
   expect(play(at(5, { items: { caja0: 1 } }), 'abrir', { box: 'caja0' }, NOW, () => 0.01)!.finds.card).toBe('x-caja0')
-  expect(play(at(15, { here: 17, life: 1e9, voids: 3 }), 'cazar', {}, NOW, () => 0.01)!.finds.card).toBe('x-vacio2')
+  expect(play(at(15, { ...unsealed, here: 17, life: 1e9, voids: 3 }), 'cazar', {}, NOW, () => 0.01)!.finds.card).toBe('x-vacio2')
   // y ninguna de esas cambia lo que suma un área completa
   expect(cardBoost(at(5, { cards: Object.fromEntries(ids.map(id => [id, 1])) }))).toBe(0)
 })
@@ -2404,7 +2410,7 @@ test('artefactos por piezas: cada una sale en su lugar, y cada uno hace lo suyo'
   expect([got(at(3, old), 'cazar'), got(at(3, { ...old, travels: 0 }), 'cazar'), got(at(5, old), 'aventura')]).toEqual([['galera-0'], [], ['galera-1']])
   expect([got(at(1, old), 'cazar'), got(at(9, old), 'cazar')]).toEqual([['picota-0'], ['picota-4']])
   expect(got(at(12, old), 'aventura')).toEqual(['maestra-1'])
-  expect(got(at(15, { ...old, voids: 1, here: 16, life: 1e6 }), 'aventura')).toEqual(['bolsillo-4'])
+  expect(got(at(15, { ...old, ...unsealed, voids: 1, here: 16, life: 1e6 }), 'aventura')).toEqual(['bolsillo-4'])
   expect([got(at(3, { ...old, items: { pez: 5 } }), 'cambiar', { give: 'pez', get: 'tronco', n: 1 }), got(at(3, { ...old, coins: 900 }), 'caja', { box: 'caja0' }), got(at(3, old), 'semanal')]).toEqual([['galera-2'], ['sortija-2'], ['bolsillo-3']])
   expect([got(at(3, { ...old, items: { tronco: 5 } }), 'vender', { item: 'tronco', n: 5 }), got(at(5, { ...old, items: JUICE.items }), 'cocinar')]).toEqual([['sortija-0'], ['sarten-1']])
   expect([got(at(12, old), 'viajeTiempo'), got(at(3, old), 'cazar', {}, NOW, () => 0.99)]).toEqual([['bolsillo-1'], []])
@@ -2454,7 +2460,7 @@ test('el taller y las áreas dicen qué se desbloquea y dónde', async ($, on) =
   // cada área abre algo, y cada pieza y cada material salen en una sola
   const all = AREAS.map((_, i) => unlocksOf(i + 1))
   expect(all.map(u => u.ways.length + u.things.length > 0)).toEqual(AREAS.map(() => true))
-  expect(all.flatMap(u => u.gear).length).toBe(GEAR.espada.length + GEAR.armadura.length)
+  expect(all.flatMap(u => u.gear).length).toBe([...GEAR.espada, ...GEAR.armadura].filter(p => !p.deep).length)
   expect(all.flatMap(u => u.things).length).toBe(ITEMS.filter(item => !item.startsWith('caja')).length)
 })
 
@@ -2682,22 +2688,11 @@ test('el banco, las pociones y la onda mejoran las peleas', () => {
   expect(asGame(JSON.parse(JSON.stringify(brewed)))).toEqual(brewed)
 })
 
-test('el modo difícil se abre en el área 13, y el vacío y la cima al vencer al Dragón del Tiempo', () => {
+test('el modo difícil se abre en el área 13', () => {
   const strong = { level: 95, gear: { espada: 'divina', armadura: 'divina' }, enchant: { espada: 9, armadura: 9 }, life: 570 }
   expect([play(at(12, strong), 'cazar', { hard: true }, NOW), play(at(13, strong), 'aventura', { hard: true }, NOW)]).toEqual([null, null])
   const [easy, hard] = [{}, { hard: true }].map(args => play(at(13, strong), 'cazar', args, NOW, () => 0.5)!)
   expect(hard!.coins).toBe(2 * easy!.coins)
-  const last = at(15, { ...strong, key: true, coins: 60_000_000, items: voidCost(1).items })
-  expect([play(last, 'vacio', {}, NOW), play(last, 'entrar', { top: true }, NOW), play(last, 'viajar', { area: 16 }, NOW)]).toEqual([null, null, null])
-  const king = { ...last, done: { calabozo15: 1 } }
-  const far = play(king, 'vacio', {}, NOW)!.game
-  expect([far.voids, far.here, far.coins, far.items, asGame(far).here, play(far, 'viajar', { area: 17 }, NOW)]).toEqual([1, 16, 10_000_000, {}, 16, null])
-  expect(play(far, 'cazar', {}, NOW, () => 0.01)!.epic).toBe(1)
-  expect(VOID.length).toBe(5)
-  let top = play(king, 'entrar', { top: true }, NOW)!.game
-  expect(top.fight!.dungeon).toBe(15)
-  top = play({ ...top, fight: { ...top.fight!, hp: 1 } }, 'golpe', { move: 'mordida' }, NOW, () => 0.5)!.game
-  expect([top.done.calabozo16, top.epic, top.area, top.fight]).toEqual([1, 50, 15, null])
   const again = play(at(15, { juice: 4, potions: 3 }), 'viajeTiempo', { gift: 'jugos' }, NOW)!.game
   expect([again.juice, again.potions, play(at(15), 'viajeTiempo', { gift: 'cajas' }, NOW)!.game.items, play(at(11, { juice: 4 }), 'viajeTiempo', { gift: 'jugos' }, NOW)!.game.juice]).toEqual([4, 0, { caja4: 3 }, 0])
 })
@@ -3308,4 +3303,125 @@ test('cada fondo es un paisaje con detalle, del tamaño pedido y liviano', () =>
     expect(new Set(grid.flat()).size).toBeGreaterThan(4)
     expect(scenerySvg(id, w, h).length).toBeLessThan(12_000)
   }
+})
+
+// --- 0.81 ---
+const dicer = (i: number) => { let seed = 7_919 * (i + 1); return () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647 }
+test('el vacío: se junta entre todos, se sube de a uno con saltos y al cerrarse devuelve a la 15', () => {
+  const king = at(15, { ...unsealed, done: { calabozo15: 1 }, abyss: asAbyss({ jumps: 2 }), life: 1e6 })
+  // sin haber vencido al del Tiempo no se aporta; abierto, tampoco; y solo lo que se pide
+  const shut = { ...king, world: {}, abyss: asAbyss({ essence: 5, energy: 9 }) }
+  expect([giveVoid({ ...shut, done: {} }, 1, 'esencia', 1, NOW), giveVoid({ ...king, abyss: shut.abyss }, 1, 'esencia', 1, NOW), giveVoid(shut, 2, 'esencia', 1, NOW), giveVoid(shut, 1, 'energia', 1, NOW), giveVoid(shut, 1, 'esencia', 6, NOW)]).toEqual([null, null, null, null, null])
+  expect(giveVoid(shut, 1, 'esencia', 4, NOW)!.abyss.essence).toBe(1)
+  expect([isJoined(1, { esencia: 4, caja4: 9 }), isJoined(1, { esencia: 4, caja4: 10 }), isJoined(1, { esencia: 3, caja4: 6, veces: 1 })]).toEqual([false, true, true])
+  const go = (g: Game, area: number, now = NOW) => play(g, 'viajar', { area }, now)?.game ?? null
+  expect([go(king, 17), go({ ...king, world: {} }, 16), go({ ...king, abyss: asAbyss(null) }, 16)]).toEqual([null, null, null])
+  const one = go(king, 16)!
+  const two = go(one, 17)!
+  expect([one.abyss.jumps, one.voids, two.abyss.jumps, two.voids, go(two, 18), go(two, 16)!.abyss.jumps, go(two, 3)!.here, asGame(two).here]).toEqual([1, 1, 0, 2, null, 0, 3, 17])
+  // cerrado, cualquier jugada lo encuentra de vuelta en la 15, y conserva hasta dónde llegó
+  const back = play({ ...two, coins: 1e6 }, 'llave', {}, NOW + 40 * 86_400_000)
+  expect(arrive(two, NOW + 40 * 86_400_000)).toMatchObject({ here: 15, voids: 2 })
+  expect(back?.game.here ?? 15).toBe(15)
+})
+
+test('las contras de cada vacío, y lo que no se puede hacer ahí', () => {
+  const inside = (k: number, more: Partial<Game> = {}) => at(15, { ...unsealed, here: 15 + k, voids: k, life: 400, level: 90, ...more })
+  const cut = (k: number, more: Partial<Game>, act: string, args = {}, dice = 0.5) => play(inside(k, more), act, args, NOW, () => dice)
+  const sold = { items: { tronco: 5 } }
+  expect(cut(1, sold, 'vender', { item: 'tronco', n: 1 })!.game.life).toBe(400 - Math.round(maxLife(inside(1)) / 100))
+  expect(cut(1, { life: 1, ...sold }, 'vender', { item: 'tronco', n: 1 })!.game.life).toBe(1)
+  expect(cut(1, { items: { caja1: 1 } }, 'abrir', { box: 'caja1' })).toBe(null)
+  const healed = cut(1, { life: 100, potions: 1 }, 'curar')!.game
+  expect(healed.life < maxLife(healed) && healed.life > 100).toBe(true)
+  expect(cut(2, { xp: 0, ...sold }, 'vender', { item: 'tronco', n: 1 })!.game.level).toBe(89)
+  // fabricar puede fallar: se pierde lo que llevaba, y no la que usaba
+  const made = { gear: { espada: 'divina', armadura: 'divina' }, abyss: asAbyss({ energy: 500 }), items: { ultra: 5 } }
+  const failed = cut(2, made, 'fabricar', { slot: 'espada', id: 'vacio' }, 0.01)!
+  expect([failed.failed, failed.game.gear.espada, failed.game.items.ultra ?? 0, failed.game.abyss.energy]).toEqual([true, 'divina', 0, 440])
+  expect(cut(2, made, 'fabricar', { slot: 'espada', id: 'vacio' }, 0.9)!.game.gear.espada).toBe('vacio')
+  expect([cut(4, {}, 'trabajar', { job: 'talar' }), cut(5, { done: { calabozo15: 1 } }, 'viajeTiempo')]).toEqual([null, null])
+  expect(cut(4, { items: { tronco: 200 } }, 'vender', { item: 'tronco', n: 1 }, 0)!.floated).toEqual(['tronco', 4])
+  expect(cut(5, { jobs: { talador: 80 }, ...sold }, 'vender', { item: 'tronco', n: 1 }, 0)!.game.items.tronco).toBe(4)
+  // el nivel suma fuerza hasta un techo, y afuera vuelve entero
+  expect(attackOf(inside(1)) < attackOf({ ...inside(1), here: 15 })).toBe(true)
+  // cazar deja energía, y en el tercero los monstruos roban lo que haya y nada más
+  expect(cut(2, { life: 1e6 }, 'aventura')!.energy > 0).toBe(true)
+  for (let i = 0; i < 300; i++) {
+    const hunt = play(inside(3, { life: 1e6, items: { escama: 1 } }), 'cazar', {}, NOW, dicer(i))!
+    expect(Object.values(hunt.game.items).every(n => n! >= 0)).toBe(true)
+  }
+})
+
+test('los dragones del vacío y lo que dejan', () => {
+  const inside = at(15, { ...unsealed, here: 16, voids: 1, travels: 4, abyss: asAbyss(null) })
+  expect(play({ ...inside, here: 15 }, 'entrar', { deep: true }, NOW)).toBe(null)
+  const g = play(inside, 'entrar', { deep: true }, NOW)!.game
+  expect([g.fight!.dungeon, g.key]).toEqual([21, inside.key])
+  const won = play({ ...g, fight: { ...g.fight!, hp: 1 } }, 'golpe', { move: 'mordida' }, NOW, () => 0.5)!.game
+  expect([won.abyss, won.area, won.here, won.epic - g.epic]).toEqual([{ energy: 20, essence: 1, jumps: 1, won: 1 }, 15, 16, 5])
+  // la primera victoria regala un viaje cada cinco, y nada de esto se pierde al viajar
+  const next = play({ ...won, here: 15 }, 'viajeTiempo', {}, NOW)!.game
+  expect([next.travels, next.abyss, next.here]).toEqual([6, won.abyss, 1])
+  // el Dragón del Tiempo deja una esencia
+  const time = play({ ...at(15, { key: true }), abyss: asAbyss(null) }, 'entrar', {}, NOW)!.game
+  expect(play({ ...time, fight: { ...time.fight!, hp: 1 } }, 'golpe', { move: 'mordida' }, NOW, () => 0.5)!.game.abyss.essence).toBe(1)
+  // a quien ya lo había vencido antes de que las dejara se le reconocen hasta tres
+  const { abyss: _, ...old } = at(15, { done: { calabozo15: 7 } })
+  expect(asGame(old).abyss.essence).toBe(3)
+})
+
+test('la cima: seis fases, cada una con su regla', () => {
+  const horse = { ...newHorse(() => 0), tier: 5 }
+  const king = at(15, { done: { calabozo15: 1 }, abyss: asAbyss({ essence: 3 }), cool: 400, horse, life: 400, pets: Array.from({ length: 4 }, (_, i) => newPet(Array.from({ length: i }, (_, k) => ({ id: k + 1 }) as Pet), 'gato', 1)) })
+  expect([play({ ...king, done: {} }, 'subir', {}, NOW), play({ ...king, cool: 100 }, 'subir', {}, NOW), play({ ...king, abyss: asAbyss({ essence: 2 }) }, 'subir', {}, NOW), play({ ...king, pets: [] }, 'subir', {}, NOW)]).toEqual([null, null, null, null])
+  const start = play(king, 'subir', {}, NOW)!.game
+  expect([start.abyss.essence, start.summit!.hp, waitOf(start, 'calabozo', NOW) > 0, asGame(start).summit]).toEqual([0, 100, true, start.summit])
+  // mientras tanto no se hace otra cosa, y si se acaba el tiempo pierde
+  expect(play(start, 'cazar', {}, NOW)).toBe(null)
+  expect(arrive(start, start.summit!.until)).toMatchObject({ summit: null, life: 1 })
+  // el turno 1 no es primo: golpear es perder
+  expect(play(start, 'cumbre', { move: 'golpe', out: 0 }, NOW)).toMatchObject({ end: 'pierde', game: { life: 1, summit: null } })
+  expect(play(start, 'cumbre', { move: 'devolver', out: 0 }, NOW)).toBe(null)
+  for (let i = 0; i < 20; i++) {
+    const dice = dicer(i)
+    let g = start
+    let end = 'sigue'
+    let turns = 0
+    const seen = new Set<number>()
+    while (end === 'sigue' && turns++ < 200) {
+      const { move, out } = answerOf(g.summit!)
+      seen.add(phaseOf(g.summit!.hp))
+      const at = phaseOf(g.summit!.hp)
+      const turn = play({ ...g, life: 400 }, 'cumbre', { move, out: out ?? 0 }, NOW, at === 5 ? () => 0.1 : dice)!
+      g = turn.game
+      end = turn.end
+    }
+    expect([end, seen.size, g.abyss.jumps, g.done.calabozo16, g.epic - start.epic, g.summit]).toEqual(['gana', 6, 1, 1, 50, null])
+  }
+  expect([lastChance(100), Math.round(100 * lastChance(150)), Math.round(100 * lastChance(300))]).toEqual([0, 56, 89])
+  expect([play({ ...king, abyss: asAbyss({ essence: 2 }) }, 'salto', {}, NOW), play({ ...king, done: { calabozo16: 1 }, abyss: asAbyss({ essence: 2 }) }, 'salto', {}, NOW)!.game.abyss]).toEqual([null, { energy: 0, essence: 0, jumps: 1, won: 0 }])
+})
+
+test('el vacío y la cima en el menú', async ($, on) => {
+  const w = world(on)
+  const pets = Array.from({ length: 4 }, (_, i) => newPet(Array.from({ length: i }, (_, k) => ({ id: k + 1 }) as Pet), 'gato', 1))
+  const s = server(on, w, at(15, { life: 500, done: { calabozo15: 1 }, ...unsealed, cool: 400, pets, horse: { ...newHorse(() => 0), tier: 5 }, abyss: asAbyss({ essence: 3, jumps: 1 }) } as never))
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await say($, 'vacio')
+  for (const key of ['vacio-ver-1', 'entrar-vacio']) { await bag.press({ key }); await w.clock.advance(100) }
+  expect([s.game.here, s.game.abyss.jumps]).toEqual([16, 0])
+  expect(!!(await bag.find({ type: 'Text', text: /Las cajas no se abren acá/ }))).toBe(true)
+  await bag.press({ key: 'salir-vacio' })
+  await w.clock.advance(100)
+  await say($, 'retos')
+  await bag.press({ key: 'cima' })
+  await w.clock.advance(100)
+  expect([s.game.here, s.game.summit?.turn]).toEqual([15, 1])
+  await bag.press({ key: 'cumbre-esquivar' })
+  await w.clock.advance(100)
+  expect(s.game.summit?.turn).toBe(2)
+  await bag.unmount()
 })

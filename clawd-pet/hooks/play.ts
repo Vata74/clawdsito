@@ -15,8 +15,11 @@ import { faceEternal, forgeEternal, openEternal, strikeEternal } from './deep.ts
 import { buyGold, cookSpace, enterSpace, flyTo, gatherHere, makeMod, openGalaxyBox, polishMod, pressWood, stepSpace, takeRig, useCapsules, useMod } from './deep.ts'
 import { fitted, isGold, isPolish, isRecipe, isRigPart, isStep, worldAt } from './galaxy.ts'
 import { isBlow } from './eternity.ts'
-import { ascend, brew, moveBank, renew, openBank, openVoid, payWaves, ultraTrain, wave } from './deep.ts'
-import { boostOf, isBrew, isSupreme, isTravelGift, isUltra, VOID } from './extras.ts'
+import { ascend, brew, moveBank, renew, openBank, payWaves, ultraTrain, wave, wear } from './deep.ts'
+import { BANNED, depthOf } from './abyss.ts'
+import { isFeat } from './summit.ts'
+import { buyJump, climb, faceTop, goTo } from './game.ts'
+import { boostOf, isBrew, isSupreme, isTravelGift, isUltra } from './extras.ts'
 import { isCalled } from './events.ts'
 import { betCap, GIANT, handOf, isBet, newTable, playBet, playTable } from './bets.ts'
 import { pastTop, pastValue, perkOf, practice } from './careers.ts'
@@ -155,7 +158,10 @@ const ACTS: Record<string, Act> = {
     return { game: met ?? next, won, xp, answer, ...(met ? { stray: met.stray!.kind } : {}) }
   },
   curar: (game, { what }) => some(heal(game, what === 'pan' ? 'pan' : 'pocion')),
-  entrar: (game, { top }, now) => (game.waves ? null : some(enter(game, now, top === true))),
+  entrar: (game, { deep }, now) => (game.waves ? null : some(enter(game, now, deep === true))),
+  subir: (game, _, now, random) => some(climb(game, now, random)),
+  cumbre: (game, { move, out }, _, random) => (isFeat(move) ? faceTop(game, move, typeof out === 'number' ? out : 0, random) : null),
+  salto: game => some(buyJump(game)),
   golpe(game, { move }, _, random) {
     const at = game.fight?.dungeon ?? 0
     const turn = strike(game, move as Move, random)
@@ -199,7 +205,7 @@ const ACTS: Record<string, Act> = {
   refuerzo: (game, { i }) => (typeof i === 'number' && Object.hasOwn(BOOSTS, i) ? some(buyBoost(game, i)) : null),
   // ya no se vende: queda para los menús de antes de la 0.67
   comida: game => some(spend(game, FOOD.price)),
-  viajar: (game, { area }) => (amount(area) && (amount(area) <= game.area || (game.area === 15 && amount(area) <= 15 + Math.min(VOID.length, game.voids))) ? { game: { ...game, here: amount(area) } } : null),
+  viajar: (game, { area }, now) => some(goTo(game, amount(area), now)),
   diario: (game, _, now) => some(daily(game, now)),
   semanal: (game, _, now) => some(weekly(game, now)),
   respuesta: (game, _, now) => (Math.abs(now - game.heard) < TURN_GAP ? null : { game: { ...learn(game, turnXp(game)), heard: now } }),
@@ -222,7 +228,6 @@ const ACTS: Record<string, Act> = {
   ultra: (game, { move }, now, random) => (isUltra(move) ? ultraTrain(game, move, now, random) : null),
   oleada: (game, _, now, random) => wave(game, now, random),
   retirarse: game => (game.waves ? payWaves(game) : null),
-  vacio: game => some(openVoid(game)),
   volar: (game, { x, y }, _, random) => (typeof x === 'number' && typeof y === 'number' ? some(flyTo(game, x, y, random)) : null),
   juntarGalaxia: (game, _, now, random) => gatherHere(game, now, random),
   modulo: (game, _, now, random) => makeMod(game, now, random),
@@ -360,18 +365,22 @@ const relicked = (before: Game, done: Done | null, act: string, args: Record<str
   done && !done.died ? { ...done, game: foundPet(before, seek(done.game, chancesOf(before, done, act, args, now), random), act, args, random) } : done
 /** Con una carta redonda en uso no hay calabozos, caballo ni cartas. */
 const LOCKED = new Set(['entrar', 'saltear', 'entrarGalaxia', 'pelearEterno', 'criar', 'carrera', 'mano', 'turnoMano', 'baraja', 'redonda'])
+/** En plena pelea de la cima solo se puede seguir, curarse y lo que no es jugar. */
+const CLIMBING = new Set(['cumbre', 'curar', 'respuesta', 'nombre', 'color', 'sombrero', 'fondo', 'animacion', 'insignia', 'titulo', 'abrirRegalo'])
 /** La jugada, o null si no se puede. */
 export function play(before: Game, act: string, args: Record<string, unknown>, now: number, random: () => number = Math.random): Done | null {
   if (!Object.hasOwn(ACTS, act) || (before.round > now && LOCKED.has(act))) return null
   const game = arrive(before, now)
+  if ((game.summit && !CLIMBING.has(act)) || BANNED[depthOf(game.here)]?.includes(act)) return null
   // lo que viene después cuenta igual, sea solo o en pareja
   const as = likeOf(act)
   const out = startled(visited(gather(foraged(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), as, args), as, now, random), as, args, now), act, args, random), as, args, random), as, now, random), as, now, random)
-  return relicked(game, returned(vibing(out, act, args), as, now), act, args, now, random)
+  const all = relicked(game, returned(vibing(out, act, args), as, now), act, args, now, random)
+  return all && wear(game, all, act, args, random)
 }
 /** Lo que da onda además de entrenar: lo que se cuenta con orgullo. */
 function vibing(done: Done | null, act: string, args: Record<string, unknown>): Done | null {
-  const vibe = !done || done.died ? 0 : act === 'ascenderMascota' ? 5 : act === 'golpe' && done.end === 'gana' && done.dungeon >= 14 ? 3 : act === 'oleada' && done.end === 'gana' ? 2
+  const vibe = !done || done.died ? 0 : act === 'ascenderMascota' ? 5 : act === 'golpe' && done.end === 'gana' && done.dungeon >= 14 ? 3 : act === 'cumbre' && done.end === 'gana' ? 5 : act === 'oleada' && done.end === 'gana' ? 2
     : act === 'fabricar' && (GEAR[args.slot as Slot]?.find(p => p.id === args.id)?.stat ?? 0) >= 200 ? 5 : 0
   return vibe ? { ...done, vibe, game: { ...done!.game, cool: done!.game.cool + vibe } } : done
 }

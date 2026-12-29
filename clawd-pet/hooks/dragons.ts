@@ -39,6 +39,16 @@ const LATE: Record<number, Dungeon> = {
   // la cima, para quien ya venció a todos
   15: dungeon('Dragón Épico', 100_000_000, 60_000, 1_180, [6_000_000, 9_000_000], 'cura', 100, 1180, 1180),
 }
+/** Los del vacío, uno por área: se pelean parado ahí, solo o en grupo, sin llave. */
+export const ABYSS = 20
+export const isAbyssal = (i: number) => i > ABYSS && i <= ABYSS + 5
+Object.assign(LATE, {
+  21: dungeon('Dragón Vacío', 0, 75_000, 1_464, [10_000_000, 14_000_000], 'cura', 80, 1_440, 1_440),
+  22: dungeon('Dragón Abismal', 0, 100_000, 1_886, [16_000_000, 22_000_000], 'cura', 80, 1_860, 1_860),
+  23: dungeon('Dragón Corrupto', 0, 130_000, 2_398, [25_000_000, 35_000_000], 'cura', 80, 2_370, 2_370),
+  24: dungeon('Dragón Estelar', 0, 170_000, 3_120, [40_000_000, 55_000_000], 'cura', 80, 3_090, 3_090),
+  25: dungeon('Dragón del Fin', 0, 225_000, 4_052, [65_000_000, 90_000_000], 'cura', 80, 4_020, 4_020),
+})
 /** El de Navidad se junta aparte: de 2 a 3, de cualquier área, y tienen que quedar todos en pie. Su fuerza sale de quienes pelean. */
 export const CANDY = 20
 const CANDY_DRAGON = dungeon('Dragón de Caramelo', 0, 0, 0, [0, 0], 'cura', 1, 0, 0)

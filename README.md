@@ -42,6 +42,7 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/banco` | Guarda y saca monedas; las guardadas dan más experiencia |
 | `/alquimia` | 25 pociones que mejoran a Clawd por unas horas, y los frascos para prepararlas |
 | `/retos` | La misión épica, el ultraentrenamiento, la cima y el vacío |
+| `/vacio` | Las cinco áreas después de la 15: lo que se junta entre todos para abrirlas, sus contras y cómo entrar |
 | `/galaxia` | El mapa de planetas, los módulos y cómo mejorarlos, la recolectora, las recetas y los calabozos, solo o de a dos |
 | `/eternidad` | Los dragones eternos y su equipo, después de vencer dos veces en la cima |
 | `/mejoras` | Mejoras que paga uno y aprovechan todos, el monstruo del día y el oficio de la semana |
@@ -62,6 +63,12 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 Aparecen al entrenar. Hay lugar para seis, y uno más por cada viaje en el tiempo. Cada habilidad tiene nivel, de F a SS+, y
 sube mandándolas a aprender o fusionando dos del mismo rango. Además hay doce especiales, que no ocupan lugar: siete se
 consiguen en las fiestas del año, tres en Navidad, una en el vacío y otra con diez viajes en el tiempo.
+
+### La cima y el vacío
+
+Después de vencer al Dragón del Tiempo se puede ir a la cima: una pelea en seis fases, cada una con su regla según el número
+de turno. Ganarla da un salto épico, y cada salto sube un área del vacío. El vacío está cerrado hasta que entre todos los que
+juegan se junta lo que pide; entonces queda abierto unos días. Cada área tiene sus contras, su equipo y su dragón.
 
 ## Cuenta
 

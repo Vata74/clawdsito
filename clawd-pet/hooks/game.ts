@@ -8,7 +8,9 @@ import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, dungeonOf, ENCHANTS, G
 import { asEternal, type Eternal, eternalBoost, eternalOf, flamesOf } from './eternity.ts'
 import { addStuff, ALIEN, asGalaxy, brewed, fitted, FUEL, GALAXY, type Galaxy, isPlanet, newGalaxy, placeTimes, pointsTop, type Space, type Stuff, spacePrize, shipChance, worldAt } from './galaxy.ts'
 import { DUO } from './duo.ts'
-import { CANDY, clash } from './dragons.ts'
+import { ABYSS, CANDY, clash, isAbyssal } from './dragons.ts'
+import { type Abyss, asAbyss, DEEP, depthOf, energyOf, extraTravel, FADE, isUnsealed, JUMP, STEAL, STRAY, VOIDS, warp } from './abyss.ts'
+import { asSummit, face, type Feat, newSummit, type Summit, SUMMIT } from './summit.ts'
 import { isColor, isHat } from './looks.ts'
 import { asXmas, beatBoss, beatCandy, BOSS, bossHit, cashChores, countChore, dress, findXmas, joinPresents, openDay, treeOf, unwrap, XMAS_SHOP, xmasOf } from './xmas.ts'
 import type { Found, Xmas } from './xmas.ts'
@@ -83,6 +85,8 @@ export type Game = {
   flasks: number; marks: Record<string, number>
   /** Lo que hizo esta semana para el gremio, el estilo para gastar y lo que eligió en el viaje supremo, que dura hasta el próximo viaje. */
   deeds: Deeds | null; swag: Swag | null; start: Start | null
+  /** Lo que juntó para el vacío, y la pelea de la cima en curso. */
+  abyss: Abyss; summit: Summit | null
 }
 export type Start = { life: number; attack: number; defense: number }
 /** Un trueque que vale hasta `until`. */
@@ -92,7 +96,7 @@ export const newGame = (): Game => ({
   enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0, horse: null,
   jobs: {}, epic: 0, won: {}, title: '', mega: 0, table: null, pets: [], stray: null, guild: { week: 0, met: 0 }, cards: {}, parts: {}, travels: 0,
   rings: 0, lotto: asLotto(null), offer: null, bank: null, brews: {}, cool: 0, waves: null, eternal: null, galaxy: null, voids: 0, ascended: false, shared: 0, meet: 0,
-  badge: '', backs: [], back: '', dances: [], dance: '', parties: [], feast: null, odd: null, codes: [], brush: false, world: {}, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null,
+  badge: '', backs: [], back: '', dances: [], dance: '', parties: [], feast: null, odd: null, codes: [], brush: false, world: {}, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null,
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -140,6 +144,7 @@ export function asGame(raw: unknown): Game {
     deeds: count(g.deeds?.week) ? { week: count(g.deeds.week), from: counts(g.deeds.from), paid: Array.isArray(g.deeds.paid) ? g.deeds.paid.filter((id: unknown) => typeof id === 'string') : [] } : null,
     swag: count(g.swag?.month) ? { month: count(g.swag.month), n: count(g.swag.n) } : null,
     start: g.start && typeof g.start === 'object' ? { life: count(g.start.life), attack: count(g.start.attack), defense: count(g.start.defense) } : null,
+    abyss: asAbyss(g.abyss, count(g.done?.calabozo15)), summit: asSummit(g.summit),
     spent: counts(g.spent), deck: deckOf(g.deck, 52), rounds: count(g.rounds), round: count(g.round),
     hand: g.hand && deckOf(g.hand.cards, 53).length >= 2 && deckOf(g.hand.cards, 53).length < 5 ? { cards: deckOf(g.hand.cards, 53), gone: deckOf(g.hand.gone, 53) } : null,
   }
@@ -178,13 +183,15 @@ export function fromFirst(raw: unknown): Game {
 export const JUICE = { stat: 5, max: 5, area: 5, items: { manzana: 60, banana: 5, zanahoria: 3 } as Items }
 export const pieceOf = (game: Game, slot: Slot): Piece | null => GEAR[slot].find(p => p.id === game.gear[slot]) ?? null
 /** Las pociones que suman ataque, defensa o vida se miran al momento de la última jugada, que se anota antes de cada una. */
-const stat = (game: Game, slot: Slot) => Math.round((1 + horseBoost(game.horse, slot === 'espada' ? 'fuerte' : 'defensor')) * (game.level + JUICE.stat * game.juice + (game.start?.[slot === 'espada' ? 'attack' : 'defense'] ?? 0) + brewed(game.galaxy)[slot] + boostOf(game, slot === 'espada' ? 'attack' : 'defense', game.last) + (pieceOf(game, slot)?.stat ?? 0)) * (1 + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0) / 100))
+/** En el vacío el nivel suma hasta un techo, y en el cuarto el caballo no ayuda. */
+const levelHere = (game: Game) => Math.min(game.level, DEEP[depthOf(game.here) - 1]?.aura ?? game.level)
+const stat = (game: Game, slot: Slot) => Math.round((1 + (depthOf(game.here) === 4 ? 0 : horseBoost(game.horse, slot === 'espada' ? 'fuerte' : 'defensor'))) * (levelHere(game) + JUICE.stat * game.juice + (game.start?.[slot === 'espada' ? 'attack' : 'defense'] ?? 0) + brewed(game.galaxy)[slot] + boostOf(game, slot === 'espada' ? 'attack' : 'defense', game.last) + (pieceOf(game, slot)?.stat ?? 0)) * (1 + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0) / 100))
 export const attackOf = (game: Game) => stat(game, 'espada')
 export const defenseOf = (game: Game) => stat(game, 'armadura')
 export const maxLife = (game: { level: number; horse?: Horse | null; galaxy?: Galaxy | null; brews?: Record<string, number>; last?: number; start?: Start | null }) => (game.start?.life ?? 0) + Math.round((100 + 5 * (game.level - 1)) * (1 + horseBoost(game.horse, 'tanque'))) + brewed(game.galaxy).life + boostOf(game, 'life', game.last ?? 0)
 export const needOf = (level: number) => 125 * level * level
 export const waitOf = (game: Game, what: Wait, now: number) => Math.min(WAITS[what], Math.max(0, (game.next[what] ?? 0) - now))
-const rest = (game: Game, what: Wait, now: number): Game => ({ ...game, next: { ...game.next, [what]: now + WAITS[what] * ((what === 'trabajo' && hasArtifact(game, 'cafetera')) || (what === 'aventura' && hasArtifact(game, 'brujula')) ? 0.8 : 1) * (what === 'cazar' && hasRelic(game, 'bombones') ? RELIC.hunt : 1) * (what === 'apuesta' ? 1 : 1 - watchCut(game) - boostOf(game, 'wait', now)) * waitTimes(what, now, game.comeback) * (game.round > now && isQuick(what) ? ROUND.waits : 1) } })
+const rest = (game: Game, what: Wait, now: number): Game => ({ ...game, next: { ...game.next, [what]: now + WAITS[what] * ((what === 'trabajo' && hasArtifact(game, 'cafetera')) || (what === 'aventura' && hasArtifact(game, 'brujula')) ? 0.8 : 1) * (what === 'cazar' && hasRelic(game, 'bombones') ? RELIC.hunt : 1) * (what === 'apuesta' ? 1 : 1 - watchCut(game) - boostOf(game, 'wait', now)) * waitTimes(what, now, game.comeback) * (depthOf(game.here) === 3 ? warp(what, game.world.vacio3 ?? 0) : depthOf(game.here) === 5 ? warp(what, now) : 1) * (game.round > now && isQuick(what) ? ROUND.waits : 1) } })
 export const tally = (game: Game, what: string): Game => ({ ...game, done: { ...game.done, [what]: (game.done[what] ?? 0) + 1 } })
 
 export const rested = rest
@@ -247,7 +254,7 @@ export function work(job: Job, area: number, random: () => number = Math.random,
 }
 /** Un rato de trabajo con lo que suman las pociones y el pico brillante. */
 export function labor(game: Game, job: Job, now: number, random: () => number): Haul | null {
-  const haul = work(job, game.area, random, reachOf(game), 1 + boostOf(game, 'rare', now))
+  const haul = work(job, game.area, random, reachOf(game), 1 + boostOf(game, 'rare', now) + depthOf(game.here))
   const times = (1 + boostOf(game, 'work', now)) * (job === 'minar' && hasRelic(game, 'picota') ? RELIC.mine : 1)
   // lo que no llega a uno entero sale por suerte
   return !haul || times === 1 ? haul : { ...haul, coins: Math.round(haul.coins * times), items: Object.fromEntries(Object.entries(haul.items).map(([item, n]) => [item, Math.floor(n * times + random())])) }
@@ -280,7 +287,8 @@ export const foeOfDay = (here: number, now: number) => { const { hunt } = zoneOf
 export type Company = { hard?: boolean; mate?: { attack: number; defense: number } }
 export const canHard = (game: Game, kind: 'cazar' | 'aventura') => game.area >= HARD[kind]
 const helpOf = (mate: Company['mate']) => (mate ? Math.round(WED.help * (mate.attack + mate.defense)) : 0)
-export type Trip = { game: Game; foe: Foe; lost: number; died: boolean; coins: number; xp: number; items: Items; epic?: number; flames?: number; fuel?: number; stuff?: Stuff }
+/** `energy`: la energía oscura que dejó; `stolen`: si en vez de dejar algo se lo llevó. */
+export type Trip = { energy?: number; stolen?: boolean; game: Game; foe: Foe; lost: number; died: boolean; coins: number; xp: number; items: Items; epic?: number; flames?: number; fuel?: number; stuff?: Stuff }
 // la chance de cada caja, de la común a la extrema
 const BOX_ODDS = [0.62, 0.25, 0.09, 0.03, 0.01]
 /**
@@ -295,8 +303,11 @@ export function trip(before: Game, kind: 'cazar' | 'aventura', now: number, rand
   const hunting = kind === 'cazar'
   // en los planetas, algunos son de otro mundo
   const away = !!game.galaxy && isPlanet(worldAt(game.galaxy.at, now)) && random() < ALIEN.odds
-  const foe: Foe = pick(away ? ALIEN[kind] : zone[hunting ? 'hunt' : 'adventure'], random)
-  const power = Math.round(between(zone.power, random) * (hard ? HARD.power : 1)) + (hunting ? 0 : Math.round(maxLife(game) * 0.35))
+  const deep = depthOf(game.here)
+  // con el último vacío abierto, sus monstruos se escapan a las demás áreas
+  const stray = hunting && !deep && !away && isUnsealed(game, VOIDS, now) && random() < STRAY.chance
+  const foe: Foe = stray ? pick(VOID[VOIDS - 1]!.hunt, random) : pick(away ? ALIEN[kind] : zone[hunting ? 'hunt' : 'adventure'], random)
+  const power = Math.round(between(zone.power, random) * (hard ? HARD.power : 1)) + (hunting ? 0 : Math.round(maxLife(game) * 0.35)) + (deep === 3 && random() < FADE.chance ? Math.round(FADE.part * (attackOf(game) + defenseOf(game))) : 0)
   const lost = Math.round(Math.max(0, power - attackOf(game) - defenseOf(game) - helpOf(mate)) * (1 - boostOf(game, 'armor', now)))
   const out = rest(tally(game, kind), kind, now)
   const none = { foe, lost, died: false, coins: 0, xp: 0, items: {} as Items }
@@ -316,6 +327,10 @@ export function trip(before: Game, kind: 'cazar' | 'aventura', now: number, rand
   if (random() < (hunting ? 0.03 : 0.2) * drops * crates * (hasArtifact(game, 'lupa') ? 2 : 1)) items[BOXES[Math.min(BOXES.length - 1, roll(BOXES.map((_, i) => [i, BOX_ODDS[i]!] as const), random) + boostOf(game, 'boxUp', now))]!] = 1
   // la sortija a veces trae todo dos veces, más cuanto más lleno está el banco
   if (hasRelic(game, 'sortija') && Object.keys(items).length && random() < RELIC.double * bankFill(game)) for (const item of Object.keys(items) as Item[]) items[item]! *= 2
+  // en el tercer vacío a veces se lo llevan en vez de dejarlo; nunca más de lo que tiene
+  const stolen = deep === 3 && Object.keys(items).length > 0 && random() < STEAL
+  if (stolen) for (const item of Object.keys(items) as Item[]) { items[item] = -Math.min(items[item]!, game.items[item] ?? 0); if (!items[item]) delete items[item] }
+  const energy = stray ? STRAY.energy : deep ? Math.floor(energyOf(deep, hunting, random) * (1 + boostOf(game, 'voidEpic', now))) : 0
   const back = hunting && hasArtifact(game, 'colmillo') ? Math.round(maxLife(game) * 0.05) : 0
   const eternal = eternalOf(game)
   const { galaxy } = game
@@ -327,7 +342,7 @@ export function trip(before: Game, kind: 'cazar' | 'aventura', now: number, rand
   // con la poción de poción toma una sola cuando queda con menos de la mitad
   const sip = boostOf(game, 'auto', now) > 0 && game.potions > 0 && left < maxLife(game) / 2
   const life = sip ? maxLife(game) : left
-  return { ...none, coins, xp, items, ...(epic ? { epic } : {}), ...(flames ? { flames } : {}), ...(fuel ? { fuel } : {}), ...(stuff ? { stuff } : {}), game: learn({ ...out, galaxy: galaxy && addStuff({ ...galaxy, fuel: galaxy.fuel + fuel }, stuff ?? {}), epic: game.epic + epic, eternal: eternal && { ...eternal, flames: eternal.flames + flames }, life, potions: game.potions - (sip ? 1 : 0), coins: game.coins + coins, items: add(game.items, items) }, xp) }
+  return { ...none, coins, xp, items, ...(energy ? { energy } : {}), ...(stolen ? { stolen } : {}), ...(epic ? { epic } : {}), ...(flames ? { flames } : {}), ...(fuel ? { fuel } : {}), ...(stuff ? { stuff } : {}), game: learn({ ...out, galaxy: galaxy && addStuff({ ...galaxy, fuel: galaxy.fuel + fuel }, stuff ?? {}), epic: game.epic + epic, abyss: { ...game.abyss, energy: game.abyss.energy + energy }, eternal: eternal && { ...eternal, flames: eternal.flames + flames }, life, potions: game.potions - (sip ? 1 : 0), coins: game.coins + coins, items: add(game.items, items) }, xp) }
 }
 
 /** Entre cuánto y cuánto saca y da una salida, con lo que tiene puesto ahora. */
@@ -335,7 +350,7 @@ export function tripRange(game: Game, kind: 'cazar' | 'aventura', now = 0, hard 
   const extra = kind === 'cazar' ? 0 : Math.round(maxLife(game) * 0.35)
   const size = game.here ** 2 * (kind === 'cazar' ? 1 : 9) * (hard ? HARD.prize : 1)
   return {
-    lost: zoneOf(game.here).power.map(p => Math.round(Math.max(0, Math.round(p * (hard ? HARD.power : 1)) + extra - attackOf(game) - defenseOf(game)) * (1 - boostOf(game, 'armor', now)))) as [number, number],
+    lost: zoneOf(game.here).power.map((p, i) => Math.round(Math.max(0, Math.round(p * (hard ? HARD.power : 1)) + extra + (i && depthOf(game.here) === 3 ? Math.round(FADE.part * (attackOf(game) + defenseOf(game))) : 0) - attackOf(game) - defenseOf(game)) * (1 - boostOf(game, 'armor', now)))) as [number, number],
     // la punta más alta es la del monstruo del día
     coins: [14, 30 * (kind === 'cazar' ? FOE_UP.prize : 1)].map(n => Math.round(n * size * coinTimes(game, now))) as [number, number],
   }
@@ -343,7 +358,8 @@ export function tripRange(game: Game, kind: 'cazar' | 'aventura', now = 0, hard 
 
 /** Una poción llena la vida; el pan también, y deja 5 de más. Con la vida llena no se gasta. */
 export function heal(game: Game, what: 'pocion' | 'pan' = 'pocion'): Game | null {
-  const max = maxLife(game)
+  // en el primer vacío curarse llena la mitad de lo que falta
+  const max = maxLife(game) - (depthOf(game.here) === 1 ? Math.floor((maxLife(game) - game.life) / 2) : 0)
   if (game.life >= max || game.fight || game.waves) return null
   if (what === 'pan') return game.items.pan ? { ...game, life: max + 5, items: add(game.items, { pan: -1 }) } : null
   return game.potions ? { ...game, life: max, potions: game.potions - 1 } : null
@@ -391,26 +407,64 @@ export const train = (game: Game, now: number): Game | null => (game.area < 2 ||
 
 // --- el calabozo ---
 export type Turn = { game: Game; end: 'sigue' | 'gana' | 'pierde'; text: string; hurt: boolean; dungeon: Dungeon; coins: number }
-/** El de la cima: más allá del último, para quien ya venció al Dragón del Tiempo. */
+/** El de la cima: más allá del último, para quien ya venció al Dragón del Tiempo. Se le gana con otras reglas (summit.ts). */
 export const TOP = 15
 export const canTop = (game: Game) => game.area === AREAS.length && !!game.done.calabozo15
-/** Entrar gasta la llave. */
 /** En la semana de bienvenida, los dragones no piden llave ni la gastan. */
 export const hasKey = (game: Game, now: number) => game.key || isReturning(game, now)
 const keyLeft = (game: Game, now: number) => game.key && isReturning(game, now)
-export function enter(game: Game, now: number, top = false): Game | null {
-  const at = top ? TOP : game.area - 1
-  const dungeon = !top || canTop(game) ? dungeonOf(at) : undefined
-  if (!dungeon || !hasKey(game, now) || game.fight || waitOf(game, 'calabozo', now) > 0) return null
-  return { ...rest(game, 'calabozo', now), key: keyLeft(game, now), fight: { dungeon: at, hp: dungeon.hp, max: dungeon.hp, at: dungeon.at, second: false, text: '' } }
+/** Entrar gasta la llave. `deep`: al del vacío donde está parado, que no la pide. */
+export function enter(game: Game, now: number, deep = false): Game | null {
+  const at = deep ? ABYSS + depthOf(game.here) : game.area - 1
+  const dungeon = !deep || depthOf(game.here) ? dungeonOf(at) : undefined
+  if (!dungeon || (!deep && !hasKey(game, now)) || game.fight || waitOf(game, 'calabozo', now) > 0) return null
+  return { ...rest(game, 'calabozo', now), key: deep ? game.key : keyLeft(game, now), fight: { dungeon: at, hp: dungeon.hp, max: dungeon.hp, at: dungeon.at, second: false, text: '' } }
 }
 /** Venció al dragón `dungeon`: se abre el área que sigue. */
 const passed = (game: Game, dungeon: number): Game => {
+  if (isAbyssal(dungeon)) {
+    const k = dungeon - ABYSS
+    return tally({ ...game, epic: game.epic + 5 * k, abyss: { ...game.abyss, energy: game.abyss.energy + 20 * k, essence: game.abyss.essence + 1, jumps: game.abyss.jumps + 1, won: Math.max(game.abyss.won, k) } }, `calabozo${dungeon + 1}`)
+  }
   const area = Math.min(AREAS.length, Math.max(game.area, dungeon + 2))
   // la cima no abre nada, pero paga en monedas épicas: mucho la primera vez
   const epic = dungeon === TOP ? (game.done.calabozo16 ? 10 : 50) : 0
-  return tally({ ...game, area, here: area, epic: game.epic + epic }, `calabozo${dungeon + 1}`)
+  // el del Tiempo deja una esencia cada vez, y el de la cima un salto
+  const abyss = { ...game.abyss, essence: game.abyss.essence + (dungeon === AREAS.length - 1 ? 1 : 0), jumps: game.abyss.jumps + (dungeon === TOP ? 1 : 0) }
+  return tally({ ...game, area, here: area, epic: game.epic + epic, abyss }, `calabozo${dungeon + 1}`)
 }
+// --- la pelea de la cima ---
+/** Lo que pide, con lo que tiene: esencias, mascotas, caballo y onda suficiente para que el último golpe pueda entrar. */
+export const summitNeeds = (game: Game) => ({ essence: game.abyss.essence >= SUMMIT.essence, pets: game.pets.length >= SUMMIT.pets, horse: (game.horse?.tier ?? 0) >= SUMMIT.tier, cool: game.cool > SUMMIT.cool })
+export function climb(game: Game, now: number, random: () => number): Game | null {
+  if (!canTop(game) || game.summit || game.fight || game.waves || waitOf(game, 'calabozo', now) > 0 || !Object.values(summitNeeds(game)).every(Boolean)) return null
+  return { ...rest({ ...game, here: AREAS.length }, 'calabozo', now), abyss: { ...game.abyss, essence: game.abyss.essence - SUMMIT.essence }, summit: newSummit(now, random) }
+}
+export function faceTop(game: Game, move: Feat, out: number, random: () => number): { game: Game; end: 'sigue' | 'gana' | 'pierde'; text: string; coins: number; epic: number } | null {
+  const got = game.summit && face(game.summit, move, out, game.cool, random)
+  if (!got) return null
+  const { summit, end } = got
+  // herido, cada turno le saca vida
+  const bleeds = game.summit!.hp <= 10 && end === 'sigue'
+  const life = game.life - (bleeds ? Math.ceil(maxLife(game) * SUMMIT.bleed) : 0)
+  if (end === 'pierde' || life <= 0) return { end: 'pierde', text: life <= 0 ? 'Se quedó sin vida.' : summit.text, coins: 0, epic: 0, game: { ...game, life: 1, summit: null } }
+  if (end === 'sigue') return { end, text: summit.text, coins: 0, epic: 0, game: { ...game, life, summit } }
+  const coins = between(dungeonOf(TOP)!.coins, random)
+  const won = passed({ ...game, summit: null, coins: game.coins + coins }, TOP)
+  return { end, text: summit.text, coins, epic: won.epic - game.epic, game: won }
+}
+
+// --- el vacío ---
+/** Ir a pelear a otra área. Subir en el vacío gasta un salto y pide que esté abierta; bajar, no. */
+export function goTo(game: Game, to: number, now: number): Game | null {
+  const [k, from] = [depthOf(to), depthOf(game.here)]
+  if (to < 1 || k > VOIDS) return null
+  if (k <= from) return k || to <= game.area ? { ...game, here: to } : null
+  if (k !== from + 1 || game.area < AREAS.length || !game.abyss.jumps || !isUnsealed(game, k, now)) return null
+  return { ...game, here: to, voids: Math.max(game.voids, k), abyss: { ...game.abyss, jumps: game.abyss.jumps - 1 } }
+}
+/** Un salto épico, para quien ya ganó en la cima. */
+export const buyJump = (game: Game): Game | null => (game.done.calabozo16 && game.abyss.essence >= JUMP ? { ...game, abyss: { ...game.abyss, essence: game.abyss.essence - JUMP, jumps: game.abyss.jumps + 1 } } : null)
 /** Un turno: Clawd hace lo suyo y el dragón contesta con su ataque menos la defensa. */
 export function strike(game: Game, move: Move, random: () => number = Math.random): Turn | null {
   const fight = game.fight
@@ -431,12 +485,12 @@ export function strike(game: Game, move: Move, random: () => number = Math.rando
 }
 
 // --- taller ---
-export const canCraft = (game: Game, p: Piece) => game.level >= p.level && game.travels >= (p.travels ?? 0) && game.coins >= p.coins && has(game, p.items)
+export const canCraft = (game: Game, p: Piece) => game.level >= p.level && game.travels >= (p.travels ?? 0) && game.voids >= (p.deep ?? 0) && game.abyss.energy >= (p.energy ?? 0) && game.coins >= p.coins && has(game, p.items)
 /** Fabrica y se la pone. El encantamiento de la anterior se pierde. */
 export function craft(game: Game, slot: Slot, id: string): Game | null {
   const p = GEAR[slot].find(g => g.id === id)
   if (!p || game.gear[slot] === id || !canCraft(game, p)) return null
-  return tally({ ...game, coins: game.coins - p.coins, items: add(game.items, minus(p.items)), gear: { ...game.gear, [slot]: id }, enchant: { ...game.enchant, [slot]: 0 } }, 'fabricar')
+  return tally({ ...game, coins: game.coins - p.coins, abyss: { ...game.abyss, energy: game.abyss.energy - (p.energy ?? 0) }, items: add(game.items, minus(p.items)), gear: { ...game.gear, [slot]: id }, enchant: { ...game.enchant, [slot]: 0 } }, 'fabricar')
 }
 export const cook = (game: Game): Game | null =>
   game.area >= JUICE.area && game.juice < JUICE.max && has(game, JUICE.items) ? { ...game, juice: game.juice + 1, items: add(game.items, minus(JUICE.items)) } : null
@@ -493,7 +547,7 @@ export const giveAway = (game: Game, what: GiftKind, n: number): Game | null =>
   !Number.isInteger(n) || n < 1 || (what === 'monedas' ? game.coins : (game.items[what] ?? 0)) < n ? null : tally(hand(game, what, -n), 'regalo')
 /** Lo que ven los amigos, y lo que pesa en un duelo. */
 export const profileOf = (raw: Game, now: number) => { const game = now > 0 ? { ...raw, last: now } : raw; return {
-  level: game.level, area: game.area, life: game.life, max: maxLife(game), attack: attackOf(game), defense: defenseOf(game), coins: game.coins,
+  level: game.level, area: game.area, here: game.here, deepCan: abyssReady(game, now), life: game.life, max: maxLife(game), attack: attackOf(game), defense: defenseOf(game), coins: game.coins,
   gear: (pieceOf(game, 'espada')?.stat ?? 0) + (pieceOf(game, 'armadura')?.stat ?? 0),
   enchant: (['espada', 'armadura'] as const).reduce((sum, slot) => sum + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0), 0),
   space: game.galaxy ? game.galaxy.level : -1, spaceCan: spaceReady(game, now), ready: duoReady(game, now), candy: candyReady(game, now), can: partyReady(game, now), key: hasKey(game, now), name: game.name, color: game.color, hat: game.hat ?? '', badge: ownsBadge(game, game.badge) ? game.badge : '', back: game.back, dance: game.dance, title: titleText(game.title), travels: game.travels, pet: bestPet(game)?.kind ?? '', petTier: bestPet(game)?.tier ?? 0, horse: game.horse?.tier ?? 0, horseLevel: game.horse?.level ?? 0, cups: Object.values(game.won).reduce((a, n) => a + n, 0),
@@ -512,7 +566,7 @@ export function openPresent(game: Game, id: unknown): { game: Game; present: Pre
 export const keyOf = (game: Game) => dungeonOf(game.area - 1)?.key ?? DUO.key
 /** Puede entrar al dragón de a dos: todo el equipo extremo, la llave y sin esperas. */
 export const duoReady = (game: Game, now: number) =>
-  game.area === 10 && (['espada', 'armadura'] as const).every(slot => game.gear[slot] === 'extrema' || !!game.galaxy?.made[slot]) && hasKey(game, now) && !game.fight && waitOf(game, 'calabozo', now) === 0
+  game.area === 10 && (['espada', 'armadura'] as const).every(slot => game.gear[slot] === 'extrema' || !!game.galaxy?.made[slot]) && hasKey(game, now) && !game.fight && !game.summit && waitOf(game, 'calabozo', now) === 0
 /** Cobra una pelea de a dos que terminó, una sola vez aunque la vean varias sesiones. */
 export function cashDuo(game: Game, id: number, won: boolean, now: number, random: () => number = Math.random): { game: Game; coins: number } | null {
   if (id <= game.duo) return null
@@ -704,7 +758,7 @@ export const TRAVEL_AREA = 11
 export function timeTravel(game: Game, gift?: TravelGift, supreme?: Supreme, random: () => number = Math.random): Game | null {
   if (game.area < TRAVEL_AREA || game.fight || game.waves || (supreme && (!canTop(game) || supremeScore(game) < SUPREME[supreme].price))) return null
   const fresh = newGame()
-  const again: Game = { ...game, level: 1, xp: 0, area: 1, here: 1, potions: 0, key: false, items: {}, gear: fresh.gear, enchant: fresh.enchant, juice: hasRelic(game, 'sarten') ? Math.min(1, game.juice) : 0, quest: null, quiz: null, offer: null, flasks: 0, brews: Object.fromEntries(Object.entries(game.brews).filter(([id]) => id !== 'pTiempo')), travels: game.travels + 1, epic: game.epic + 10, start: null }
+  const again: Game = { ...game, level: 1, xp: 0, area: 1, here: 1, potions: 0, key: false, items: {}, gear: fresh.gear, enchant: fresh.enchant, juice: hasRelic(game, 'sarten') ? Math.min(1, game.juice) : 0, quest: null, quiz: null, offer: null, flasks: 0, brews: Object.fromEntries(Object.entries(game.brews).filter(([id]) => id !== 'pTiempo')), travels: game.travels + 1 + extraTravel(game.abyss.won, game.travels + 1), epic: game.epic + 10, start: null }
   const got = supreme ? headStart(again, supreme, game.juice, random) : game.area < AREAS.length ? {}
     : gift === 'cajas' ? { items: { caja4: 3 } } : gift === 'pociones' ? { potions: 100 } : gift === 'jugos' ? { juice: game.juice } : gift === 'epicas' ? { epic: again.epic + 15 } : {}
   const keep = boostOf(game, 'keep', game.last)
@@ -849,9 +903,10 @@ export function payTask(game: Game, id: Task, now: number): Game | null {
   return deeds?.week === weekOf(now) && !deeds.paid.includes(id) ? { ...game, rings: game.rings + TASK.rings, deeds: { ...deeds, paid: [...deeds.paid, id] } } : null
 }
 /** Puede ir a un dragón 1 a 9, solo o en grupo: con la llave y sin esperas. */
-export const partyReady = (game: Game, now: number) => !!dungeonOf(game.area - 1) && hasKey(game, now) && !game.fight && waitOf(game, 'calabozo', now) === 0
+export const partyReady = (game: Game, now: number) => !!dungeonOf(game.area - 1) && hasKey(game, now) && !game.fight && !game.summit && waitOf(game, 'calabozo', now) === 0
+export const abyssReady = (game: Game, now: number) => depthOf(game.here) > 0 && !game.fight && !game.summit && waitOf(game, 'calabozo', now) === 0
 /** Puede ir al Dragón de Caramelo: en Navidad y con su llave. No gasta la espera de los otros dragones. */
-export const candyReady = (game: Game, now: number) => !!xmasOf(game, now)?.key && !game.fight
+export const candyReady = (game: Game, now: number) => !!xmasOf(game, now)?.key && !game.fight && !game.summit
 const candyCoins = (area: number) => 1000 * area ** 3
 function cashCandy(game: Game, past: PastParty, now: number): { game: Game; coins: number } | null {
   if (past.id <= game.party) return null
@@ -867,7 +922,7 @@ export function cashParty(game: Game, past: PastParty, now: number, random: () =
   const dungeon = dungeonOf(past.dungeon)
   if (past.id <= game.party || !dungeon) return null
   const coins = past.won ? between(dungeon.coins, random) : 0
-  const after = { ...rest(game, 'calabozo', now), party: past.id, key: keyLeft(game, now), coins: game.coins + coins, life: past.won ? Math.max(1, past.life) : 1 }
+  const after = { ...rest(game, 'calabozo', now), party: past.id, key: isAbyssal(past.dungeon) ? game.key : keyLeft(game, now), coins: game.coins + coins, life: past.won ? Math.max(1, past.life) : 1 }
   return { coins, game: past.won ? seek(passed(after, past.dungeon), past.dungeon < 9 ? [['maestra', 0, 0.25]] : [], random) : after }
 }
 export function buyKey(game: Game): Game | null {
@@ -1073,7 +1128,11 @@ export function weekly(game: Game, now: number): Game | null {
 const awarded = (game: Game, { items = {}, epic = 0, potions = 0 }: Award): Game => ({ ...game, items: add(game.items, items), epic: game.epic + epic, potions: game.potions + potions })
 /** Anota la jugada; tras mucho sin jugar, abre la semana de bienvenida. */
 export const arrive = (game: Game, now: number): Game => ({
-  ...game, last: now, deeds: game.deeds?.week === weekOf(now) ? game.deeds : startDeeds(game.done, now),
+  ...game, last: now,
+  // un área del vacío que se cerró lo devuelve a la 15; y la pelea de la cima tiene su tiempo
+  here: depthOf(game.here) && !isUnsealed(game, depthOf(game.here), now) ? AREAS.length : game.here,
+  ...(game.summit && game.summit.until <= now ? { summit: null, life: 1 } : {}),
+  deeds: game.deeds?.week === weekOf(now) ? game.deeds : startDeeds(game.done, now),
   swag: game.swag?.month === monthOf(now) || (!game.swag && !game.cool) ? game.swag : { month: monthOf(now), n: (game.swag?.n ?? 0) + game.cool },
   comeback: game.last && now - game.last > COMEBACK.after ? newComeback(now) : game.comeback && game.comeback.until > now ? game.comeback : null,
 })

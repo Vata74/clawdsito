@@ -282,3 +282,29 @@ revoke all on public.pot from anon, authenticated;
 revoke all on function public.clawd_pot(bigint, bigint) from public, anon, authenticated;
 grant select, insert, update, delete on public.pot to service_role;
 grant execute on function public.clawd_pot(bigint, bigint) to service_role;
+
+-- Lo que se junta entre todos para abrir cada vacío (`veces`: cuántas veces se abrió). Abierto, dura lo que diga
+-- `boons`. `clawd_unseal` abre una sola vez aunque dos completen a la vez: `seen` son las veces que vio quien pide.
+create table public.void_pool (area int not null, what text not null, n bigint not null default 0, primary key (area, what));
+create function public.clawd_give(k int, thing text, plus bigint) returns void language sql set search_path = '' as $$
+  insert into public.void_pool (area, what, n) values (k, thing, plus)
+  on conflict (area, what) do update set n = public.void_pool.n + plus;
+$$;
+create function public.clawd_unseal(k int, seen bigint, boon text, plus bigint) returns boolean language plpgsql set search_path = '' as $$
+declare had bigint;
+begin
+  insert into public.void_pool (area, what, n) values (k, 'veces', 0) on conflict (area, what) do nothing;
+  select n into had from public.void_pool where area = k and what = 'veces' for update;
+  if had <> seen then return false; end if;
+  update public.void_pool set n = 0 where area = k and what <> 'veces';
+  update public.void_pool set n = had + 1 where area = k and what = 'veces';
+  insert into public.boons (kind, until) values (boon, now() + plus * interval '1 millisecond')
+  on conflict (kind) do update set until = excluded.until;
+  return true;
+end
+$$;
+alter table public.void_pool enable row level security;
+revoke all on public.void_pool from anon, authenticated;
+revoke all on function public.clawd_give(int, text, bigint), public.clawd_unseal(int, bigint, text, bigint) from public, anon, authenticated;
+grant select, insert, update, delete on public.void_pool to service_role;
+grant execute on function public.clawd_give(int, text, bigint), public.clawd_unseal(int, bigint, text, bigint) to service_role;

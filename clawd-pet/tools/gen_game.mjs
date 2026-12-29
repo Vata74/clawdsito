@@ -199,6 +199,9 @@ const ICONS = {
   florcita: { art: ['.pp.pp.', 'pPppPp.', '.pyyp..', 'pPyyPp.', '.pp.pp.', '..l....', '..lLl..', '..lL...'], key: { p: 'plumLight', P: 'plum', y: 'spark', l: 'leaf', L: 'leafDark' } },
   calabaza: { art: ['....l....', '...l.....', '.ggggggg.', 'ggkgggkgg', 'gkkkgkkkG', 'ggggggggG', 'gkgkgkgkG', '.gkkkkkG.', '..GGGGG..'], key: { l: 'leafDark', g: 'skin', G: 'shade', k: 'eye' } },
   cima: { art: ['....rrr..', '....rr...', '....k....', '...www...', '..wwGww..', '..wgGgG..', '.gggGggG.', '.ggGGGgG.', 'gggGGGggG'], key: { r: 'red', k: 'woodDark', w: 'gemLight', g: 'rockLight', G: 'rockDark' } },
+  esencia: { art: ['ggggggg', '.gwwwG.', '.gpppG.', '..gpG..', '...p...', '..gwG..', '.gwpwG.', '.gpppG.', 'ggggggg'], key: { g: 'spark', G: 'goldDark', w: 'gemLight', p: 'plumLight' } },
+  energia: { art: ['...pp....', '..pPPp.p.', '.pPkkPp..', 'pPkkkkPp.', 'pPkwkkPp.', '.pPkkPPp.', 'p.pPPpp..', '...pp....'], key: { p: 'plumLight', P: 'plum', k: 'coalDark', w: 'gemLight' } },
+  salto: { art: ['....g....', '...ggg...', '..ggwgg..', '.ggggggg.', '...gwg...', '...gwg...', '..p...p..', '...ppp...', '.pp...pp.'], key: { g: 'spark', w: 'sparkLight', p: 'plumLight' } },
   vacio: { art: ['..ggggG..', '.gkkkkkG.', 'gkkwkkkkG', 'gkkkkwkkG', 'gkwkkkkkG', 'gkkkkkwkG', 'gkkkwkkkG', '.gkkkkkG.', '..gGGGG..'], key: { g: 'plumLight', G: 'plum', k: 'coalDark', w: 'gemLight' } },
   torta: { art: ['....a....', '....y....', '...www...', '..wwwww..', '.wpwpwpw.', '.ppppppp.', '.bbbbbbb.', '.wwwwwww.', '.bbbbbbb.', 'ccccccccc'], key: { a: 'spark', y: 'fishLight', w: 'gemLight', p: 'plumLight', b: 'wood', c: 'metal' } },
   nave: { art: ['....r....', '...rrr...', '...www...', '..wbbww..', '..wbbwm..', '..wwwwm..', '.rwwwwmr.', 'rr.www.rr', '...yyy...', '....y....'], key: { r: 'red', w: 'gemLight', m: 'metal', b: 'sky', y: 'spark' } },
@@ -911,6 +914,9 @@ for (const [name, draw] of Object.entries(BEASTS)) CLIPS[`Win_${name}`] = { fps:
 DRAGONS.forEach((draw, i) => { for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon${i + 1}`] = { fps: 12, frames: round(draw, kind), blocks: true } })
 // el de Navidad: 21, para que los de las áreas que falten sigan la cuenta
 for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon21`] = { fps: 12, frames: round(O('dragon', ['gemLight', 'red', 'redDark', 'gemLight'], 1), kind), blocks: true }
+// los del vacío: 22 a 26
+const DEEPS = [['plumLight', 'plumDark', 'coalDark', 'gemLight'], ['water', 'waterDark', 'coalDark', 'gem'], ['jellyLight', 'jellyDark', 'coalDark', 'red'], ['gemLight', 'plum', 'plumDark', 'sparkLight'], ['spark', 'coal', 'coalDark', 'orange']]
+DEEPS.forEach((look, i) => { for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon${22 + i}`] = { fps: 12, frames: round(O('dragon', look, 2), kind), blocks: true } })
 for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_rival`] = { fps: 12, frames: kind === 'Fight' ? beaten() : round(rival, kind), blocks: true }
 CLIPS.Lost = { fps: 12, frames: lost(), blocks: true }
 const WHERE = { tronco: GROUND.stump, epico: GROUND.stump, super: GROUND.stump, mega: GROUND.stump, hiper: GROUND.stump, ultra: GROUND.stump, pez: GROUND.pond, dorado: GROUND.pond, pezepico: GROUND.pond, rubi: GROUND.rocks }

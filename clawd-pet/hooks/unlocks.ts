@@ -23,7 +23,7 @@ const FEATURES: readonly (Unlock & { area: number })[] = [
   { area: GIANT.area, icon: 'dado', label: 'Dado gigante', note: 'En Apuestas' },
 ]
 /** La primera área en la que se junta todo lo que pide una pieza. */
-export const gearArea = (piece: Piece) => Math.max(1, ...(Object.keys(piece.items) as Item[]).map(areaOf))
+export const gearArea = (piece: Piece) => Math.max(1, piece.deep ? AREAS.length + piece.deep : 1, ...(Object.keys(piece.items) as Item[]).map(areaOf))
 const from = (item: Item): string => {
   const part = PARTS[item]
   if (AREAS.some(a => a.drop === item)) return 'Cazando'

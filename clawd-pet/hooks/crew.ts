@@ -3,6 +3,7 @@ import type { DuoMove, Role } from './duo.ts'
 import { asSpace, type Space } from './galaxy.ts'
 import { BADGES, isBack, isDance } from './flair.ts'
 import { dungeonOf } from './dragons.ts'
+import { GIFTS, type Pool } from './abyss.ts'
 import { ITEMS } from './world.ts'
 import type { PastParty } from './game.ts'
 import { WEAPONS } from './duel.ts'
@@ -14,7 +15,7 @@ import type { LotteryView } from './lottery.ts'
 import type { BossView } from './xmas.ts'
 export const CREW_URL = 'https://roufiqhgiugmurwuxtqy.supabase.co/functions/v1/clawd'
 /** `friend` es falso para quien solo comparte una pelea: el amigo de un amigo. */
-export type Friend = { space: number; spaceCan: boolean; cups: number; badge: string; back: string; dance: string; wed: '' | 'si' | 'pide' | 'pedido'; id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; candy: boolean; title: string; travels: number; pet: string; petTier: number; horse: number; horseLevel: number; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
+export type Friend = { space: number; spaceCan: boolean; cups: number; badge: string; back: string; dance: string; wed: '' | 'si' | 'pide' | 'pedido'; id: number; friend: boolean; nick: string; level: number; area: number; here: number; deepCan: boolean; attack: number; defense: number; life: number; max: number; ready: boolean; candy: boolean; title: string; travels: number; pet: string; petTier: number; horse: number; horseLevel: number; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
 export type OpenDuel = { id: number; status: 'espera' | 'pelea'; mine: boolean; other: number; weapons: Weapon[]; picked: Weapon | ''; chosen: boolean; left: number }
 export type PastDuel = { id: number; other: number; hit: number; back: number; weapon: Weapon | ''; against: Weapon | ''; xp: number; coins: number }
 export type DuoFight = {
@@ -40,6 +41,8 @@ export type Crew = { me: number; nick: string; name: string; players: Friend[]; 
   dice: DiceView | null; dices: DiceView[]
   events: OpenEvent[]; eventsOver: EndedEvent[]
   guild: GuildView | null; guildAsks: { id: number; name: string }[]
+  /** Lo juntado entre todos para abrir cada vacío. */
+  voids: Pool
   giant: number; lottery: LotteryView | null; boss: BossView | null; bossOver: { id: number; n: number; copos: number; coins: number }[]
 }
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0)
@@ -59,7 +62,7 @@ export function asCrew(raw: any): Crew | null {
   return {
     me: count(raw.me), nick: text(raw.nick, 20), name: text(raw.group.name, 30),
     players: raw.players.slice(0, 60).map((p: any) => ({
-      id: count(p?.id), friend: p?.friend !== false, nick: text(p?.nick, 20), level: count(p?.level), area: count(p?.area), attack: count(p?.attack), defense: count(p?.defense),
+      id: count(p?.id), friend: p?.friend !== false, nick: text(p?.nick, 20), level: count(p?.level), area: count(p?.area), here: count(p?.here), deepCan: p?.deepCan === true, attack: count(p?.attack), defense: count(p?.defense),
       life: count(p?.life), max: count(p?.max), ready: p?.ready === true, candy: p?.candy === true, title: text(p?.title, 20), travels: count(p?.travels), pet: text(p?.pet, 12), petTier: count(p?.petTier), horse: count(p?.horse), horseLevel: count(p?.horseLevel), cups: count(p?.cups), space: typeof p?.space === 'number' && p.space >= 0 ? count(p.space) : -1, spaceCan: p?.spaceCan === true, can: p?.can === true, key: p?.key === true,
       name: text(p?.name, 12), badge: typeof p?.badge === 'string' && Object.hasOwn(BADGES, p.badge) ? p.badge : '', back: isBack(p?.back) ? p.back : '', dance: isDance(p?.dance) ? p.dance : '', color: isColor(p?.color) ? p.color : '', hat: isHat(p?.hat) ? p.hat : '', wed: ['si', 'pide', 'pedido'].includes(p?.wed) ? p.wed : '', doing: text(p?.doing, 40), ago: count(p?.ago), duelWait: count(p?.duelWait),
     })),
@@ -78,6 +81,7 @@ export function asCrew(raw: any): Crew | null {
       rivals: list(raw.guild.rivals).map((p: any) => ({ name: text(p?.name, 20), points: count(p?.points), mine: p?.mine === true })),
     } : null,
     guildAsks: list(raw.guildAsks).map((p: any) => ({ id: count(p?.id), name: text(p?.name, 20) })),
+    voids: Object.fromEntries(Object.entries(raw.voids && typeof raw.voids === 'object' ? raw.voids : {}).map(([k, had]: [string, any]) => [k, Object.fromEntries(['veces', ...Object.keys(GIFTS)].map(what => [what, count(had?.[what])]))])),
     giant: count(raw.giant), lottery: raw.lottery ? { pot: count(raw.lottery.pot), people: count(raw.lottery.people), last: raw.lottery.last ? { round: count(raw.lottery.last.round), pot: count(raw.lottery.last.pot), people: count(raw.lottery.last.people), nick: text(raw.lottery.last.nick, 20), mine: raw.lottery.last.mine === true } : null } : null,
     boss: count(raw.boss?.max) ? { n: count(raw.boss.n), hp: count(raw.boss.hp), max: count(raw.boss.max), mine: count(raw.boss.mine), people: count(raw.boss.people), back: count(raw.boss.back) } : null,
     bossOver: list(raw.bossOver).map((p: any) => ({ id: count(p?.id), n: count(p?.n), copos: count(p?.copos), coins: count(p?.coins) })),

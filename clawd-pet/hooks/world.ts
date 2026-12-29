@@ -70,10 +70,11 @@ export { dungeonOf, DUNGEONS, MOVES } from './dragons.ts'
 export type { Dungeon, Move } from './dragons.ts'
 
 export type Slot = 'espada' | 'armadura'
-/** `travels`: cuántos viajes en el tiempo hay que llevar para poder hacerla. */
-export type Piece = { id: string; name: string; stat: number; level: number; coins: number; items: Items; travels?: number }
+/** `travels`: cuántos viajes en el tiempo hay que llevar para poder hacerla. `deep`: hasta qué área del vacío hay que haber llegado, y `energy`, la energía oscura que lleva. */
+export type Piece = { id: string; name: string; stat: number; level: number; coins: number; items: Items; travels?: number; deep?: number; energy?: number }
 const piece = (id: string, name: string, stat: number, level: number, items: Items, coins = 0): Piece => ({ id, name, stat, level, coins, items })
 const veteran = (travels: number, id: string, name: string, stat: number, items: Items, coins = 0): Piece => ({ ...piece(id, name, stat, 1, items, coins), travels })
+const abyssal = (deep: number, id: string, name: string, stat: number, energy: number, items: Items, more: { coins?: number; travels?: number } = {}): Piece => ({ ...piece(id, name, stat, 80, items, more.coins), deep, energy, ...(more.travels ? { travels: more.travels } : {}) })
 export const GEAR: Record<Slot, readonly Piece[]> = {
   espada: [
     piece('basica', 'Espada básica', 1, 1, {}, 150),
@@ -94,6 +95,11 @@ export const GEAR: Record<Slot, readonly Piece[]> = {
     piece('extrema', 'Espada extrema', 200, 50, { tronco: 1_000, ultra: 1 }),
     piece('ultra', 'Espada ultra', 300, 70, { ultra: 2, escama: 6, chip: 20 }),
     piece('divina', 'Espada divina', 420, 82, { ultra: 5, escama: 20, pezepico: 5 }, 50_000_000),
+    abyssal(1, 'vacio', 'Espada del vacío', 650, 60, { ultra: 5 }),
+    abyssal(2, 'abismo', 'Espada del abismo', 850, 200, { chip: 40, caja4: 6 }),
+    abyssal(3, 'corrupta', 'Espada corrupta', 1_100, 500, { caja3: 80 }),
+    abyssal(4, 'espacial', 'Espada espacial', 1_450, 1_000, { banana: 600, cuerno: 60 }),
+    abyssal(5, 'temporal', 'Espada temporal', 1_900, 2_500, { caja4: 15, ultra: 10 }, { travels: 5 }),
   ],
   armadura: [
     piece('basica', 'Armadura básica', 2, 1, {}, 200),
@@ -114,6 +120,11 @@ export const GEAR: Record<Slot, readonly Piece[]> = {
     piece('extrema', 'Armadura extrema', 200, 50, { piel: 50, ojo: 50, cuerno: 50, pelo: 35, chip: 15 }),
     piece('ultra', 'Armadura ultra', 300, 75, { escama: 10, rubi: 60, hiper: 10 }),
     piece('divina', 'Armadura divina', 420, 86, { escama: 30, chip: 60, pelo: 100 }, 50_000_000),
+    abyssal(1, 'vacio', 'Armadura del vacío', 650, 90, { pezepico: 15 }),
+    abyssal(2, 'abismo', 'Armadura del abismo', 850, 300, { ultra: 6 }),
+    abyssal(3, 'corrupta', 'Armadura corrupta', 1_100, 650, { pezepico: 40 }),
+    abyssal(4, 'espacial', 'Armadura espacial', 1_450, 1_000, { ultra: 12, caja4: 5 }, { coins: 500_000_000 }),
+    abyssal(5, 'temporal', 'Armadura temporal', 1_900, 2_500, { ultra: 25 }, { travels: 5 }),
   ],
 }
 /** [nombre, cuánto suma en %, chance]; las chances no son públicas y acá están estimadas. */

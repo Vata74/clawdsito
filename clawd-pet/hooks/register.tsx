@@ -5,7 +5,10 @@ import { isOddity, ODDITIES } from './odd.ts'
 import { BOON, buyFeast, PROVOKE, WORLD, type Boon, type Provoked } from './game.ts'
 import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
-import { CANDY, leastIn, dungeonOf, mostIn } from './dragons.ts'
+import { ABYSS, CANDY, isAbyssal, leastIn, dungeonOf, mostIn } from './dragons.ts'
+import { bonusEvery, canGive, DEEP, depthOf, type Gift, GIFTS, isUnsealed, JUMP, needsOf, VOIDS } from './abyss.ts'
+import { type Feat, FEATS, lastChance, PHASES, phaseOf, SUMMIT } from './summit.ts'
+import { abyssReady, summitNeeds } from './game.ts'
 import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent, isMeet, meetChance, phraseOf, saidRight } from './events.ts'
 import { FORGE, HANDS, type HandId, HAND, judge, pokerText, RARITIES, looseBy, rarityOf, ROUND, type Won } from './cards.ts'
 import { type Auto, canAuto, FLASKED } from './hands.ts'
@@ -14,10 +17,10 @@ import { canCookSpace, leftToAscend, PRESS, WAVES_AREA } from './deep.ts'
 import { BOARD, canStep, dragonLife, extraOf, farFrom, type Fitting, fireHit, fitted, fodder, GALAXY, GOLD_SHOP, type GoldId, isPlanet, MODS, nearTop, type Place, pointsTop, type Polish, polishCost, quantumAt, type Recipe, RECIPE_NAMES, RECIPES, RIG, RIG_PARTS, rigAt, shipChance, slotsOf, type Space, type Step as SpaceStep, type Stuff, tookToday, WIDE, WORLDS, worldAt } from './galaxy.ts'
 import { nextSpace, soloSpace, spaceHere, spaceReady } from './game.ts'
 import { beast, type Blow, BLOWS, canForge, ETERNAL, ETERNAL_WINS, eternalBoost, eternalHit, eternalLife, eternalOf, forgeCost, forgeOdds, MILESTONE, openCost, setTier, tierOfStep } from './eternity.ts'
-import { ALCHEMY, BANK, bankBoost, bankGoal, bankTop, type Brew, BREW_NAMES, BREW_TIERS, type BrewCost, BREWS, brewOn, COOL_SHOP, coolBoost, flasksFor, HARD, lastWave, monthOf, SUPREME, type Supreme, TRAVEL_GIFTS, type TravelGift, ULTRA, type UltraMove, VOID, WAVES, WAYS, WED } from './extras.ts'
+import { ALCHEMY, BANK, bankBoost, bankGoal, bankTop, type Brew, BREW_NAMES, BREW_TIERS, type BrewCost, BREWS, brewOn, COOL_SHOP, coolBoost, flasksFor, HARD, lastWave, monthOf, SUPREME, type Supreme, TRAVEL_GIFTS, type TravelGift, ULTRA, type UltraMove, WAVES, WAYS, WED } from './extras.ts'
 import { LOTTERY, roundEnds, ticketsOf } from './lottery.ts'
 import { barterAt, feastRelic, hasRelic, newParts, partKey, partsOf, RELIC_NAMES, type RelicId, RELICS } from './relics.ts'
-import { brewTime, canBrew, canRenew, offeringOf } from './deep.ts'
+import { brewTime, canBrew, canRenew, ownGift } from './deep.ts'
 import { barterLeft, canSkip } from './game.ts'
 import { type Artifact, ARTIFACT_NAMES, ARTIFACTS, cardBoost, cardName, CARDS_ALL, cardsOf, EXTRAS, type Found as Finds, PIECES, SETS } from './finds.ts'
 import { ASCEND, befriendChance, canFuse, fuseBonus, fuseChance, infoOf, isFull, isSpecial, MARKS, type PetKind, PETS, type Pet as Critter, roomOf, scoreOf, type Skill, SKILL_NAMES, skillChance, SKILLS, SPECIALS, TRIPS, tripMs, type Way } from './pets.ts'
@@ -1816,7 +1819,7 @@ const COMMANDS = [
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
-  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['mejoras', 'Mejoras para todos los que juegan'], ['areas', 'Lo que se desbloquea en cada área'], ['estilo', 'La tienda de estilo, que se paga con la onda'], ['eternidad', 'Los dragones eternos'], ['galaxia', 'El mapa de planetas y sus calabozos'], ['fiesta', 'La fiesta del momento'], ['codigo', 'Usa un código de regalo'], ['banco', 'Guarda monedas, que dan más experiencia'], ['alquimia', 'Prepara pociones que mejoran a Clawd por dos horas'], ['retos', 'La misión épica, el ultraentrenamiento, la cima y el vacío'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas, la baraja y los artefactos'], ['mano', 'La mano de cartas de cada día'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
+  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['mejoras', 'Mejoras para todos los que juegan'], ['areas', 'Lo que se desbloquea en cada área'], ['vacio', 'El vacío: lo que se junta entre todos para abrirlo, y cómo entrar'], ['estilo', 'La tienda de estilo, que se paga con la onda'], ['eternidad', 'Los dragones eternos'], ['galaxia', 'El mapa de planetas y sus calabozos'], ['fiesta', 'La fiesta del momento'], ['codigo', 'Usa un código de regalo'], ['banco', 'Guarda monedas, que dan más experiencia'], ['alquimia', 'Prepara pociones que mejoran a Clawd por dos horas'], ['retos', 'La misión épica, el ultraentrenamiento, la cima y el vacío'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas, la baraja y los artefactos'], ['mano', 'La mano de cartas de cada día'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
 ] as const
 
 // 'partida' and 'game' are where the first version of the game kept its save: read once, then left
@@ -1929,6 +1932,8 @@ async function trade($: Dollar, act: string, args: Record<string, unknown> = {})
     playError = FULL
     $.ui.log(`clawdsito: game save failed: ${err}`)
   }
+  if (out?.failed) tell($, 'Falló: en este vacío a veces se pierde lo que llevaba.')
+  if (out?.floated) tell($, `Sin gravedad, se le fue de la mochila: ${countOf(out.floated[0], out.floated[1], num(out.floated[1]))}.`)
   if (out?.berry) tell($, 'Encontró una baya épica, para el caballo.')
   if (playError && act !== 'respuesta') tell($, playError)
   if (out?.event && isEvent(out.event)) {
@@ -2042,11 +2047,14 @@ async function goTrip($: Dollar, kind: 'cazar' | 'aventura', together = false): 
     const wait = waitOf(game, kind, clockNow())
     return playError || (game.fight ? busy() : game.waves ? IN_WAVES : wait > 0 ? `${nameOf()} está recuperando el aliento. Puede ${kind === 'cazar' ? 'cazar' : 'salir de aventura'} en ${clockText(wait)}.` : FULL)
   }
-  const { foe, died, lost, coins, xp, items } = out
+  const { foe, died, lost, coins, xp } = out
+  const items: Record<string, number> = out.stolen ? {} : out.items
+  const taken = out.stolen ? Object.fromEntries((Object.entries(out.items) as [string, number][]).map(([item, n]) => [item, -n])) : {}
+  if (out.stolen) tell($, Object.keys(taken).length ? `${foe.name} le robó: ${listItems(taken)}.` : `${foe.name} quiso robarle y no encontró nada.`)
   const drop = listItems(items)
   const found = Object.keys(items)[0]
   void jot($, kind === 'cazar' ? 'batalla' : 'aventura', died ? `Cayó contra ${foe.name}` : `Venció a ${foe.name}`, [
-    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), out.epic && (['+1 épica', 'cosa'] as Bit), out.flames && ([`+${out.flames} ${out.flames === 1 ? 'llama' : 'llamas'}`, 'cosa'] as Bit), out.fuel && ([`+${out.fuel} de combustible`, 'cosa'] as Bit), ...stuffBits(out.stuff), ...itemBits(items), ...foundBits(out.found)]),
+    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), out.epic && (['+1 épica', 'cosa'] as Bit), out.energy && ([`+${out.energy} de energía oscura`, 'cosa'] as Bit), ...itemBits(taken, '−'), out.flames && ([`+${out.flames} ${out.flames === 1 ? 'llama' : 'llamas'}`, 'cosa'] as Bit), out.fuel && ([`+${out.fuel} de combustible`, 'cosa'] as Bit), ...stuffBits(out.stuff), ...itemBits(items), ...foundBits(out.found)]),
   ])
   act($, `${kind === 'cazar' ? 'Hunt' : 'Win'}_${foe.id}`, died ? 'Dizzy' : found ? `Loot_${found}` : 'startHop', kind === 'cazar' ? 'cazando…' : 'de aventura…', () => {
     say($, died ? 'uf, me ganó' : `+${num(coins)} monedas${drop ? ` +${drop}` : ''}${foundText(out.found)}`, died ? '#e06c5a' : '#77c3ab', 5000)
@@ -2063,10 +2071,10 @@ const mateOf = () => crew?.players.find(p => p.wed === 'si')
 /** The last turn of a fight is still on screen. */
 const busyFighting = (now: number) => onJob() && now < shot!.until
 
-async function goDungeon($: Dollar, top = false) {
+async function goDungeon($: Dollar, deep = false) {
   await syncClock($)
   if (crew?.party) return tell($, 'Ya estás en un grupo para el dragón.')
-  if (await trade($, 'entrar', top ? { top } : {})) { bagTab = 'jugar'; say($, `¡es ${dungeonOf(game.fight!.dungeon)!.name}!`, '#efb154', 4000) }
+  if (await trade($, 'entrar', deep ? { deep } : {})) { bagTab = 'jugar'; say($, `¡es ${dungeonOf(game.fight!.dungeon)!.name}!`, '#efb154', 4000) }
 }
 
 async function goStrike($: Dollar, move: Move) {
@@ -2077,12 +2085,12 @@ async function goStrike($: Dollar, move: Move) {
   const { end, text, coins } = turn
   const dungeon = dungeonOf(turn.dungeon)!
   const id = `dragon${turn.dungeon === TOP ? 15 : turn.dungeon + 1}`
-  if (end !== 'sigue') void jot($, 'dragon', end === 'gana' ? `Venció a ${dungeon.name}` : `Cayó contra ${dungeon.name}`, end === 'gana' ? [coinsBit(coins), turn.dungeon === TOP ? ['Llegó a la cima', 'cosa'] : [`Área ${game.area}`, 'cosa']] : [['Quedó con 1 de vida', 'vida']])
+  if (end !== 'sigue') void jot($, 'dragon', end === 'gana' ? `Venció a ${dungeon.name}` : `Cayó contra ${dungeon.name}`, end === 'gana' ? [coinsBit(coins), isAbyssal(turn.dungeon) ? ['+1 salto épico', 'cosa'] : [`Área ${game.area}`, 'cosa']] : [['Quedó con 1 de vida', 'vida']])
   const clip = end === 'gana' ? `Win_${id}` : move === 'cura' || move === 'esquiva' ? `Guard_${id}` : `Fight_${id}`
   act($, clip, end === 'gana' ? or('confettiCine', 'startHop') : end === 'pierde' ? 'Dizzy' : undefined, 'peleando…', () => {
     if (end === 'sigue') return
     say($, end === 'gana' ? `¡vencí a ${dungeon.name}!` : 'uf, me ganó', end === 'gana' ? '#77c3ab' : '#e06c5a', 6000)
-    tell($, end === 'gana' ? `¡${nameOf()} venció a ${dungeon.name}! +${num(coins)} monedas${turn.dungeon === TOP ? ' y monedas épicas. Está en la cima' : `. Se abrió el área ${game.area}`}.` : `${dungeon.name} fue demasiado. ${nameOf()} quedó con 1 de vida y perdió la llave.`)
+    tell($, end === 'gana' ? `¡${nameOf()} venció a ${dungeon.name}! +${num(coins)} monedas${isAbyssal(turn.dungeon) ? ', un salto épico, una esencia y energía oscura' : game.area === AREAS.length && turn.dungeon === AREAS.length - 1 ? ' y una esencia del tiempo' : `. Se abrió el área ${game.area}`}.` : `${dungeon.name} fue demasiado. ${nameOf()} quedó con 1 de vida${isAbyssal(turn.dungeon) ? '' : ' y perdió la llave'}.`)
   })
 }
 
@@ -2208,7 +2216,10 @@ async function celebrate($: Dollar, done: Promise<unknown>, text: () => string) 
   kick($)
 }
 
-type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio' | 'coleccion' | 'banco' | 'alquimia' | 'retos' | 'galaxia' | 'eternidad' | 'mejoras' | 'fiesta' | 'areas' | 'estilo' | 'vuelta'
+type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio' | 'coleccion' | 'banco' | 'alquimia' | 'retos' | 'galaxia' | 'eternidad' | 'mejoras' | 'fiesta' | 'areas' | 'estilo' | 'vuelta' | 'vacio'
+let voidSeen = 0 // the void whose card is open; 0 is the one that matters now
+let petsOut = 0 // the pets out in the fight of the summit
+let summitOver = '' // how the last fight of the summit ended
 let areaSeen = 0 // the area whose list is open; 0 is the next one
 let bagTab: Tab = 'jugar'
 let selling = false // the backpack sells instead of counting
@@ -2362,7 +2373,7 @@ function partyMoved($: Dollar, before: Crew | null, seenBefore: Seen) {
     const candy = past.dungeon === CANDY
     void jot($, 'dragon', `${past.solo ? 'Solo' : 'En grupo'}, ${past.won ? 'venció a' : 'cayó contra'} ${name}`, past.won ? [coinsBit(coins), candy && [past.solo ? '+30 copos' : '+60 copos', 'xp'], candy && [past.solo ? '+1 regalo épico' : '+1 regalo dorado', 'cosa']] : [['Quedó con 1 de vida', 'vida']], '', `grupo-${past.id}`)
     act($, past.won ? `Win_dragon${past.dungeon + 1}` : 'Dizzy', past.won ? or('confettiCine', 'startHop') : undefined, past.solo ? 'peleando…' : 'peleando en grupo…', () => say($, past.won ? `¡vencimos a ${name}!` : past.solo ? 'uf, me ganó' : 'uf, nos ganó', past.won ? '#77c3ab' : '#e06c5a', 6000))
-    tell($, past.won ? `¡${past.solo ? `${nameOf()} venció` : 'Vencieron'} a ${name}! +${num(coins)} monedas${candy ? past.solo ? ', 30 copos y un regalo épico' : ', 60 copos y un regalo dorado' : `. Se abrió el área ${game.area}`}.` : `${name} ${past.solo ? 'le' : 'les'} ganó. ${past.text} ${nameOf()} quedó con 1 de vida${candy ? ', pero la llave le queda' : ' y perdió la llave'}.`)
+    tell($, past.won ? `¡${past.solo ? `${nameOf()} venció` : 'Vencieron'} a ${name}! +${num(coins)} monedas${candy ? past.solo ? ', 30 copos y un regalo épico' : ', 60 copos y un regalo dorado' : isAbyssal(past.dungeon) ? ', un salto épico, una esencia y energía oscura' : `. Se abrió el área ${game.area}`}.` : `${name} ${past.solo ? 'le' : 'les'} ganó. ${past.text} ${nameOf()} quedó con 1 de vida${candy ? ', pero la llave le queda' : isAbyssal(past.dungeon) ? '' : ' y perdió la llave'}.`)
   }
 }
 
@@ -2668,12 +2679,58 @@ async function goWave($: Dollar, act: 'oleada' | 'retirarse' = 'oleada') {
   kick($)
 }
 const waveScene = ($: Dollar) => act($, `Hunt_${AREAS[game.area - 1]!.hunt[game.waves!.n % 3]!.id}`, 'startHop', 'en la misión épica…', () => {})
-async function goVoid($: Dollar) {
-  if (!(await trade($, 'vacio'))) return
-  tell($, `Se abrió el vacío ${game.voids}. Se elige en Jugar, donde pelear.`)
-  void jot($, 'nivel', `Abrió el vacío ${game.voids}`, [], 'vacio')
-  react($, or('confettiCine', 'startHop'))
+/** Gives something of its own towards a void: with the last of it, it opens for everyone. */
+async function goGive($: Dollar, k: number, what: Gift, n: number) {
+  const had = ownGift(game, what)
+  if (await readCrew($, 'aportar', { area: k, what, n })) return
+  const given = had - ownGift(game, what)
+  if (given > 0) void jot($, 'premio', `Aportó para el vacío ${k}`, [[`−${num(given)} ${GIFTS[what].label.toLowerCase()}`, 'cosa']], 'vacio')
+  react($, isUnsealed(game, k, clockNow()) ? or('confettiCine', 'startHop') : 'startHop')
   kick($)
+}
+async function goDeeper($: Dollar, to: number) {
+  if (!(await trade($, 'viajar', { area: to }))) return
+  const k = depthOf(to)
+  if (!k) return kick($)
+  void jot($, 'nivel', `Entró al vacío ${k}`, [], 'vacio')
+  say($, `el vacío ${k}…`, '#a78bda', 4000)
+  react($, 'startHop')
+  kick($)
+}
+/** The voids known to be open, so that a new one is told once. */
+let voidsOpen: number[] | null = null
+function voidNews($: Dollar) {
+  if (!canTop(game)) return
+  const open = DEEP.map((_, i) => i + 1).filter(k => isUnsealed(game, k, clockNow()))
+  for (const k of open) if (voidsOpen && !voidsOpen.includes(k)) tell($, `Se abrió el vacío ${k} por ${DEEP[k - 1]!.days} días. Se entra desde Retos.`)
+  voidsOpen = open
+}
+async function goSummit($: Dollar) {
+  await syncClock($)
+  if (crew?.party) return tell($, 'Ya estás en un grupo para el dragón.')
+  if (!(await trade($, 'subir'))) return
+  summitOver = ''
+  petsOut = 0
+  bagTab = 'jugar'
+  say($, `¡es ${dungeonOf(TOP)!.name}!`, '#efb154', 4000)
+}
+async function goFace($: Dollar, move: Feat) {
+  await syncClock($)
+  if (busyFighting(clockNow())) return
+  const turn = await trade($, 'cumbre', { move, out: petsOut })
+  if (!turn) return
+  const { end, text, coins, epic } = turn
+  const { name } = dungeonOf(TOP)!
+  if (end !== 'sigue') {
+    summitOver = end === 'gana' ? `¡Venció a ${name}! +${num(coins)} monedas, +${epic} monedas épicas y un salto épico.` : `${name} ganó. ${text}`
+    void jot($, 'dragon', end === 'gana' ? `Venció a ${name} en la cima` : `Cayó en la cima contra ${name}`, end === 'gana' ? [coinsBit(coins), [`+${epic} épicas`, 'cosa'], ['+1 salto épico', 'cosa']] : [['Quedó con 1 de vida', 'vida']], 'cima')
+    bagTab = 'retos'
+  }
+  act($, end === 'gana' ? 'Win_dragon15' : move === 'golpe' || move === 'devolver' ? 'Fight_dragon15' : 'Guard_dragon15', end === 'gana' ? or('confettiCine', 'startHop') : end === 'pierde' ? 'Dizzy' : undefined, 'peleando en la cima…', () => {
+    if (end === 'sigue') return
+    say($, end === 'gana' ? '¡llegué a la cima!' : 'uf, me ganó', end === 'gana' ? '#77c3ab' : '#e06c5a', 6000)
+    tell($, summitOver)
+  })
 }
 let cardTab: 'mano' | 'baraja' | 'album' | 'artefactos' = 'mano'
 let lastHand: { cards: number[]; prize: Won } | null = null // the hand of the day that just ended
@@ -2958,6 +3015,7 @@ function readCrew($: Dollar, op = 'ver', body: Record<string, unknown> = {}): Pr
     seen = { ...seenIn(game), ...((await $.store.get(SEEN).catch(() => undefined)) as Seen | undefined) }
     const error = await askCrew($, op, body)
     if (!account) return error // unlinked meanwhile
+    voidNews($)
     crewError = error
     const still = clockNow() - crewMovedAt
     const looking = bagTab === 'amigos' && clockNow() - crewSeenAt < 60_000
@@ -3480,7 +3538,7 @@ export const register: Register = on => {
     await openBag($, 'look')
     return { text: 'Abierto en el panel.' }
   })
-  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio', 'coleccion', 'banco', 'alquimia', 'retos', 'galaxia', 'eternidad', 'mejoras', 'fiesta', 'areas', 'estilo'] }, async ($, e) => {
+  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio', 'coleccion', 'banco', 'alquimia', 'retos', 'galaxia', 'eternidad', 'mejoras', 'fiesta', 'areas', 'estilo', 'vacio'] }, async ($, e) => {
     if (e.command === 'historial') await loadDiary($)
     await openBag($, e.command === 'menu' ? 'jugar' : (e.command as Tab))
     return { text: `Abierto en el panel. Tenés ${num(game.coins)} monedas.` }
@@ -4118,8 +4176,38 @@ export const register: Register = on => {
           {text !== '' && <Text>{text}</Text>}
           {title('Elegí un golpe', busyFighting(now) ? 'Peleando…' : '')}
           {card(...dungeon.moves.map((move, n) => row('', MOVES[move].label, busyFighting(now) ? null : button(move, 'Usar', () => goStrike($, move), n === 0), stack(dim(moveText(move)), dim(oddsText(MOVES[move].chance))))))}
-          {dim('Si pierde, queda con 1 de vida y la llave se gasta igual.')}
+          {dim(isAbyssal(i) ? 'Si pierde, queda con 1 de vida.' : 'Si pierde, queda con 1 de vida y la llave se gasta igual.')}
         </Box>
+      )
+    }
+    /** The fight of the summit: what is seen this turn, the rule of the phase, and what can be done. */
+    const summit = () => {
+      const s = game.summit!
+      const at = phaseOf(s.hp)
+      const phase = PHASES[at]!
+      const facts = [
+        at === 1 && ['Viene por la', s.left ? 'izquierda' : 'derecha'],
+        (at === 2 || at === 4) && ['Está', s.gap ? `a ${s.gap} ${s.gap === 1 ? 'paso' : 'pasos'}` : 'al lado'],
+        at === 3 && ['Bolas de fuego', String(s.fires)],
+        at === 5 && ['El golpe entra', `${Math.round(100 * lastChance(game.cool))}% de las veces`],
+      ].filter(x => !!x) as [string, string][]
+      const fact = (name: string, value: string) => <Box flexDirection="row" justifyContent="space-between"><Text dimColor>{name}</Text><Text weight="semibold">{value}</Text></Box>
+      return stack2(
+        title(dungeonOf(TOP)!.name, `Quedan ${clock(s.until - now)}`),
+        card(
+          meter(`Fase ${at + 1} de ${PHASES.length}: ${phase.name}`, s.hp, SUMMIT.hp, `${s.hp}/${SUMMIT.hp}`, '#c46685'),
+          lifeMeter(`Vida de ${nameOf()}`),
+          at === 4 && line(game.potions > 0 && button('curar', `Tomar poción (${game.potions})`, () => goHeal($)), !!game.items.pan && button('curar-pan', `Comer pan (${game.items.pan})`, () => goHeal($, 'pan'))),
+        ),
+        s.text !== '' && <Text size="footnote">{s.text}</Text>,
+        card(
+          fact('Turno', String(s.turn)),
+          ...facts.map(([name, value]) => fact(name, value)),
+          at === 3 && row('huella', `Mascotas afuera: ${petsOut}`, line(petsOut > 0 && button('mascota-menos', '−', () => { petsOut--; redraw() }), petsOut < SUMMIT.pets && button('mascota-mas', '+', () => { petsOut++; redraw() }))),
+          dim(phase.rule),
+        ),
+        busyFighting(now) ? dim('Peleando…') : line(...phase.moves.map(move => button(`cumbre-${move}`, FEATS[move], () => goFace($, move)))),
+        dim(at < 4 ? 'Si se equivoca, pierde.' : at === 4 ? 'Si se equivoca, pierde el turno.' : 'Si no entra, pierde.'),
       )
     }
     const lifeColor = (now: number, full: number) => now < full * 0.3 ? '#e06c5a' : '#77c3ab'
@@ -4132,7 +4220,7 @@ export const register: Register = on => {
       const leave = (label: string) => line(button('dejar', label, () => readCrew($, 'dejar')))
       const lacks = (id: number) => {
         const it = crew!.players.find(f => f.id === id)
-        return !it ? '' : candy && !(id === crew!.me ? candyReady(game, now) : it.candy) ? 'Le falta la llave' : candy ? (id !== crew!.me && it.ago > 120_000 ? 'No está conectado' : '') : it.area !== p.dungeon + 1 ? `Está en el área ${it.area}` : !it.key ? 'Le falta la llave' : !it.can ? 'Todavía no puede entrar' : id !== crew!.me && it.ago > 120_000 ? 'No está conectado' : ''
+        return !it ? '' : candy && !(id === crew!.me ? candyReady(game, now) : it.candy) ? 'Le falta la llave' : candy ? (id !== crew!.me && it.ago > 120_000 ? 'No está conectado' : '') : isAbyssal(p.dungeon) ? ((id === crew!.me ? game.here : it.here) !== AREAS.length + p.dungeon - ABYSS ? 'No está en este vacío' : !(id === crew!.me ? abyssReady(game, now) : it.deepCan) ? 'Todavía no puede entrar' : id !== crew!.me && it.ago > 120_000 ? 'No está conectado' : '') : it.area !== p.dungeon + 1 ? `Está en el área ${it.area}` : !it.key ? 'Le falta la llave' : !it.can ? 'Todavía no puede entrar' : id !== crew!.me && it.ago > 120_000 ? 'No está conectado' : ''
       }
       if (p.status === 'espera') {
         const hosting = p.host === crew!.me
@@ -4148,8 +4236,8 @@ export const register: Register = on => {
               ...p.invited.map(id => row(friendFace(id, 30), friendOf(id), dim('Invitado'), 'Todavía no contestó')),
               able > 1 && row('reloj', starts > 0 ? `Empieza en ${clock(starts)}` : 'Empezando…', null, 'Van los que estén listos. Si entra alguien, la cuenta vuelve a empezar'),
               hosting && !lacks(crew!.me) && able >= leastIn(p.dungeon) && (!alone || candy) && line(button('empezar', alone ? 'Pelear solo' : 'Empezar ya', () => readCrew($, 'empezar'), true)),
-              able < 2 && dim(!hosting ? 'La cuenta para empezar arranca cuando haya dos listos.' : candy ? 'O invitá a uno o dos amigos desde la lista de abajo: en grupo el premio es el doble.' : `Invitá a tus amigos del área ${p.dungeon + 1} desde la lista de abajo.`),
-              dim(`La pelea dura hasta ${clockText(p.members.length * PARTY.minutes * 60_000)}. ${candy ? 'Si alguien cae, pierden, pero la llave les queda.' : 'Si pierden, cada uno queda con 1 de vida y sin la llave.'}`),
+              able < 2 && dim(!hosting ? 'La cuenta para empezar arranca cuando haya dos listos.' : candy ? 'O invitá a uno o dos amigos desde la lista de abajo: en grupo el premio es el doble.' : `Invitá a tus amigos ${isAbyssal(p.dungeon) ? 'que estén en este vacío' : `del área ${p.dungeon + 1}`} desde la lista de abajo.`),
+              dim(`La pelea dura hasta ${clockText(p.members.length * PARTY.minutes * 60_000)}. ${candy ? 'Si alguien cae, pierden, pero la llave les queda.' : isAbyssal(p.dungeon) ? 'Si pierden, cada uno queda con 1 de vida.' : 'Si pierden, cada uno queda con 1 de vida y sin la llave.'}`),
             )}
             {leave(hosting ? 'Cancelar' : 'Salir del grupo')}
           </Box>
@@ -4178,10 +4266,29 @@ export const register: Register = on => {
     const lobbyCards = () => crew?.party ? [] : (crew?.lobbies ?? []).map(l => card(
       row(friendFace(l.host, 34), `${friendOf(l.host)} te invitó a su grupo`, null, `Contra ${dungeonOf(l.dungeon)!.name}. Van ${l.members.length} de ${mostIn(l.dungeon)}`),
       line(button(`sumarse-${l.id}`, 'Aceptar', () => readCrew($, 'sumarse', { party: l.id }), true), button(`declinar-${l.id}`, 'Rechazar', () => readCrew($, 'declinar', { party: l.id }))),
-      l.dungeon === CANDY ? !candyReady(game, now) && dim('Podés sumarte ya; para pelear te hace falta la llave de caramelo: 40 copos en Navidad.') : !partyReady(game, now) && dim(hasKey(game, now) ? 'Podés sumarte ya; para pelear falta que pase tu espera.' : 'Podés sumarte ya; para pelear te va a hacer falta la llave.'),
+      l.dungeon === CANDY ? !candyReady(game, now) && dim('Podés sumarte ya; para pelear te hace falta la llave de caramelo: 40 copos en Navidad.') : isAbyssal(l.dungeon) ? game.here !== AREAS.length + l.dungeon - ABYSS && dim(`Para sumarte hay que estar en el vacío ${l.dungeon - ABYSS}.`) : !partyReady(game, now) && dim(hasKey(game, now) ? 'Podés sumarte ya; para pelear falta que pase tu espera.' : 'Podés sumarte ya; para pelear te va a hacer falta la llave.'),
     ))
     const dungeonCard = () => {
       if (crew?.party && crew.party.dungeon !== CANDY) return partyCard(crew.party)
+      const k = depthOf(game.here)
+      if (k) {
+        const it = dungeonOf(ABYSS + k)!
+        const wait = waitOf(game, 'calabozo', now)
+        return stack2(
+          title(`Dragón del vacío ${k}`, wait > 0 ? `En ${clock(wait)}` : ''),
+          card(
+            row('dragon', it.name, null, `${num(it.hp)} de vida, pega ${num(it.at)}`),
+            row('salto', 'Deja un salto épico', null, `También una esencia, ${20 * k} de energía oscura y ${5 * k} monedas épicas`),
+            stack(<Text size="footnote" weight="semibold">Recomendado</Text>, need(attackOf(game) >= it.attack, `Ataque ${num(it.attack)}`, `tiene ${num(attackOf(game))}`), need(defenseOf(game) >= it.defense, `Defensa ${num(it.defense)}`, `tiene ${num(defenseOf(game))}`)),
+            wait === 0 && stack(
+              row('amigos', 'En grupo', crew ? button('juntar', 'Armar', async () => { const error = await readCrew($, 'invitar', { deep: true }); if (!error) openFriends() }, true) : button('ir-amigos', 'Ver amigos', openFriends), 'De 2 a 4 que estén en este vacío'),
+              row('clawd', 'Solo', button('entrar', 'Pelear', () => goDungeon($, true))),
+            ),
+            crewError !== '' && crew && <Text color="warning" size="footnote">{crewError}</Text>,
+          ),
+          ...lobbyCards(),
+        )
+      }
       const dungeon = dungeonOf(game.area - 1)
       if (!dungeon) return stack(title('Último dragón', 'De a dos'), card(dim(LAST), line(button('ir-amigos', 'Ver amigos', openFriends))))
       const wait = waitOf(game, 'calabozo', now)
@@ -4222,6 +4329,7 @@ export const register: Register = on => {
     }
     const play = () => {
       if (game.fight) return fight()
+      if (game.summit) return summit()
       if (crew?.party?.status === 'pelea') return partyCard(crew.party)
       const hard = (kind: 'cazar' | 'aventura') => hardOn && canHard(game, kind)
       const hunting = tripRange(game, 'cazar', now, hard('cazar'))
@@ -4258,7 +4366,13 @@ export const register: Register = on => {
           {oddCard()}
           {title('Pelear', 'Al morir se pierde un nivel')}
           {game.area > 1 && (() => {
-            const places = [...AREAS.slice(0, game.area).map((_, i) => `Área ${i + 1}`), ...(game.area === AREAS.length ? VOID.slice(0, game.voids).map((_, i) => `Vacío ${i + 1}`) : [])]
+            const k = depthOf(game.here)
+            if (k) return callCard(
+              row('vacio', `Está en el vacío ${k}`, button('salir-vacio', 'Salir', () => goDeeper($, AREAS.length)), `Se cierra en ${clock((game.world[`vacio${k}`] ?? 0) - now)}`),
+              stack(...DEEP[k - 1]!.contras.map(text => dim(text))),
+              line(button('ver-vacio', 'Ver el vacío', () => { voidSeen = 0; bagTab = 'vacio'; redraw() })),
+            )
+            const places = AREAS.slice(0, game.area).map((_, i) => `Área ${i + 1}`)
             const to = (n: number, label = places[n - 1]!, lit = false) => button(`area-${n}`, label, () => trade($, 'viajar', { area: n }), lit)
             // con muchas áreas, solo la de ahora y las flechas
             return places.length < 6 ? stack(dim('Dónde pelear'), line(...places.map((_, i) => to(i + 1, places[i], game.here === i + 1)))) : (
@@ -4274,8 +4388,8 @@ export const register: Register = on => {
           {active.length > 0 && dim(active.map(id => id === 'pTiempo' ? BREWS[id].label : `${BREWS[id].label}: ${clock(game.brews[id]! - now)}`).join('. '))}
           {outing('cazar', 'Cazar', 'Cazar', hunting)}
           {outing('aventura', 'Aventura', 'Aventurarse', venture)}
-          {title('Trabajar', jobWait > 0 ? `Descansa ${clock(jobWait)}` : 'Uno cada 5 minutos')}
-          {card(
+          {depthOf(game.here) === 4 ? dim('Sin gravedad no se puede trabajar ni plantar.') : title('Trabajar', jobWait > 0 ? `Descansa ${clock(jobWait)}` : 'Uno cada 5 minutos')}
+          {depthOf(game.here) !== 4 && card(
             ...JOB_NAMES.filter(job => tierOf(job, reachOf(game)) >= 0).map(job => row(JOB_ICONS[job], JOBS[job].label, jobWait > 0 ? null : button(job, JOBS[job].label, () => goWork($, job)))),
             game.area >= 4 && row('semilla', `Plantar (${num(game.items.semilla ?? 0)})`, game.items.semilla ? action('cultivar', 'cultivar', 'Plantar', () => goFarm($)) : null, game.items.semilla ? undefined : 'Necesita semillas de la tienda'),
           )}
@@ -4477,7 +4591,7 @@ export const register: Register = on => {
     const gearOf = (slot: Slot) => {
       const mine = pieceOf(game, slot)
       const e = ENCHANTS[game.enchant[slot] - 1]
-      const better = GEAR[slot].filter(p => p.stat > (mine?.stat ?? 0) && game.travels >= (p.travels ?? 0))
+      const better = GEAR[slot].filter(p => p.stat > (mine?.stat ?? 0) && game.travels >= (p.travels ?? 0) && game.voids >= (p.deep ?? 0))
       // the next two, and whatever it could make right now
       const shown = better.filter((p, i) => i < 2 || gearArea(p) <= game.area || canCraft(game, p)).slice(0, 4)
       const ways = WAYS.map((way, i) => ({ ...way, i })).filter(way => game.area >= way.area).slice(-2)
@@ -4496,6 +4610,7 @@ export const register: Register = on => {
               row('', p.name, able ? button(`fabricar-${slot}-${p.id}`, p.id === 'basica' ? 'Comprar' : 'Fabricar', () => celebrate($, trade($, 'fabricar', { slot, id: p.id }), () => `¡${p.name.toLowerCase()}!`), true) : null, good(`Pasa de ${mine?.stat ?? 0} a ${p.stat} de ${what}`)),
               stack(
                 p.level > 1 && need(game.level >= p.level, `Nivel ${p.level}`, `tiene ${game.level}`),
+                !!p.energy && need(game.abyss.energy >= p.energy, `${num(p.energy)} de energía oscura`, `tenés ${num(game.abyss.energy)}`),
                 p.coins > 0 && need(game.coins >= p.coins, `${num(p.coins)} monedas`, `tenés ${num(game.coins)}`),
                 ...(Object.entries(p.items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), areaOf(item) > game.area && !game.items[item] ? `sale desde el área ${areaOf(item)}` : `tenés ${num(game.items[item] ?? 0)}`)),
               ),
@@ -4974,7 +5089,7 @@ export const register: Register = on => {
         ...(Object.entries(items) as [Item, number][]).map(([item, n]) => ask(n, game.items[item] ?? 0, countOf(item, n, num(n)))),
         ask(coins, game.coins, `${num(coins)} monedas`), ask(epic, game.epic, `${epic} monedas épicas`), ask(vials, game.potions, `${vials} ${vials === 1 ? 'poción' : 'pociones'} de vida`), ask(berries, game.berries, `${berries} ${berries === 1 ? 'baya épica' : 'bayas épicas'}`),
         life > 0 && need(game.life > life, `Le saca ${life} de vida`, `tiene ${num(game.life)}`),
-        'voids' in BREWS[id] && need(game.voids > 0, 'Haber abierto el vacío'),
+        'voids' in BREWS[id] && need(game.voids > 0, 'Haber entrado al vacío'),
       )
     }
     const potions = () => {
@@ -5007,7 +5122,8 @@ export const register: Register = on => {
       if (game.area < ULTRA.area) later.push(['reloj', 'Ultraentrenamiento', `Área ${ULTRA.area}`])
       if (!canTop(game)) later.push(['cima', 'La cima', 'Vencer al Dragón del Tiempo'], ['vacio', 'El vacío', 'Vencer al Dragón del Tiempo'])
       const top = dungeonOf(TOP)!
-      const offering = offeringOf(game)
+      const ready = summitNeeds(game)
+      const topWait = waitOf(game, 'calabozo', now)
       const left = leftToAscend(game)
       const levels = CAREER_NAMES.reduce((sum, id) => sum + Math.min(CAREER_TOP, careerOf(game, id).level), 0)
       return (
@@ -5028,16 +5144,20 @@ export const register: Register = on => {
             game.quiz && dim('Primero contestá la pregunta de Entrenar, en Jugar.'),
             row('estilo', 'Tienda de estilo', button('ver-estilo', 'Entrar', () => { bagTab = 'estilo'; redraw() }), `Tenés ${num(game.swag?.n ?? 0)} de estilo`),
           )}
-          {canTop(game) && title('La cima', game.done.calabozo16 ? `Vencido ${game.done.calabozo16} veces` : '')}
+          {canTop(game) && title('La cima', game.done.calabozo16 ? `Vencido ${game.done.calabozo16} ${game.done.calabozo16 === 1 ? 'vez' : 'veces'}` : '')}
           {canTop(game) && card(
-            row('cima', top.name, hasKey(game, now) && !waitOf(game, 'calabozo', now) && !waves ? button('cima', 'Pelear', () => goDungeon($, true), true) : waitOf(game, 'calabozo', now) ? dim(`En ${clock(waitOf(game, 'calabozo', now))}`) : null, `${num(top.hp)} de vida, pega ${num(top.at)}. ${game.done.calabozo16 ? 10 : 50} monedas épicas`),
-            stack(need(hasKey(game, now), 'La llave del dragón', 'se compra en Jugar'), need(attackOf(game) >= top.attack, `Ataque ${num(top.attack)}`, `tiene ${num(attackOf(game))}`), need(defenseOf(game) >= top.defense, `Defensa ${num(top.defense)}`, `tiene ${num(defenseOf(game))}`)),
+            row('cima', top.name, Object.values(ready).every(Boolean) && !topWait && !waves && !game.fight ? button('cima', 'Pelear', () => goSummit($), true) : topWait ? dim(`En ${clock(topWait)}`) : null, `Una pelea en ${PHASES.length} fases. Deja un salto épico y ${game.done.calabozo16 ? 10 : 50} monedas épicas`),
+            stack(
+              need(ready.essence, `${SUMMIT.essence} esencias del tiempo`, `tenés ${num(game.abyss.essence)}, las deja el Dragón del Tiempo`),
+              need(ready.pets, `${SUMMIT.pets} mascotas`, `tiene ${game.pets.length}`),
+              need(ready.horse, `Caballo de rango ${SUMMIT.tier}`, `tiene ${horse?.tier ?? 0}`),
+              need(ready.cool, `Más de ${SUMMIT.cool} de onda`, `tiene ${num(game.cool)}`),
+            ),
+            ready.cool && dim(`Con ${num(game.cool)} de onda, el último golpe entra ${Math.round(100 * lastChance(game.cool))}% de las veces.`),
+            summitOver !== '' && <Text size="footnote">{summitOver}</Text>,
           )}
-          {canTop(game) && title('El vacío', `${game.voids} de ${VOID.length}`)}
-          {canTop(game) && card(
-            row('vacio', game.voids < VOID.length ? `Abrir el vacío ${game.voids + 1}` : 'Todo abierto', game.voids < VOID.length && game.coins >= offering.coins && has(game, offering.items) ? button('vacio', 'Abrir', () => goVoid($), true) : null, 'Más allá del área 15: monstruos más duros, y a veces monedas épicas'),
-            game.voids < VOID.length && stack(need(game.coins >= offering.coins, `${num(offering.coins)} monedas`, `tenés ${num(game.coins)}`), ...(Object.entries(offering.items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), `tenés ${num(game.items[item] ?? 0)}`))),
-          )}
+          {canTop(game) && title('El vacío', `Llegó al ${game.voids} de ${VOIDS}`)}
+          {canTop(game) && card(row('vacio', 'Más allá del área 15', button('ver-vacio', 'Entrar', () => { voidSeen = 0; bagTab = 'vacio'; redraw() }, true), 'Se abre entre todos los que juegan, por unos días'))}
           {title('GALAXIA')}
           {card(row('nave', 'Mapa de planetas', game.galaxy ? button('ver-galaxia', 'Entrar', () => { bagTab = 'galaxia'; redraw() }, true) : null, game.galaxy ? `Calabozo ${game.galaxy.level} de ${GALAXY.most}` : game.travels < GALAXY.travels ? `Se abre con ${GALAXY.travels} viajes en el tiempo (lleva ${game.travels})` : `Hace falta la nave: ${Math.round(100 * shipChance(game.travels))}% de chance al criar el caballo`))}
           {title('ETERNIDAD')}
@@ -5209,6 +5329,61 @@ export const register: Register = on => {
           row('capsula', `${num(g.capsules)} cápsulas`, g.capsules >= GALAXY.capsules ? button('usar-capsulas', 'Usar 100', () => goSpace($, 'capsulas'), true) : dim(`${num(g.capsules)}/${GALAXY.capsules}`), '100 suman un viaje en el tiempo, sin empezar de nuevo'),
           row('lingote', `${num(g.gold)} de oro`, null),
           ...(Object.keys(GOLD_SHOP) as GoldId[]).map(id => row(GOLD_SHOP[id].icon, GOLD_SHOP[id].label, g.gold >= GOLD_SHOP[id].price && !(id === 'visita' && g.points >= pointsTop(g)) && !(id === 'combustible' && g.fuel >= GALAXY.fuel) ? button(`oro-${id}`, `${GOLD_SHOP[id].price} de oro`, () => goSpace($, 'comprarOro', { id })) : dim(`${GOLD_SHOP[id].price} de oro`))),
+        ),
+      )
+    }
+    /** The voids: what there is of it, what each asks for or has against, and the way in. */
+    const abyssPage = () => {
+      const { energy, essence, jumps, won } = game.abyss
+      if (!canTop(game)) return stack2(title('El vacío'), card(row('vacio', 'Todavía cerrado', null, 'Se llega después de vencer al Dragón del Tiempo')))
+      const here = depthOf(game.here)
+      const openOne = DEEP.findIndex((_, i) => isUnsealed(game, i + 1, now) && canGive(game, i + 1)) + 1
+      const k = voidSeen || here || openOne || Math.min(VOIDS, game.voids + 1)
+      const { days, contras } = DEEP[k - 1]!
+      const isOpen = isUnsealed(game, k, now)
+      const boss = dungeonOf(ABYSS + k)!
+      const pool = crew?.voids[k] ?? {}
+      const wants = Object.entries(needsOf(k, pool.veces ?? 0)) as [Gift, number][]
+      const chip = (n: number) => (
+        <Box flexDirection="column" alignItems="center" width="100%" paddingY="xs" borderStyle="round" borderColor={n === k ? tint() : 'promptBorder'} backgroundColor={n === k ? 'userMessageBackgroundHover' : undefined}>
+          <Text weight="semibold" dimColor={!isUnsealed(game, n, now)}>{String(n)}</Text>
+        </Box>
+      )
+      return stack2(
+        title('El vacío', `Llegó al ${game.voids} de ${VOIDS}`),
+        grid(3, [tile('esencia', 'Esencias', num(essence)), tile('energia', 'Energía', num(energy)), tile('salto', 'Saltos', num(jumps))]),
+        card(
+          dim('Las esencias las deja el Dragón del Tiempo; la energía oscura, los monstruos del vacío.'),
+          row('salto', 'Un salto épico', game.done.calabozo16 && essence >= JUMP ? button('salto', 'Comprar', () => trade($, 'salto')) : null, game.done.calabozo16 ? `Ganando en la cima, o por ${JUMP} esencias` : 'Ganando en la cima. Después se compran con esencias'),
+        ),
+        grid(5, DEEP.map((_, i) => press(`vacio-ver-${i + 1}`, i + 1 === k ? `Vacío ${i + 1} (a la vista)` : `Vacío ${i + 1}`, () => { voidSeen = i + 1; redraw() }, chip(i + 1)))),
+        title(`Vacío ${k}`, here === k ? 'Estás acá' : isOpen ? 'Abierto' : 'Cerrado'),
+        isOpen ? card(
+          good(`✓ Abierto para todos: quedan ${clock(game.world[`vacio${k}`]! - now)}`),
+          here === k ? row('vacio', 'Salir', button('salir-vacio', 'Salir', () => goDeeper($, AREAS.length)), 'Volver a entrar cuesta otro salto')
+            : here > k ? row('vacio', 'Bajar', button('bajar-vacio', 'Bajar', () => goDeeper($, AREAS.length + k)), 'No cuesta nada')
+              : here === k - 1 ? row('salto', 'Entrar', jumps > 0 && game.area === AREAS.length ? button('entrar-vacio', 'Entrar', () => goDeeper($, AREAS.length + k), true) : null, game.area < AREAS.length ? `Desde el área ${AREAS.length}` : jumps > 0 ? 'Gasta un salto' : 'Hace falta un salto')
+                : dim(`Se entra desde el vacío ${k - 1}.`),
+        ) : card(
+          row('amigos', 'Se abre entre todos', null, `Juntando esto queda abierto ${days} días para todos los que juegan`),
+          ...wants.map(([what, most]) => {
+            const had = Math.min(most, pool[what] ?? 0)
+            const able = crew && canGive(game, k) ? Math.min(most - had, ownGift(game, what)) : 0
+            return stack2(
+              meter(GIFTS[what].label, had, most, `${num(had)}/${num(most)}`, '#8c6fc9'),
+              had < most && (able > 0 ? line(button(`aportar-${what}`, 'Aportar 1', () => goGive($, k, what, 1)), able > 1 && button(`aportar-${what}-todo`, `Aportar ${num(able)}`, () => goGive($, k, what, able))) : dim(`Tenés ${num(ownGift(game, what))}`)),
+            )
+          }),
+          !crew ? dim('Hace falta entrar con tu cuenta, en Amigos.') : !canGive(game, k) && dim(`Para aportar hay que haber llegado al vacío ${k - 1}.`),
+          crewError !== '' && crew && <Text color="warning" size="footnote">{crewError}</Text>,
+        ),
+        card(
+          <Text size="footnote" weight="semibold">Lo que tiene en contra</Text>,
+          stack(...contras.map(text => dim(text)), dim(`El nivel suma fuerza solo hasta ${DEEP[k - 1]!.aura}`)),
+        ),
+        card(
+          row('dragon', boss.name, here === k ? button('ver-dragon-vacio', 'Ver', () => { bagTab = 'jugar'; redraw() }) : null, `${num(boss.hp)} de vida, pega ${num(boss.at)}`),
+          won >= k ? good(`✓ Vencido: un viaje en el tiempo de regalo ${bonusEvery(k) === 1 ? 'en cada viaje' : `cada ${bonusEvery(k)}`}`) : dim(`La primera vez que lo venza: un viaje en el tiempo de regalo ${bonusEvery(k) === 1 ? 'en cada viaje' : `cada ${bonusEvery(k)}`}`),
         ),
       )
     }
@@ -5756,7 +5931,7 @@ export const register: Register = on => {
       /** Same area, a dragon ahead, and room in this player's own group. */
       const canInvite = (p: Crew['players'][number]) => {
         const group = crew!.party
-        return (group?.dungeon === CANDY || (p.area === game.area && !!dungeonOf(game.area - 1))) && (!group || (group.status === 'espera' && group.host === crew!.me && group.members.length < mostIn(group.dungeon) && !group.members.some(m => m.id === p.id) && !group.invited.includes(p.id)))
+        return (group?.dungeon === CANDY || ((group ? isAbyssal(group.dungeon) : depthOf(game.here) > 0) ? p.here === game.here : p.area === game.area && !!dungeonOf(game.area - 1))) && (!group || (group.status === 'espera' && group.host === crew!.me && group.members.length < mostIn(group.dungeon) && !group.members.some(m => m.id === p.id) && !group.invited.includes(p.id)))
       }
       const myWait = crew.players.find(p => p.id === crew!.me)?.duelWait ?? 0
       const giftCard = (p: Crew['players'][number]) => {
@@ -5811,7 +5986,7 @@ export const register: Register = on => {
           !crew!.duel && (rest ? tile('pelea', 'Duelo', `En ${clock(rest)}`) : press(`duelo-${p.id}`, 'Duelo', async () => { duelOver = null; const error = await readCrew($, 'duelo', { other: p.id }); if (!error) { friendOn = 0; redraw() } }, tile('pelea', 'Duelo', 'Desafiar'))),
           !crew!.dice && press(`dados-${p.id}`, 'Dados', () => { diceFor = diceFor === p.id ? 0 : p.id; redraw() }, tile('dado', 'Dados', 'Apostar', diceFor === p.id)),
           press(`regalar-${p.id}`, 'Regalar', () => { giftFor = p.id; gift = null; redraw() }, tile('regalo', 'Regalar', 'Elegir qué')),
-          canInvite(p) && press(`invitar-${p.id}`, 'Invitar al grupo', async () => { const error = await readCrew($, 'invitar', { other: p.id, ...(crew?.party?.dungeon === CANDY ? { dungeon: CANDY } : {}) }); if (!error) { friendOn = 0; redraw() } }, tile('dragon', 'Dragón', 'En grupo')),
+          canInvite(p) && press(`invitar-${p.id}`, 'Invitar al grupo', async () => { const error = await readCrew($, 'invitar', { other: p.id, ...(crew?.party?.dungeon === CANDY ? { dungeon: CANDY } : depthOf(game.here) ? { deep: true } : {}) }); if (!error) { friendOn = 0; redraw() } }, tile('dragon', 'Dragón', 'En grupo')),
           p.wed === 'si' ? press(`casados-${p.id}`, 'Tu pareja', () => { wedFor = p.id; redraw() }, tile('anillo', 'Tu pareja', 'Cazan juntos', true))
             : p.wed === 'pedido' ? press(`casados-${p.id}`, 'Pedido de casamiento', () => { wedFor = p.id; redraw() }, tile('anillo', 'Casamiento', 'Sin respuesta'))
               : p.wed === '' && !mateOf() && press(`casarse-${p.id}`, 'Casarse', () => { wedFor = p.id; redraw() }, tile('anillo', 'Casarse', 'Pedírselo')),
@@ -5930,7 +6105,7 @@ export const register: Register = on => {
             {updateError !== '' && <Text size="footnote">{updateError}</Text>}
           </Box>
         )}
-        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage, coleccion: album, banco: bankPage, alquimia: potions, retos: feats, eternidad: eternalPage, galaxia: galaxyPage, mejoras: boons, fiesta: feastPage, areas: areasPage, estilo: coolPage, vuelta: comebackPage }[bagTab]()}
+        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage, coleccion: album, banco: bankPage, alquimia: potions, retos: feats, eternidad: eternalPage, vacio: abyssPage, galaxia: galaxyPage, mejoras: boons, fiesta: feastPage, areas: areasPage, estilo: coolPage, vuelta: comebackPage }[bagTab]()}
       </Box>
     )
     // A click on nothing would give the focus to the root of the drawing, and the app hands it back at every

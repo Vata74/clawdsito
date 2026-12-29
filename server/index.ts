@@ -5,6 +5,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { DUEL_PICK, DUEL_WAIT, drawWeapons, duelHit, duelPrize, giftCap, type Weapon } from '../clawd-pet/hooks/duel.ts'
 import { CANDY, leastIn, PARTY, dungeonOf, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
+import { isSpace, isStep, newSpace, pickStep, type Space, spacePrize } from '../clawd-pet/hooks/galaxy.ts'
+import { cashSpace, nextSpace, spaceExtra, spaceHere, spaceReady } from '../clawd-pet/hooks/game.ts'
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
 import { drawEvent, EVENT, isCalled, isMeet, MEETS, nextMeet, phraseOf, placeIn, saidRight, type EventKind } from '../clawd-pet/hooks/events.ts'
 import { betCap, GIANT, rollGiant, rollOff } from '../clawd-pet/hooks/bets.ts'
@@ -34,8 +36,8 @@ const clean = (raw: unknown, max: number) => (typeof raw === 'string' ? raw.norm
 const count = (raw: unknown, max: number) => (typeof raw === 'number' && Number.isFinite(raw) ? Math.min(max, Math.max(0, Math.floor(raw))) : 0)
 
 type Player = { id: number; group_id: number; nick: string }
-type Me = { world?: Record<string, number>; account: number; device: number; version: number; game: Game; player: Player | null; closed: boolean; words: boolean }
-type Fight = { id: number; group_id: number; attacker: number; defender: number; host: number; status: string; state: Duo; version: number; updated_at: string }
+type Me = { world?: Record<string, number>; account: number; device: number; version: number; game: Game; player: Player | null; closed: boolean; words: boolean; space: boolean }
+type Fight = { id: number; group_id: number; attacker: number; defender: number; host: number; status: string; state: Duo | Space; version: number; updated_at: string }
 const PLAYER = 'id,group_id,nick'
 const one = (x: any) => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null))
 
@@ -44,7 +46,7 @@ async function meOf(secret: unknown, build: unknown): Promise<Me> {
   if (typeof secret !== 'string' || secret.length < 20 || secret.length > 100) return refuse('Falta entrar con tu cuenta.')
   const it: any = ok(await db.from('devices').select(`id,accounts(id,version,game,players(${PLAYER}))`).eq('secret_hash', await hash(secret)).maybeSingle()) ?? refuse('Esta computadora ya no está vinculada.')
   const account = one(it.accounts)
-  return { account: account.id, device: it.id, version: account.version, game: asGame(account.game), player: one(account.players), closed: Number(build) >= 55, words: !(Number(build) >= 69) }
+  return { account: account.id, device: it.id, version: account.version, game: asGame(account.game), player: one(account.players), closed: Number(build) >= 55, words: !(Number(build) >= 69), space: Number(build) >= 72 }
 }
 const inGroup = (me: Me): Player => me.player ?? refuse('Primero elegí tu apodo.')
 /** Cambia la partida sobre su última versión; null si no se puede. Con `gift`, el regalo sale en el mismo paso. */
@@ -304,7 +306,7 @@ async function settle(me: Me) {
   if (f?.status === 'pelea' && age > 86_400_000) await saveFight(f, { status: 'pierde', state: { ...f.state, end: 'pierde', text: 'Quedó sin terminar por un día.' } })
   const { lotto } = me.game
   const [fights, parties, duels, gifts, events, draw, bosses] = await Promise.all([
-    db.from('fights').select('id,status').or(mine(id)).in('status', ['gana', 'pierde']).gt('id', me.game.duo).order('id').limit(20).then(ok),
+    db.from('fights').select('id,status,state').or(mine(id)).in('status', ['gana', 'pierde']).gt('id', me.game.duo).order('id').limit(20).then(ok),
     db.from('parties').select('*').contains('players', [id]).in('status', ['gana', 'pierde']).gt('id', me.game.party).order('id').limit(20).then(ok),
     db.from('duels').select('*').or(inDuel(id)).eq('status', 'fin').gt('id', me.game.dueled).order('id').limit(20).then(ok),
     db.from('gifts').select('id,giver,what,n').eq('taker', id).gt('id', me.game.gifted).order('id').limit(50).then(ok),
@@ -314,7 +316,7 @@ async function settle(me: Me) {
   ])
   if (fights!.length + parties!.length + duels!.length + gifts!.length + events!.length + bosses.length || draw) await change(me, game => {
     const now = Date.now()
-    for (const x of fights as any[]) game = cashDuo(game, x.id, x.status === 'gana', now, luck(x.id, id))?.game ?? game
+    for (const x of fights as any[]) game = isSpace(x.state) ? (cashSpace(game, x.id, x.state, x.status === 'gana', now)?.game ?? game) : cashDuo(game, x.id, x.status === 'gana', now, luck(x.id, id))?.game ?? game
     for (const x of parties as Group[]) game = cashParty(game, pastParty(x, id), now, luck(x.id, id))?.game ?? game
     for (const x of events as Happening[]) game = cashEvent(game, pastEvent(x, id))?.game ?? game
     for (const b of bosses) game = cashBoss(game, pastBoss(b, id), now)?.game ?? game
@@ -383,7 +385,7 @@ async function view(me: Me, body: any = {}) {
     bossOver: bossOver.map(b => ({ id: b.id, n: b.n, ...cashBoss({ ...newGame(), area: me.game.area }, pastBoss(b, id), now), game: undefined })), me: id, nick, group: { name: 'Amigos' },
     asks: bonds.filter(b => !b.accepted).map(b => ({ id: otherIn(b), nick: (asking as any[]).find(p => p.id === otherIn(b))?.nick ?? '', mine: b.asked_by === id })),
     players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, friend: friends.has(p.id), nick: p.nick, wed: p.id === id ? '' : wedIn(p.id), doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
-    ended: last ? { id: last.id, won: last.status === 'gana', other: last.attacker === id ? last.defender : last.attacker, text: last.state.text, coins: last.status === 'gana' ? cashDuo(newGame(), last.id, true, now, luck(last.id, id))!.coins : 0 } : null,
+    ended: last ? { id: last.id, won: last.status === 'gana', other: last.attacker === id ? last.defender : last.attacker, text: last.state.text, space: isSpace(last.state) ? { level: last.state.level, ...(last.status === 'gana' ? spacePrize(last.state.level, false) : { capsules: 0, gold: 0, epic: 0 }) } : null, coins: !isSpace(last.state) && last.status === 'gana' ? cashDuo(newGame(), last.id, true, now, luck(last.id, id))!.coins : 0 } : null,
     party: party && partyView(party, players),
     lobbies: (lobbies as Group[]).map(p => partyView(p, players)),
     parties: (parties as Group[]).map(p => { const past = pastParty(p, id); return { ...past, coins: cashParty({ ...newGame(), area: me.game.area }, past, now, luck(p.id, id))?.coins ?? 0 } }),
@@ -395,9 +397,9 @@ async function view(me: Me, body: any = {}) {
     gifts, dice: dice && diceView(dice, id), dices: (dices as Dice[]).map(d => diceView(d, id)),
     events: (events as Happening[]).filter(x => !isMeet(x.kind) || me.game.area >= MEETS[x.kind]).map(x => ({ id: x.id, kind: x.kind, host: x.host ?? 0, people: x.players.length, joined: x.players.includes(id), left: Math.max(0, Date.parse(x.ends_at) - now) })),
     eventsOver: (eventsOver as Happening[]).slice(-3).map(x => ({ ...pastEvent(x, id), ...cashEvent({ ...me.game, event: 0, meet: 0 }, pastEvent(x, id)), game: undefined })),
-    fight: f && role ? {
+    fight: f && role && (me.space || !isSpace(f.state)) ? {
       id: f.id, status: f.status, role, mine: f.host === id, other: role === 'ataca' ? f.defender : f.attacker,
-      round: f.state.round, charge: f.state.charge, life: f.state.life, text: f.state.text, shielded: f.state.shielded,
+      round: f.state.round, life: f.state.life, text: f.state.text, ...(isSpace(f.state) ? { charge: 0, shielded: false, space: { ...f.state, picks: {} } } : { charge: f.state.charge, shielded: f.state.shielded }),
       picked: !!f.state.picks[role], waiting: !f.state.picks[role === 'ataca' ? 'defiende' : 'ataca'],
     } : null,
   }
@@ -721,12 +723,34 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     ok(await db.from('fights').insert({ group_id: my.group_id, host: my.id, attacker: attacks ? my.id : other.id, defender: attacks ? other.id : my.id, state: newDuo() }).select('id'))
     return view(me, body)
   },
+  async galaxia(body) {
+    const me = await meOf(body.secret, body.build)
+    const my = inGroup(me)
+    await settle(me)
+    const other = await friendOf(me, body.other)
+    const now = Date.now()
+    if (!spaceReady(me.game, now)) refuse('Te falta la nave o la espera del calabozo.')
+    if (!spaceReady(other.game, now)) refuse(`A ${other.nick} le falta la nave o la espera del calabozo.`)
+    const level = nextSpace([me.game.galaxy!.level, other.game.galaxy!.level])
+    if (!spaceHere(me.game, level, now)) refuse('Hay que estar en un planeta. El calabozo 20 está en el Sol.')
+    if (await openFight(my.id)) refuse('Ya tenés una pelea o una invitación abierta.')
+    if (await openFight(other.id)) refuse(`${other.nick} ya tiene una pelea o una invitación abierta.`)
+    ok(await db.from('fights').insert({ group_id: my.group_id, host: my.id, attacker: my.id, defender: other.id, state: newSpace(level, { ataca: spaceExtra(me.game), defiende: spaceExtra(other.game) }) }).select('id'))
+    return view(me, body)
+  },
   async aceptar(body) {
     const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     const f = await openFight(my.id)
     if (f?.status !== 'espera' || f.host === my.id) return refuse('No hay ninguna invitación para aceptar.')
     await settle(me)
+    if (isSpace(f.state)) {
+      const now = Date.now()
+      if (!spaceReady(me.game, now)) refuse('Te falta la nave o la espera del calabozo.')
+      if (!spaceReady((await gameOf(f.host)).game, now)) refuse('Tu amigo ya no puede entrar al calabozo.')
+      await saveFight(f, { status: 'pelea' })
+      return view(me, body)
+    }
     if (me.game.fight || !profileOf(me.game, Date.now()).ready) refuse('Te falta el equipo extremo, la llave o la espera del calabozo.')
     const host = await gameOf(f.host)
     if (!profileOf(host.game, Date.now()).ready) refuse(`${host.nick} ya no tiene lo que hace falta.`)
@@ -748,7 +772,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     for (let i = 0; i < 4; i++) {
       const f = await openFight(my.id)
       if (f?.status !== 'pelea' || f.state.round !== body.round) break
-      const state = pickDuo(f.state, roleOf(f, my.id), body.move as DuoMove)
+      const state = !isSpace(f.state) ? pickDuo(f.state, roleOf(f, my.id), body.move as DuoMove) : isStep(body.move) ? pickStep(f.state, roleOf(f, my.id), body.move, Math.random) : null
       if (!state || (await saveFight(f, { state, status: state.end || 'pelea' }))) break
     }
     return view(me, body)

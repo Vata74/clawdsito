@@ -1,12 +1,54 @@
 /** Las jugadas de las áreas altas: banco, alquimia, ultraentrenamiento, misión épica, vacío y ascender. Corre también en el servidor. */
 import { CAREER_NAMES, CAREER_TOP, careerOf } from './careers.ts'
 import { ALCHEMY, BANK, BREWS, type Brew, lastWave, ULTRA, type UltraMove, VOID, voidCost, waveForce, wavePrize } from './extras.ts'
-import { addItems, attackOf, defenseOf, type Game, has, learn, maxLife, rested, tally, trainXp, travelXp, waitOf } from './game.ts'
+import { addItems, attackOf, defenseOf, type Game, has, learn, maxLife, rested, tally, endSpace, nextSpace, spaceExtra, spaceHere, spaceReady, trainXp, travelXp, waitOf } from './game.ts'
 import { type Blow, blow, beast, ETERNAL, eternalLife, eternalOf, forge, MILESTONE, openCost, type Slot2 } from './eternity.ts'
+import { fitMod, fly, GALAXY, gather, GOLD_SHOP, type GoldId, newSpace, pickStep, pointsTop, produce, scrapMod, type Step } from './galaxy.ts'
 import { AREAS } from './world.ts'
 import type { Item, Items } from './world.ts'
 
 const less = (items: Items): Items => Object.fromEntries((Object.entries(items) as [Item, number][]).map(([item, n]) => [item, -n]))
+
+// --- la GALAXIA ---
+const inSpace = (game: Game, galaxy: Game['galaxy']): Game | null => galaxy && { ...game, galaxy }
+export const flyTo = (game: Game, x: number, y: number): Game | null => game.galaxy && inSpace(game, fly(game.galaxy, [x, y]))
+export function gatherHere(game: Game, now: number, random: () => number) {
+  const out = game.galaxy && gather(game.galaxy, now, random)
+  return out && { capsules: out.capsules, gold: out.gold, free: out.free, game: tally({ ...game, galaxy: out.galaxy }, 'juntar') }
+}
+export function makeMod(game: Game, now: number, random: () => number) {
+  const out = game.galaxy && waitOf(game, 'modulo', now) <= 0 ? produce(game.galaxy, now, random) : null
+  return out && { made: out.made, game: rested(tally({ ...game, galaxy: out.galaxy }, 'modulo'), 'modulo', now) }
+}
+export const useMod = (game: Game, id: number, scrap: boolean): Game | null => game.galaxy && inSpace(game, (scrap ? scrapMod : fitMod)(game.galaxy, id))
+export function buyGold(game: Game, id: GoldId): Game | null {
+  const g = game.galaxy
+  const { price } = GOLD_SHOP[id]
+  if (!g || g.gold < price) return null
+  const paid = { ...g, gold: g.gold - price }
+  if (id === 'combustible') return g.fuel >= GALAXY.fuel ? null : { ...game, galaxy: { ...paid, fuel: Math.min(GALAXY.fuel, g.fuel + 20) } }
+  if (id === 'visita') return g.points >= pointsTop(g) ? null : { ...game, galaxy: { ...paid, points: g.points + 1 } }
+  return addItems({ ...game, galaxy: paid }, { caja4: 1 })
+}
+/** Cien cápsulas valen un viaje en el tiempo, sin empezar de nuevo. */
+export function useCapsules(game: Game): Game | null {
+  const g = game.galaxy
+  return g && g.capsules >= GALAXY.capsules ? { ...game, travels: game.travels + 1, galaxy: { ...g, capsules: g.capsules - GALAXY.capsules } } : null
+}
+export function enterSpace(game: Game, now: number): Game | null {
+  const g = game.galaxy
+  if (!g || !spaceReady(game, now)) return null
+  const level = nextSpace([g.level])
+  return spaceHere(game, level, now) ? { ...game, galaxy: { ...g, run: newSpace(level, { ataca: spaceExtra(game), defiende: 0 }, true) } } : null
+}
+export function stepSpace(game: Game, step: Step | 'salir', now: number, random: () => number): { game: Game; end: 'sigue' | 'gana' | 'pierde'; level: number; capsules: number; gold: number; epic: number } | null {
+  const run = game.galaxy?.run
+  if (!run) return null
+  const next = step === 'salir' ? { ...run, end: 'pierde' as const } : pickStep(run, 'ataca', step, random)
+  if (!next) return null
+  if (!next.end) return { end: 'sigue', level: run.level, capsules: 0, gold: 0, epic: 0, game: { ...game, galaxy: { ...game.galaxy!, run: next } } }
+  return { end: next.end, level: run.level, ...endSpace(game, next, next.end === 'gana', now) }
+}
 
 export const openBank = (game: Game): Game | null => (game.bank === null && game.epic >= BANK.price ? { ...game, epic: game.epic - BANK.price, bank: 0 } : null)
 /** Guarda `n` monedas; con `n` negativo, las saca. */

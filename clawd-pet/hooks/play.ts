@@ -12,6 +12,8 @@ import { drawOddity, ODD_MS } from './odd.ts'
 import type { Company, Game, Job } from './game.ts'
 import { canHard } from './game.ts'
 import { faceEternal, forgeEternal, openEternal, strikeEternal } from './deep.ts'
+import { buyGold, enterSpace, flyTo, gatherHere, makeMod, stepSpace, useCapsules, useMod } from './deep.ts'
+import { isGold, isStep } from './galaxy.ts'
 import { isBlow } from './eternity.ts'
 import { ascend, brew, moveBank, openBank, openVoid, payWaves, ultraTrain, wave } from './deep.ts'
 import { brewOn, isBrew, isTravelGift, isUltra, VOID } from './extras.ts'
@@ -186,6 +188,14 @@ const ACTS: Record<string, Act> = {
   oleada: (game, _, now, random) => wave(game, now, random),
   retirarse: game => (game.waves ? payWaves(game) : null),
   vacio: game => some(openVoid(game)),
+  volar: (game, { x, y }) => (typeof x === 'number' && typeof y === 'number' ? some(flyTo(game, x, y)) : null),
+  juntarGalaxia: (game, _, now, random) => gatherHere(game, now, random),
+  modulo: (game, _, now, random) => makeMod(game, now, random),
+  ponerModulo: (game, { id, romper }) => some(useMod(game, amount(id), romper === true)),
+  comprarOro: (game, { id }) => (isGold(id) ? some(buyGold(game, id)) : null),
+  capsulas: game => some(useCapsules(game)),
+  entrarGalaxia: (game, _, now) => some(enterSpace(game, now)),
+  pasoGalaxia: (game, { step }, now, random) => (step === 'salir' || isStep(step) ? stepSpace(game, step, now, random) : null),
   abrirEterno: (game, _, now) => some(openEternal(game, now)),
   pelearEterno: (game, _, now) => some(faceEternal(game, now)),
   golpeEterno: (game, { move }, _, random) => (isBlow(move) ? strikeEternal(game, move, random) : null),

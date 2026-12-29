@@ -7,6 +7,8 @@ import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 import { CANDY, leastIn, dungeonOf, mostIn } from './dragons.ts'
 import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent, isMeet, meetChance, phraseOf, saidRight } from './events.ts'
 import { leftToAscend, WAVES_AREA } from './deep.ts'
+import { BOARD, canStep, dragonLife, farFrom, fireHit, fitted, GALAXY, GOLD_SHOP, type GoldId, isPlanet, MODS, type Place, pointsTop, shipChance, type Space, type Step as SpaceStep, tookToday, WORLDS, worldAt } from './galaxy.ts'
+import { nextSpace, spaceHere, spaceReady } from './game.ts'
 import { beast, type Blow, BLOWS, canForge, ETERNAL, ETERNAL_WINS, eternalBoost, eternalHit, eternalLife, eternalOf, forgeCost, forgeOdds, MILESTONE, openCost, setTier, tierOfStep } from './eternity.ts'
 import { ALCHEMY, BANK, bankBoost, bankGoal, type Brew, BREW_NAMES, BREWS, brewOn, coolBoost, HARD, lastWave, TRAVEL_GIFTS, type TravelGift, ULTRA, type UltraMove, VOID, voidCost, WAVES, WAYS, WED } from './extras.ts'
 import { LOTTERY, roundEnds, ticketsOf } from './lottery.ts'
@@ -1730,7 +1732,7 @@ const COMMANDS = [
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
-  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['mejoras', 'Mejoras para todos los que juegan'], ['eternidad', 'Los dragones eternos'], ['fiesta', 'La fiesta del momento'], ['codigo', 'Usa un código de regalo'], ['banco', 'Guarda monedas, que dan más experiencia'], ['alquimia', 'Prepara pociones que mejoran a Clawd por dos horas'], ['retos', 'La misión épica, el ultraentrenamiento, la cima y el vacío'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas de los monstruos y los artefactos'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
+  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['mejoras', 'Mejoras para todos los que juegan'], ['eternidad', 'Los dragones eternos'], ['galaxia', 'El mapa de planetas y sus calabozos'], ['fiesta', 'La fiesta del momento'], ['codigo', 'Usa un código de regalo'], ['banco', 'Guarda monedas, que dan más experiencia'], ['alquimia', 'Prepara pociones que mejoran a Clawd por dos horas'], ['retos', 'La misión épica, el ultraentrenamiento, la cima y el vacío'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas de los monstruos y los artefactos'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
 ] as const
 
 // 'partida' and 'game' are where the first version of the game kept its save: read once, then left
@@ -1942,7 +1944,7 @@ async function goTrip($: Dollar, kind: 'cazar' | 'aventura', together = false): 
   const drop = listItems(items)
   const found = Object.keys(items)[0]
   void jot($, kind === 'cazar' ? 'batalla' : 'aventura', died ? `Cayó contra ${foe.name}` : `Venció a ${foe.name}`, [
-    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), out.epic && (['+1 épica', 'cosa'] as Bit), out.flames && ([`+${out.flames} ${out.flames === 1 ? 'llama' : 'llamas'}`, 'cosa'] as Bit), ...itemBits(items), ...foundBits(out.found)]),
+    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), out.epic && (['+1 épica', 'cosa'] as Bit), out.flames && ([`+${out.flames} ${out.flames === 1 ? 'llama' : 'llamas'}`, 'cosa'] as Bit), out.fuel && ([`+${out.fuel} de combustible`, 'cosa'] as Bit), ...itemBits(items), ...foundBits(out.found)]),
   ])
   act($, `${kind === 'cazar' ? 'Hunt' : 'Win'}_${foe.id}`, died ? 'Dizzy' : found ? `Loot_${found}` : 'startHop', kind === 'cazar' ? 'cazando…' : 'de aventura…', () => {
     say($, died ? 'uf, me ganó' : `+${num(coins)} monedas${drop ? ` +${drop}` : ''}${foundText(out.found)}`, died ? '#e06c5a' : '#77c3ab', 5000)
@@ -2104,7 +2106,7 @@ async function celebrate($: Dollar, done: Promise<unknown>, text: () => string) 
   kick($)
 }
 
-type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio' | 'coleccion' | 'banco' | 'alquimia' | 'retos' | 'eternidad' | 'mejoras' | 'fiesta'
+type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio' | 'coleccion' | 'banco' | 'alquimia' | 'retos' | 'galaxia' | 'eternidad' | 'mejoras' | 'fiesta'
 let bagTab: Tab = 'jugar'
 let selling = false // the backpack sells instead of counting
 /** Puts something on Clawd to see how it looks; nothing is bought, and it comes off by itself. */
@@ -2211,16 +2213,22 @@ function fightMoved($: Dollar, before: Crew['fight'] | undefined) {
   if (!f) return
   const isNew = before?.id !== f.id
   if (isNew || before?.round !== f.round || before?.status !== f.status) crewMovedAt = clockNow()
-  if (f.status === 'espera' && !f.mine && isNew) tell($, `${friendOf(f.other)} te invitó a pelear con ${DUO.name}. Se acepta desde Amigos, en el menú.`)
+  if (f.status === 'espera' && !f.mine && isNew) tell($, `${friendOf(f.other)} te invitó a pelear con ${foeName(f.space)}. Se acepta desde Amigos, en el menú.`)
   if (f.status === 'pelea') {
-    if (before?.status === 'espera' && !isNew) tell($, `Empezó la pelea con ${DUO.name}. ${f.role === 'ataca' ? 'Te toca atacar.' : 'Te toca defender.'}`)
-    if (!isNew && before?.round !== f.round && !onJob()) act($, 'Guard_dragon10', undefined, 'peleando de a dos…', () => {})
+    if (before?.status === 'espera' && !isNew) tell($, `Empezó la pelea con ${foeName(f.space)}. ${f.role === 'ataca' ? 'Te toca atacar.' : 'Te toca defender.'}`)
+    if (!isNew && before?.round !== f.round && !f.space && !onJob()) act($, 'Guard_dragon10', undefined, 'peleando de a dos…', () => {})
   }
 }
 function fightEnded($: Dollar, old: Seen) {
   const f = crew?.ended
   if (!f || f.id <= old.duo) return
   const { won, coins } = f
+  if (f.space) {
+    const { level, capsules, gold, epic } = f.space
+    void jot($, 'dragon', won ? `Con ${friendOf(f.other)}, venció el calabozo ${level} de la GALAXIA` : `Con ${friendOf(f.other)}, cayó en el calabozo ${level} de la GALAXIA`, won ? [[`+${num(capsules)} cápsulas`, 'cosa'], [`+${num(gold)} de oro`, 'cosa']] : [], 'nave', `duo-${f.id}`)
+    react($, won ? or('confettiCine', 'startHop') : 'Dizzy')
+    return tell($, won ? `¡${nameOf()} y ${friendOf(f.other)} vencieron el calabozo ${level}! +${num(capsules)} cápsulas y +${num(gold)} de oro.` : `El calabozo ${level} les ganó. ${f.text}`)
+  }
   void jot($, 'dragon', won ? `Con ${friendOf(f.other)}, venció a ${DUO.name}` : `Con ${friendOf(f.other)}, cayó contra ${DUO.name}`, won ? [coinsBit(coins)] : [], '', `duo-${f.id}`)
   act($, won ? 'Win_dragon10' : 'Dizzy', won ? or('confettiCine', 'startHop') : undefined, 'peleando de a dos…', () => say($, won ? `¡vencimos a ${DUO.name}!` : 'uf, nos ganó', won ? '#77c3ab' : '#e06c5a', 6000))
   tell($, won ? `¡${nameOf()} y ${friendOf(f.other)} vencieron a ${DUO.name}! +${num(coins)} monedas.` : `${DUO.name} les ganó. ${f.text}`)
@@ -2467,7 +2475,11 @@ async function goBreed($: Dollar, other: number) {
   const text = out.won ? `El caballo subió al rango ${game.horse!.tier}` : out.up ? `El caballo ganó ${out.up} de epicidad` : 'La cría no salió'
   void jot($, 'caballo', `${text}, con el de ${friendOf(other)}`, [], '')
   tell($, `${out.won || out.up ? `¡${text}!` : `${text}. La próxima está más cerca.`}${out.won && out.up ? ` Además, +${out.up} de epicidad.` : ''}${out.berries > 0 ? ` Trajo ${out.berries} bayas épicas.` : ''}`)
-  react($, out.won || out.up ? or('confettiCine', 'startHop') : 'Dizzy')
+  if (out.ship) {
+    void jot($, 'nivel', 'Encontró la nave', [], 'nave')
+    tell($, '¡La cría trajo una nave! Ya puede ir a la GALAXIA: está en Retos.')
+  }
+  react($, out.won || out.up || out.ship ? or('confettiCine', 'startHop') : 'Dizzy')
   kick($)
 }
 let traveling = false
@@ -2533,6 +2545,35 @@ async function goVoid($: Dollar) {
   react($, or('confettiCine', 'startHop'))
   kick($)
 }
+let aim: Place | null = null // the place of the map being looked at
+let spaceOver = '' // how the last thing done there went
+const SPACE_DOT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 26 26"><circle cx="13" cy="13" r="1" fill="#77777a"/></svg>'
+async function goSpace($: Dollar, act: 'volar' | 'juntarGalaxia' | 'modulo' | 'ponerModulo' | 'comprarOro' | 'capsulas' | 'entrarGalaxia' | 'pasoGalaxia', args: Record<string, unknown> = {}) {
+  const out = await trade($, act, args)
+  if (!out) return
+  if (act === 'volar') { aim = null; spaceOver = ''; return react($, 'startHop') }
+  if (act === 'juntarGalaxia') {
+    spaceOver = `Juntó ${num(out.capsules)} cápsulas y ${num(out.gold)} de oro${out.free ? ', sin gastar la visita' : ''}.`
+    void jot($, 'trabajo', 'Juntó en la GALAXIA', [[`+${num(out.capsules)} cápsulas`, 'cosa'], [`+${num(out.gold)} de oro`, 'cosa']], 'capsula')
+    return react($, 'startHop')
+  }
+  if (act === 'modulo') { spaceOver = `Armó un ${MODS[out.made.kind as keyof typeof MODS].label.toLowerCase()} de ${out.made.n}.`; return react($, 'startHop') }
+  if (act === 'comprarOro') { spaceOver = `Compró: ${GOLD_SHOP[args.id as GoldId].label.toLowerCase()}.`; return }
+  if (act === 'capsulas') {
+    void jot($, 'nivel', `Viaje en el tiempo número ${game.travels}, con cápsulas`, [], 'capsula')
+    tell($, `Sumó un viaje en el tiempo sin empezar de nuevo. Ahora tiene ${Math.round(100 * (travelXp(game) - 1))}% más de experiencia.`)
+    react($, or('confettiCine', 'startHop'))
+    return kick($)
+  }
+  if (act !== 'pasoGalaxia' || out.end === 'sigue') { if (act === 'entrarGalaxia') spaceOver = ''; return }
+  const won = out.end === 'gana'
+  spaceOver = won ? `¡Venció el calabozo ${out.level}! +${num(out.capsules)} cápsulas, +${num(out.gold)} de oro y +${out.epic} monedas épicas.` : `No pudo con el calabozo ${out.level}. No pierde nada.`
+  void jot($, 'dragon', won ? `Venció el calabozo ${out.level} de la GALAXIA` : `Cayó en el calabozo ${out.level} de la GALAXIA`, won ? [[`+${num(out.capsules)} cápsulas`, 'cosa'], [`+${num(out.gold)} de oro`, 'cosa'], [`+${out.epic} épicas`, 'cosa']] : [], 'nave')
+  tell($, spaceOver)
+  react($, won ? or('confettiCine', 'startHop') : 'Dizzy')
+  kick($)
+}
+const foeName = (space: { level: number } | null) => (space ? `el dragón del calabozo ${space.level} de la GALAXIA` : DUO.name)
 let eternalOver = '' // how the last eternal fight went
 let forged = '' // and the last time the gear was worked on
 async function goEternal($: Dollar, act: 'abrirEterno' | 'pelearEterno' | 'golpeEterno' | 'forjar', args: Record<string, unknown> = {}) {
@@ -3232,7 +3273,7 @@ export const register: Register = on => {
     await openBag($, 'look')
     return { text: 'Abierto en el panel.' }
   })
-  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio', 'coleccion', 'banco', 'alquimia', 'retos', 'eternidad', 'mejoras', 'fiesta'] }, async ($, e) => {
+  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio', 'coleccion', 'banco', 'alquimia', 'retos', 'galaxia', 'eternidad', 'mejoras', 'fiesta'] }, async ($, e) => {
     if (e.command === 'historial') await loadDiary($)
     await openBag($, e.command === 'menu' ? 'jugar' : (e.command as Tab))
     return { text: `Abierto en el panel. Tenés ${num(game.coins)} monedas.` }
@@ -4000,6 +4041,7 @@ export const register: Register = on => {
             )
           })()}
           {canHard(game, 'cazar') && line(button('modo-normal', 'Normal', () => { hardOn = false; redraw() }, !hardOn), button('modo-dificil', 'Difícil', () => { hardOn = true; redraw() }, hardOn), dim(`El doble de premio${canHard(game, 'aventura') ? '' : `. La aventura, desde el área ${HARD.aventura}`}`))}
+          {game.galaxy?.run && callCard(row('nave', 'Calabozo en curso', button('ir-galaxia', 'Seguir', () => { bagTab = 'galaxia'; redraw() }, true), `GALAXIA, calabozo ${game.galaxy.run.level}`))}
           {game.waves && callCard(row('caballo', 'Misión épica en curso', button('ir-retos', 'Seguir', () => { bagTab = 'retos'; redraw() }, true), `Oleada ${game.waves.n}`))}
           {active.length > 0 && dim(active.map(id => `${BREWS[id].label}: ${clock(game.brews[id]! - now)}`).join('. '))}
           {outing('cazar', 'Cazar', 'Cazar', hunting)}
@@ -4574,6 +4616,8 @@ export const register: Register = on => {
             row('vacio', game.voids < VOID.length ? `Abrir el vacío ${game.voids + 1}` : 'Todo abierto', game.voids < VOID.length && game.coins >= offering.coins && has(game, offering.items) ? button('vacio', 'Abrir', () => goVoid($), true) : null, 'Más allá del área 15: monstruos más duros, y a veces monedas épicas'),
             game.voids < VOID.length && stack(need(game.coins >= offering.coins, `${num(offering.coins)} monedas`, `tenés ${num(game.coins)}`), ...(Object.entries(offering.items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), `tenés ${num(game.items[item] ?? 0)}`))),
           )}
+          {title('GALAXIA')}
+          {card(row('nave', 'Mapa de planetas', game.galaxy ? button('ver-galaxia', 'Entrar', () => { bagTab = 'galaxia'; redraw() }, true) : null, game.galaxy ? `Calabozo ${game.galaxy.level} de ${GALAXY.most}` : game.travels < GALAXY.travels ? `Se abre con ${GALAXY.travels} viajes en el tiempo (lleva ${game.travels})` : `Hace falta la nave: ${Math.round(100 * shipChance(game.travels))}% de chance al criar el caballo`))}
           {title('ETERNIDAD')}
           {card(row('llama', 'Dragones eternos', eternalOf(game) ? button('ver-eternidad', 'Entrar', () => { bagTab = 'eternidad'; redraw() }, true) : null, eternalOf(game) ? `Venció ${eternalOf(game)!.n} de ${ETERNAL.top}` : `Vencer ${ETERNAL_WINS} veces en la cima`))}
           {title('Ascender', game.ascended ? 'Listo' : '')}
@@ -4585,6 +4629,102 @@ export const register: Register = on => {
           {later.length > 0 && title('Más adelante')}
           {later.length > 0 && card(...later.map(([picture, name, when]) => row(picture, name, null, when)))}
         </Box>
+      )
+    }
+    /** The board of a dungeon of the GALAXY: what falls, who stands where, and what can be done. */
+    const spaceBoard = (s: Space, role: 'ataca' | 'defiende', other: number, picked: boolean, go: (step: SpaceStep) => unknown) => {
+      const at = (list: readonly (readonly [number, number])[], x: number, y: number) => list.some(p => p[0] === x && p[1] === y)
+      const them = role === 'ataca' ? 'defiende' : 'ataca'
+      const cell = (x: number, y: number) => {
+        const mine = s.life[role] > 0 && at([s.pos[role]], x, y)
+        const theirs = !s.solo && s.life[them] > 0 && at([s.pos[them]], x, y)
+        const what = x === 2 && y === 0 ? 'dragon' : s.hole === x && y === 0 ? 'vacio' : at(s.rocks, x, y) ? 'meteorito' : at(s.fires, x, y) ? 'fuego' : ''
+        if (e.surface === 'terminal') return mine ? 'Yo' : theirs ? 'Él' : ({ dragon: '██', vacio: '()', meteorito: 'OO', fuego: '^^' } as Record<string, string>)[what] ?? '· '
+        const { Svg } = $.ui.resolve(e)
+        return (
+          <Box width={0} flexGrow={1} flexDirection="column" alignItems="center" paddingY="xs" borderStyle="round" borderColor={mine ? tint() : 'promptBorder'} backgroundColor={what === 'fuego' || what === 'meteorito' ? '#e06c5a22' : undefined}>
+            {mine ? face(hatOn() ?? '', colorOn(), 34) : theirs ? friendFace(other, 34) : what ? icon(what, 34) : <Svg source={SPACE_DOT} alt="" width={34} height={34} />}
+          </Box>
+        )
+      }
+      const rows = Array.from({ length: BOARD }, (_, y) => Array.from({ length: BOARD }, (_, x) => cell(x, y)))
+      const can = (step: SpaceStep) => !picked && canStep(s, role, step)
+      const way = (step: SpaceStep, label: string, main = false) => can(step) ? button(`paso-${step}`, label, () => go(step), main) : null
+      const bar = (r: 'ataca' | 'defiende') => meter(r === role ? 'Tu vida' : `Vida de ${friendOf(other)}`, s.life[r], s.max[r], `${s.life[r]}/${s.max[r]}`, r === role ? '#77c3ab' : '#6a9bcc')
+      return stack2(
+        meter('Dragón', s.foe, dragonLife(s.level), `${s.foe}/${dragonLife(s.level)}`, '#8c6fc9'),
+        bar(role),
+        !s.solo && bar(them),
+        e.surface === 'terminal' ? stack(...rows.map(r => <Text>{r.join(' ')}</Text>)) : <Box flexDirection="column" rowGap="xs">{rows.map(r => <Box flexDirection="row" columnGap="xs">{r}</Box>)}</Box>,
+        s.text !== '' && <Text size="footnote">{s.text}</Text>,
+        s.life[role] <= 0 ? dim(`Caíste. Ahora depende de ${friendOf(other)}.`) : picked ? <Text color="warning">{`Listo. Esperando a ${friendOf(other)}.`}</Text> : stack2(
+          line(way('atacar', `Atacar: saca ${role === 'ataca' ? 50 : 25}`, true), way('izquierda', 'Izquierda'), way('arriba', 'Arriba'), way('abajo', 'Abajo'), way('derecha', 'Derecha'), way('esperar', 'Esperar')),
+          dim(`Te movés y después cae todo un lugar. El fuego saca ${Math.round(fireHit(s.level) * (role === 'ataca' ? 1 : 0.5))}; el meteorito, la mitad de tu vida. Se ataca al lado del dragón.`),
+        ),
+      )
+    }
+    const galaxyPage = () => {
+      const g = game.galaxy
+      if (!g) return stack2(title('GALAXIA'), card(row('nave', 'Hace falta la nave', null, 'A veces la trae la cría del caballo'), need(game.travels >= GALAXY.travels, `${GALAXY.travels} viajes en el tiempo`, `lleva ${game.travels}`), game.travels >= GALAXY.travels && dim(`Con ${game.travels} viajes, ${Math.round(100 * shipChance(game.travels))}% de chance en cada cría.`)))
+      const over = spaceOver !== '' && <Text size="footnote">{spaceOver}</Text>
+      if (g.run) return stack2(title(`GALAXIA: calabozo ${g.run.level}`, `Ronda ${g.run.round}`), spaceBoard(g.run, 'ataca', 0, false, step => goSpace($, 'pasoGalaxia', { step })), line(button('salir-galaxia', 'Rendirse', () => goSpace($, 'pasoGalaxia', { step: 'salir' }))))
+      const here = worldAt(g.at, now)
+      const spots = Array.from({ length: GALAXY.size ** 2 }, (_, i): Place => [i % GALAXY.size, Math.floor(i / GALAXY.size)])
+      const isAt = (a: Place, b: Place) => a[0] === b[0] && a[1] === b[1]
+      const look = (p: Place) => { aim = isAt(p, g.at) ? null : p; redraw() }
+      const cell = (p: Place) => {
+        const world = worldAt(p, now)
+        const { Svg } = $.ui.resolve(e)
+        const lit = isAt(p, g.at) || (aim && isAt(p, aim))
+        const seen = (
+          <Box flexDirection="column" alignItems="center" width="100%" paddingY="xs" backgroundColor={lit ? `${tint()}55` : undefined}>
+            {isAt(p, g.at) ? icon('nave', 24) : world ? icon(WORLDS[world].icon, 24) : <Svg source={SPACE_DOT} alt="" width={24} height={24} />}
+          </Box>
+        )
+        return <Box width={0} flexGrow={1} flexDirection="column">{world && !isAt(p, g.at) ? press(`lugar-${p[0]}-${p[1]}`, WORLDS[world].label, () => look(p), seen) : seen}</Box>
+      }
+      const nearest = spots.filter(p => worldAt(p, now) && !isAt(p, g.at)).sort((a, b) => farFrom(g.at, a) - farFrom(g.at, b)).slice(0, 8)
+      const map = e.surface === 'desktop'
+        ? card(<Box flexDirection="column">{Array.from({ length: GALAXY.size }, (_, y) => <Box flexDirection="row">{spots.slice(y * GALAXY.size, (y + 1) * GALAXY.size).map(cell)}</Box>)}</Box>)
+        : card(line(...nearest.map(p => button(`lugar-${p[0]}-${p[1]}`, `${WORLDS[worldAt(p, now)!].label} (a ${farFrom(g.at, p)})`, () => look(p), !!aim && isAt(p, aim)))))
+      const target = aim && worldAt(aim, now) ? aim : null
+      const gives = (world: keyof typeof WORLDS) => world === 'sol' ? `Tiene el calabozo ${GALAXY.most}` : `Da de ${WORLDS[world].haul[0]} a ${WORLDS[world].haul[1]} cápsulas${WORLDS[world].mod ? `. ${MODS[WORLDS[world].mod!].label}` : ''}`
+      const level = nextSpace([g.level])
+      const wait = waitOf(game, 'galaxia', now)
+      const modWait = waitOf(game, 'modulo', now)
+      const sum = fitted(g)
+      const friends = crew ? ranking(crew).filter(p => p.id !== crew!.me && p.spaceCan && spaceHere(game, nextSpace([g.level, p.space]), now)) : []
+      const busy = crew?.fight?.status === 'espera' || crew?.fight?.status === 'pelea'
+      return stack2(
+        title('GALAXIA', `Calabozo ${g.level} de ${GALAXY.most}`),
+        card(
+          row('combustible', 'Combustible', <Text weight="semibold">{`${g.fuel}/${GALAXY.fuel}`}</Text>, 'Uno por casillero. Sale al cazar y en las aventuras'),
+          row('nave', 'Visitas', <Text weight="semibold">{`${g.points}/${pointsTop(g)}`}</Text>, `El premio diario suma ${GALAXY.daily + Math.floor(g.level / 10)}`),
+        ),
+        map,
+        target && callCard(row(WORLDS[worldAt(target, now)!].icon, WORLDS[worldAt(target, now)!].label, g.fuel >= farFrom(g.at, target) ? button('volar', `Volar (${farFrom(g.at, target)})`, () => goSpace($, 'volar', { x: target[0], y: target[1] }), true) : dim(`Faltan ${farFrom(g.at, target) - g.fuel} de combustible`), gives(worldAt(target, now)!))),
+        title(here ? WORLDS[here].label : 'En el espacio', 'Estás acá'),
+        here ? card(
+          here !== 'sol' && row('capsula', 'Juntar', tookToday(g, g.at, now) ? good('✓ Hoy ya está') : g.points > 0 ? button('juntar-galaxia', 'Juntar', () => goSpace($, 'juntarGalaxia'), true) : dim('Sin visitas'), `${gives(here).split('. ')[0]}. Gasta una visita`),
+          isPlanet(here) && row('modulo', 'Armar un módulo', g.mods.length >= GALAXY.bag ? dim('Sin lugar') : modWait > 0 ? dim(`En ${clock(modWait)}`) : button('armar-modulo', 'Armar', () => goSpace($, 'modulo')), WORLDS[here].mod ? `Casi siempre, ${MODS[WORLDS[here].mod!].label.toLowerCase()}` : 'De cualquier tipo'),
+          (isPlanet(here) || here === 'sol') && row('dragon', `Calabozo ${level}`, wait > 0 ? dim(`En ${clock(wait)}`) : spaceHere(game, level, now) && !busy ? button('entrar-galaxia', 'Entrar solo', () => goSpace($, 'entrarGalaxia')) : null, here === 'sol' && level < GALAXY.most ? `El Sol solo tiene el ${GALAXY.most}` : isPlanet(here) && level === GALAXY.most ? 'El último está en el Sol' : 'Solo, la mitad del premio'),
+          spaceReady(game, now) && !busy && friends.map(p => row(friendFace(p.id, 30), p.nick, button(`galaxia-${p.id}`, 'Invitar', async () => { const error = await readCrew($, 'galaxia', { other: p.id }); if (!error) openFriends() }, true), `Calabozo ${nextSpace([g.level, p.space])}, de a dos`)),
+          busy && dim('Hay una pelea de a dos abierta, en Amigos.'),
+        ) : dim('Elegí un lugar del mapa para volar.'),
+        over,
+        title('Cápsulas y oro'),
+        card(
+          row('capsula', `${num(g.capsules)} cápsulas`, g.capsules >= GALAXY.capsules ? button('usar-capsulas', 'Usar 100', () => goSpace($, 'capsulas'), true) : dim(`${num(g.capsules)}/${GALAXY.capsules}`), '100 suman un viaje en el tiempo, sin empezar de nuevo'),
+          row('lingote', `${num(g.gold)} de oro`, null),
+          ...(Object.keys(GOLD_SHOP) as GoldId[]).map(id => row(GOLD_SHOP[id].icon, GOLD_SHOP[id].label, g.gold >= GOLD_SHOP[id].price && !(id === 'visita' && g.points >= pointsTop(g)) && !(id === 'combustible' && g.fuel >= GALAXY.fuel) ? button(`oro-${id}`, `${GOLD_SHOP[id].price} de oro`, () => goSpace($, 'comprarOro', { id })) : dim(`${GOLD_SHOP[id].price} de oro`))),
+        ),
+        title('Módulos', `${g.mods.filter(m => m.fit).length} de ${GALAXY.fitted} puestos`),
+        dim(g.mods.length ? `Suman ${Math.round(100 * sum.haul)}% al juntar, ${Math.round(100 * sum.luck)}% de no gastar la visita y ${sum.life} de vida en los calabozos.` : 'Se arman en los planetas, uno cada 2 horas.'),
+        g.mods.length > 0 && card(...[...g.mods].sort((a, b) => Number(b.fit) - Number(a.fit) || b.n - a.n).map(m => row(MODS[m.kind].icon, `${MODS[m.kind].label} (${m.n})`, line(
+          (m.fit || g.mods.filter(x => x.fit).length < GALAXY.fitted) && button(`modulo-${m.id}`, m.fit ? 'Sacar' : 'Poner', () => goSpace($, 'ponerModulo', { id: m.id }), !m.fit),
+          !m.fit && button(`romper-${m.id}`, 'Fundir', () => goSpace($, 'ponerModulo', { id: m.id, romper: true })),
+        ), `+${m.n}${m.kind === 'vida' ? '' : '%'} ${MODS[m.kind].gives}`))),
+        g.mods.some(m => !m.fit) && dim('Fundir uno da 1 de oro.'),
       )
     }
     const eternalPage = () => {
@@ -4974,10 +5114,18 @@ export const register: Register = on => {
         if (!f || !open) return null
         if (f.status === 'espera') return (
           <Box flexDirection="column" rowGap={1}>
-            {title(DUO.name)}
+            {title(f.space ? `GALAXIA: calabozo ${f.space.level}` : DUO.name)}
             <Text>{f.mine ? `Esperando a ${friend}.` : `${friend} te invitó a pelear.`}</Text>
             {dim(f.role === 'ataca' ? 'A vos te toca atacar.' : 'A vos te toca defender.')}
             {line(!f.mine && button('aceptar', 'Aceptar', () => readCrew($, 'aceptar'), true), button('irse', f.mine ? 'Cancelar' : 'Rechazar', () => readCrew($, 'irse')))}
+          </Box>
+        )
+        if (f.space) return (
+          <Box flexDirection="column" rowGap={1}>
+            {title(`GALAXIA: calabozo ${f.space.level}`, `Ronda ${f.space.round}`)}
+            {spaceBoard(f.space, f.role, f.other, f.picked, step => readCrew($, 'jugar', { round: f.space!.round, move: step }))}
+            {f.space.life[f.role] > 0 && !f.picked && !f.waiting && dim(`${friend} ya eligió.`)}
+            {line(button('irse', 'Rendirse', () => readCrew($, 'irse')))}
           </Box>
         )
         const moves = Object.entries(DUO_MOVES[f.role]) as [DuoMove, { label: string; about: string }][]
@@ -5263,7 +5411,7 @@ export const register: Register = on => {
             {updateError !== '' && <Text size="footnote">{updateError}</Text>}
           </Box>
         )}
-        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage, coleccion: album, banco: bankPage, alquimia: potions, retos: feats, eternidad: eternalPage, mejoras: boons, fiesta: feastPage }[bagTab]()}
+        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage, coleccion: album, banco: bankPage, alquimia: potions, retos: feats, eternidad: eternalPage, galaxia: galaxyPage, mejoras: boons, fiesta: feastPage }[bagTab]()}
       </Box>
     )
     // A click on nothing would give the focus to the root of the drawing, and the app hands it back at every

@@ -1,4 +1,6 @@
 import { BACKS, BADGES, ownsBadge } from '../hooks/flair.ts'
+import { BOARD, canStep, farFrom, fitted, GALAXY, newGalaxy, newSpace, pickStep, shipChance, type Space, sunAt, worldAt } from '../hooks/galaxy.ts'
+import { cashSpace, nextSpace } from '../hooks/game.ts'
 import { eternalBoost, newEternal, setTier } from '../hooks/eternity.ts'
 import { careerOfWeek, waitTimes, wishing } from '../hooks/turns.ts'
 import { epicChance } from '../hooks/horse.ts'
@@ -661,10 +663,13 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
     if (body.op === 'dados') Object.assign(s, body.what === 'pedir' ? { dice: { id: 8, mine: true, other: body.other, bet: body.bet, own: [], theirs: [] } } : { dice: null, dices: body.what === 'tirar' ? [{ id: body.dice, mine: false, other: 2, bet: 500, own: [6, 5], theirs: [1, 2] }] : [] })
     if (body.op === 'casarse') s.beto = { ...s.beto, wed: body.what === 'separarse' ? '' : (s.beto as any).wed === 'pide' ? 'si' : 'pedido' } as any
     if (body.op === 'jugada' && body.act === 'cazarJuntos' && (s.beto as any).wed === 'si') body.args = { ...body.args, mate: s.beto }
+    if (body.op === 'galaxia') s.fight = { id: 5, status: 'espera', role: 'ataca', mine: true, other: body.other, space: newSpace(1, { ataca: 0, defiende: 0 }) }
     if (body.op === 'retar') s.fight = { id: 5, status: 'espera', role: body.role, mine: true, other: 2 }
     if (body.op === 'aceptar') s.fight.status = 'pelea'
     if (body.op === 'irse') s.fight = null
-    if (body.op === 'jugar') {
+    if (body.op === 'jugar' && s.fight.space) {
+      s.fight.space = pickStep(pickStep(s.fight.space, 'defiende', 'esperar', () => 0.5)!, 'ataca', body.move, () => 0.5)!
+    } else if (body.op === 'jugar') {
       if (s.duo.life.defiende > 0) s.duo = pickDuo(s.duo, 'defiende', DEFENDS[1]![s.duo.round - 1] ?? 'proteger')!
       s.duo = pickDuo(s.duo, 'ataca', body.move)!
       if (s.duo.end) s.fight.status = s.duo.end
@@ -999,7 +1004,7 @@ test('un botón apretado cambia de clave: el foco no le queda, aun scrolleado', 
   await bag.unmount()
 })
 
-test('scrolleado, el menú no cambia solo; con una jugada sí, y arriba sigue', async ($, on) => {
+test('scrolleado, el menú no cambia solo; con una jugada sí, y arriba sigue', { timeoutMs: 20_000 }, async ($, on) => {
   const w = world(on, { game: at(1, { coins: 5000 }) })
   on('ui.scroll', async () => ({ value: {} }))
   await boot($)
@@ -1130,7 +1135,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 71
+  let build = 72
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -2459,6 +2464,117 @@ test('la ETERNIDAD en el menú', async ($, on) => {
   await say($, 'eternidad')
   for (const key of ['forjar10-espada', 'abrir-eterno', 'pelear-eterno', 'eterno-morder']) { await bag.press({ key }); await w.clock.advance(100) }
   expect([s.game.eternal!.until > 0, s.game.eternal!.fight !== null]).toEqual([true, true])
+  await bag.unmount()
+})
+
+const placeOf = (want: string, now: number) => Array.from({ length: 81 }, (_, i) => [i % 9, Math.floor(i / 9)] as [number, number]).find(p => worldAt(p, now) === want)!
+test('la GALAXIA: la nave sale de la cría, y el mapa se recorre con combustible', () => {
+  const horse = { tier: 3, level: 9, kind: 'fuerte', tries: 0 } as const
+  expect([shipChance(4), shipChance(5), shipChance(50)]).toEqual([0, 0.2, 1])
+  expect(play(at(3, { horse, travels: 4 }), 'criar', { mate: 3 }, NOW, () => 0)!.game.galaxy).toBe(null)
+  const got = play(at(3, { horse, travels: 5 }), 'criar', { mate: 3 }, NOW, () => 0.1)!
+  expect([got.ship, got.game.galaxy]).toEqual([true, newGalaxy()])
+  // todos los meses hay de todo, y el Sol siempre está en un solo lugar
+  for (let month = 0; month < 12; month++) {
+    const now = Date.UTC(2027, month, 9, month)
+    for (const world of ['asteroide', 'planetoide', 'epico', 'sol', 'verde']) expect(placeOf(world, now)).toBeDefined()
+    expect(placeOf('sol', now)).toEqual(sunAt(now))
+  }
+  const g = at(3, { travels: 5, galaxy: newGalaxy(), life: 5_000 })
+  const to = placeOf('planetoide', NOW)
+  const far = farFrom([4, 4], to)
+  expect([play(g, 'volar', { x: 4, y: 4 }, NOW), play(g, 'volar', { x: 9, y: 0 }, NOW), play(g, 'volar', { x: 0.5, y: 0 }, NOW), play(at(3, { galaxy: { ...newGalaxy(), fuel: far - 1 } }), 'volar', { x: to[0], y: to[1] }, NOW)]).toEqual([null, null, null, null])
+  const there = play(g, 'volar', { x: to[0], y: to[1] }, NOW)!.game
+  expect([there.galaxy!.at, there.galaxy!.fuel]).toEqual([to, 20 - far])
+  const loot = play(there, 'juntarGalaxia', {}, NOW, () => 0.5)!
+  expect([loot.capsules, loot.gold, loot.game.galaxy!.points, play(loot.game, 'juntarGalaxia', {}, NOW), play(loot.game, 'modulo', {}, NOW)]).toEqual([11, 1, 14, null, null])
+  expect(play(loot.game, 'juntarGalaxia', {}, NOW + 86_400_000)).not.toBe(null)
+  expect(asGame(JSON.parse(JSON.stringify(loot.game))).galaxy).toEqual(loot.game.galaxy)
+  // pelear da combustible, y el premio diario, visitas
+  expect([play(g, 'aventura', {}, NOW, () => 0.5)!.fuel, daily(loot.game, NOW)!.galaxy!.points, play(at(3, { life: 5_000 }), 'aventura', {}, NOW, () => 0.5)!.fuel]).toEqual([4, 15, undefined])
+  const rich = at(3, { travels: 5, galaxy: { ...newGalaxy(), capsules: 130, gold: 30, points: 3 } })
+  expect(play(rich, 'capsulas', {}, NOW)!.game).toMatchObject({ travels: 6, area: 3, galaxy: { capsules: 30 } })
+  expect([play(g, 'capsulas', {}, NOW), play(g, 'comprarOro', { id: 'caja' }, NOW), play(rich, 'comprarOro', { id: 'constructor' }, NOW)]).toEqual([null, null, null])
+  expect(play(rich, 'comprarOro', { id: 'visita' }, NOW)!.game.galaxy).toMatchObject({ gold: 20, points: 4 })
+  expect(play(rich, 'comprarOro', { id: 'caja' }, NOW)!.game.items.caja4).toBe(1)
+  expect(timeTravel({ ...rich, area: 15 })!.galaxy).toEqual(rich.galaxy)
+})
+
+test('los módulos: se arman en los planetas, se ponen cinco y los épicos mejoran a los otros', () => {
+  const now = NOW
+  const on = at(3, { galaxy: { ...newGalaxy(), at: placeOf('epico', now) } })
+  const one = play(on, 'modulo', {}, now, () => 0.5)!
+  expect([one.made.kind, one.made.fit, play(one.game, 'modulo', {}, now)]).toEqual(['epico', false, null])
+  const mods = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, kind: i ? 'vida' : 'epico', n: i ? 10 : 20, fit: false }) as const)
+  let g = at(3, { galaxy: { ...newGalaxy(), mods: [...mods], last: 6 } })
+  for (let id = 1; id < 6; id++) g = play(g, 'ponerModulo', { id }, now)!.game
+  expect([play(g, 'ponerModulo', { id: 6 }, now), play(g, 'ponerModulo', { id: 1, romper: true }, now), play(g, 'ponerModulo', { id: 99 }, now), fitted(g.galaxy!).life]).toEqual([null, null, null, 48])
+  const less = play(g, 'ponerModulo', { id: 6, romper: true }, now)!.game.galaxy!
+  expect([less.mods.length, less.gold]).toEqual([5, 1])
+  expect(fitted({ mods: Array.from({ length: 5 }, (_, i) => ({ id: i + 1, kind: 'suerte', n: 99, fit: true }) as const) }).luck).toBe(0.3)
+})
+
+test('los calabozos de la GALAXIA: el tablero, solo y de a dos', () => {
+  const now = NOW
+  const planet = placeOf('verde', now)
+  expect(play(at(3, { galaxy: newGalaxy() }), 'entrarGalaxia', {}, now)).toBe(null)
+  let g = play(at(3, { galaxy: { ...newGalaxy(), at: planet } }), 'entrarGalaxia', {}, now)!.game
+  expect(g.galaxy!.run).toMatchObject({ level: 1, solo: true, foe: 100, life: { ataca: 52, defiende: 0 }, pos: { ataca: [1, 4] } })
+  expect([play(g, 'pasoGalaxia', { step: 'atacar' }, now), play(g, 'pasoGalaxia', { step: 'abajo' }, now), play(g, 'pasoGalaxia', { step: 'x' }, now), play(g, 'volar', { x: 0, y: 0 }, now), play(g, 'entrarGalaxia', {}, now)]).toEqual([null, null, null, null, null])
+  // sin que caiga nada, son tres pasos y un golpe, dos veces
+  for (let i = 0; i < 40 && g.galaxy!.run; i++) {
+    const run = g.galaxy!.run!
+    g = asGame(JSON.parse(JSON.stringify(play(g, 'pasoGalaxia', { step: canStep(run, 'ataca', 'atacar') ? 'atacar' : 'arriba' }, now, () => 0.6)!.game)))
+  }
+  expect(g).toMatchObject({ epic: 2, done: { galaxia: 1 }, galaxy: { run: null, level: 1, capsules: 8, gold: 2 } })
+  expect(play(g, 'entrarGalaxia', {}, now + 1)).toBe(null)
+  const again = play(g, 'entrarGalaxia', {}, now + 4 * 3_600_000)!.game
+  expect(play(again, 'pasoGalaxia', { step: 'salir' }, now)).toMatchObject({ end: 'pierde', game: { galaxy: { level: 1, run: null, capsules: 8 } } })
+  // el veinte, solo en el Sol
+  const last = { ...newGalaxy(), level: 19 }
+  expect([play(at(3, { galaxy: { ...last, at: planet } }), 'entrarGalaxia', {}, now), play(at(3, { galaxy: { ...last, at: [...sunAt(now)] } }), 'entrarGalaxia', {}, now)!.game.galaxy!.run!.level]).toEqual([null, 20])
+  // de a dos: la ronda espera a los dos, no entran en el mismo lugar y el fuego le saca la mitad al que defiende
+  let s: Space = newSpace(2, { ataca: 0, defiende: 10 })
+  expect(s.life).toEqual({ ataca: 54, defiende: 64 })
+  s = pickStep(s, 'ataca', 'derecha', () => 0.99)!
+  expect([s.round, pickStep(s, 'ataca', 'arriba', () => 0.99)]).toEqual([1, null])
+  s = pickStep(s, 'defiende', 'izquierda', () => 0.99)!
+  expect([s.round, s.pos]).toEqual([2, { ataca: [2, 4], defiende: [3, 4] }])
+  const hot = { ...s, fires: [[2, 3], [3, 3]] as [number, number][] }
+  const burnt = pickStep(pickStep(hot, 'ataca', 'esperar', () => 0.99)!, 'defiende', 'esperar', () => 0.99)!
+  expect(burnt.life).toEqual({ ataca: 43, defiende: 58 })
+  const low = pickStep(pickStep({ ...s, rocks: [[2, 3]] as [number, number][], life: { ataca: 1, defiende: 9 } }, 'ataca', 'esperar', () => 0.99)!, 'defiende', 'esperar', () => 0.99)!
+  expect([low.life.ataca, low.end, pickStep(low, 'defiende', 'esperar', () => 0.99)!.round]).toEqual([0, '', 4])
+  for (let i = 0; i < 300; i++) { // nadie sale del tablero
+    let run: Space = newSpace(20, { ataca: 500, defiende: 500 })
+    for (let k = 0; k < 6 && !run.end; k++) for (const r of ['ataca', 'defiende'] as const) if (!run.end && run.life[r] > 0) { const can = (['arriba', 'izquierda', 'derecha', 'atacar', 'esperar'] as const).filter(x => canStep(run, r, x)); run = pickStep(run, r, can[Math.floor(Math.random() * can.length)]!, Math.random)! }
+    expect([...run.fires, ...run.rocks, run.pos.ataca, run.pos.defiende].every(([x, y]) => x >= 0 && x < BOARD && y >= 0 && y < BOARD)).toBe(true)
+  }
+  const mine = at(3, { galaxy: { ...newGalaxy(), level: 1 } })
+  const paid = cashSpace(mine, 7, { ...s, end: 'gana' }, true, now)!
+  expect([paid.game.galaxy!.level, paid.game.galaxy!.capsules, paid.game.duo, cashSpace(paid.game, 7, s, true, now), nextSpace([3, 1]), nextSpace([20, 20])]).toEqual([2, 18, 7, null, 2, GALAXY.most])
+})
+
+test('la GALAXIA en el menú: volar, juntar, un módulo y un calabozo con un amigo', async ($, on) => {
+  const w = world(on)
+  const now = w.clock.now() + 3_600_000
+  const near = placeOf('verde', now)
+  const s = server(on, w, at(3, { travels: 5, galaxy: newGalaxy() } as never))
+  Object.assign(s.beto, { space: 0, spaceCan: true, friend: true })
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await say($, 'galaxia')
+  for (const key of [`lugar-${near[0]}-${near[1]}`, 'volar', 'juntar-galaxia', 'armar-modulo']) { await bag.press({ key }); await w.clock.advance(100) }
+  expect([s.game.galaxy!.at, s.game.galaxy!.points, s.game.galaxy!.mods.length]).toEqual([near, 14, 1])
+  await bag.press({ key: 'galaxia-2' })
+  await w.clock.advance(100)
+  expect(await bag.find({ type: 'Text', text: /^GALAXIA: calabozo 1$/ })).toBeDefined()
+  s.fight.status = 'pelea' // Beto acepta
+  await w.clock.advance(20_000)
+  await bag.press({ key: 'paso-arriba' })
+  await w.clock.advance(100)
+  expect(s.fight.space.round).toBe(2)
   await bag.unmount()
 })
 

@@ -1,5 +1,6 @@
 /** El grupo de amigos: lo que se le pide al servidor y lo que contesta. El código del servidor está en /server. */
 import type { DuoMove, Role } from './duo.ts'
+import { asSpace, type Space } from './galaxy.ts'
 import { BADGES, isBack } from './flair.ts'
 import { dungeonOf } from './dragons.ts'
 import { ITEMS } from './world.ts'
@@ -13,12 +14,14 @@ import type { LotteryView } from './lottery.ts'
 import type { BossView } from './xmas.ts'
 export const CREW_URL = 'https://roufiqhgiugmurwuxtqy.supabase.co/functions/v1/clawd'
 /** `friend` es falso para quien solo comparte una pelea: el amigo de un amigo. */
-export type Friend = { cups: number; badge: string; back: string; wed: '' | 'si' | 'pide' | 'pedido'; id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; candy: boolean; title: string; travels: number; pet: string; petTier: number; horse: number; horseLevel: number; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
+export type Friend = { space: number; spaceCan: boolean; cups: number; badge: string; back: string; wed: '' | 'si' | 'pide' | 'pedido'; id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; candy: boolean; title: string; travels: number; pet: string; petTier: number; horse: number; horseLevel: number; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
 export type OpenDuel = { id: number; status: 'espera' | 'pelea'; mine: boolean; other: number; weapons: Weapon[]; picked: Weapon | ''; chosen: boolean; left: number }
 export type PastDuel = { id: number; other: number; hit: number; back: number; weapon: Weapon | ''; against: Weapon | ''; xp: number; coins: number }
 export type DuoFight = {
   id: number; status: 'espera' | 'pelea' | 'gana' | 'pierde'; role: Role; mine: boolean; other: number
   round: number; charge: number; life: Record<Role, number>; text: string; shielded: boolean; picked: boolean; waiting: boolean
+  /** El tablero, si es un calabozo de la GALAXIA. */
+  space: Space | null
 }
 /** Un grupo para el dragón: uno que se está juntando (`espera`), o la pelea en curso. */
 export type PartyView = {
@@ -31,7 +34,7 @@ export type DiceView = { id: number; mine: boolean; other: number; bet: number; 
 export type OpenEvent = { id: number; kind: EventKind; host: number; people: number; joined: boolean; left: number }
 export type EndedEvent = { id: number; kind: EventKind; people: number; won: boolean; coins: number; levels: number; place: number; epic: number; items: Record<string, number> }
 export type Crew = { me: number; nick: string; name: string; players: Friend[]; asks: { id: number; nick: string; mine: boolean }[]; fight: DuoFight | null
-  ended: { id: number; won: boolean; other: number; text: string; coins: number } | null
+  ended: { id: number; won: boolean; other: number; text: string; coins: number; space: { level: number; capsules: number; gold: number; epic: number } | null } | null
   party: PartyView | null; lobbies: PartyView[]; parties: (PastParty & { coins: number })[]
   duel: OpenDuel | null; duels: PastDuel[]; gifts: { id: number; giver: number; what: string; n: number }[]
   dice: DiceView | null; dices: DiceView[]
@@ -57,11 +60,11 @@ export function asCrew(raw: any): Crew | null {
     me: count(raw.me), nick: text(raw.nick, 20), name: text(raw.group.name, 30),
     players: raw.players.slice(0, 60).map((p: any) => ({
       id: count(p?.id), friend: p?.friend !== false, nick: text(p?.nick, 20), level: count(p?.level), area: count(p?.area), attack: count(p?.attack), defense: count(p?.defense),
-      life: count(p?.life), max: count(p?.max), ready: p?.ready === true, candy: p?.candy === true, title: text(p?.title, 20), travels: count(p?.travels), pet: text(p?.pet, 12), petTier: count(p?.petTier), horse: count(p?.horse), horseLevel: count(p?.horseLevel), cups: count(p?.cups), can: p?.can === true, key: p?.key === true,
+      life: count(p?.life), max: count(p?.max), ready: p?.ready === true, candy: p?.candy === true, title: text(p?.title, 20), travels: count(p?.travels), pet: text(p?.pet, 12), petTier: count(p?.petTier), horse: count(p?.horse), horseLevel: count(p?.horseLevel), cups: count(p?.cups), space: typeof p?.space === 'number' && p.space >= 0 ? count(p.space) : -1, spaceCan: p?.spaceCan === true, can: p?.can === true, key: p?.key === true,
       name: text(p?.name, 12), badge: typeof p?.badge === 'string' && Object.hasOwn(BADGES, p.badge) ? p.badge : '', back: isBack(p?.back) ? p.back : '', color: isColor(p?.color) ? p.color : '', hat: isHat(p?.hat) ? p.hat : '', wed: ['si', 'pide', 'pedido'].includes(p?.wed) ? p.wed : '', doing: text(p?.doing, 40), ago: count(p?.ago), duelWait: count(p?.duelWait),
     })),
     asks: list(raw.asks).map((p: any) => ({ id: count(p?.id), nick: text(p?.nick, 20), mine: p?.mine === true })),
-    ended: raw.ended ? { id: count(raw.ended.id), won: raw.ended.won === true, other: count(raw.ended.other), text: text(raw.ended.text, 300), coins: count(raw.ended.coins) } : null,
+    ended: raw.ended ? { id: count(raw.ended.id), won: raw.ended.won === true, other: count(raw.ended.other), text: text(raw.ended.text, 300), coins: count(raw.ended.coins), space: count(raw.ended.space?.level) ? { level: count(raw.ended.space.level), capsules: count(raw.ended.space.capsules), gold: count(raw.ended.space.gold), epic: count(raw.ended.space.epic) } : null } : null,
     party: party(raw.party), lobbies: list(raw.lobbies).map(party).filter(p => p !== null) as PartyView[],
     parties: list(raw.parties).map((p: any) => ({ id: count(p?.id), dungeon: count(p?.dungeon), won: p?.won === true, life: count(p?.life), text: text(p?.text, 300), solo: p?.solo === true, coins: count(p?.coins) })),
     duel: d && ['espera', 'pelea'].includes(d.status) ? { id: count(d.id), status: d.status, mine: d.mine === true, other: count(d.other), weapons: list(d.weapons).map(weapon).filter(w => w !== '') as Weapon[], picked: weapon(d.picked), chosen: d.chosen === true, left: count(d.left) } : null,
@@ -84,7 +87,7 @@ export function asCrew(raw: any): Crew | null {
     })),
     fight: f && ['espera', 'pelea', 'gana', 'pierde'].includes(f.status) && ['ataca', 'defiende'].includes(f.role) ? {
       id: count(f.id), status: f.status, role: f.role, mine: f.mine === true, other: count(f.other), round: count(f.round), charge: count(f.charge),
-      life: { ataca: count(f.life?.ataca), defiende: count(f.life?.defiende) }, text: text(f.text, 300), shielded: f.shielded === true, picked: f.picked === true, waiting: f.waiting === true,
+      life: { ataca: count(f.life?.ataca), defiende: count(f.life?.defiende) }, text: text(f.text, 300), shielded: f.shielded === true, picked: f.picked === true, waiting: f.waiting === true, space: asSpace(f.space),
     } : null,
   }
 }

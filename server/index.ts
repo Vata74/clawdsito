@@ -4,7 +4,7 @@
 // Google solo contesta un número de identificación, sin nombre ni email, y acá se guarda su huella.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { DUEL_PICK, DUEL_WAIT, drawWeapons, duelHit, duelPrize, giftCap, type Weapon } from '../clawd-pet/hooks/duel.ts'
-import { CANDY, dungeonOf, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
+import { CANDY, leastIn, PARTY, dungeonOf, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
 import { drawEvent, EVENT, isCalled, phraseOf, placeIn, saidRight, type EventKind } from '../clawd-pet/hooks/events.ts'
 import { asGame, bestPet, cashBoss, cashGuild, cashLotto, fortify, hitBoss, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
@@ -124,17 +124,37 @@ async function lateDuel(d: Duel | null) {
 type Group = { id: number; group_id: number; host: number; dungeon: number; players: number[]; invited: number[]; status: string; state: Party | null; version: number; updated_at: string }
 const saveParty = async (p: Group, change: Partial<Group>) =>
   ok(await db.from('parties').update({ ...change, version: p.version + 1, updated_at: new Date().toISOString() }).eq('id', p.id).eq('version', p.version).select('id'))!.length > 0
-/** El grupo donde está esta persona, juntándose o peleando. Cierra lo que venció: doce horas sin empezar, o el tiempo de la pelea. */
+/** Los del grupo que pueden pelear ya, y por qué no los demás. El que se desconectó no va: su turno trabaría a todos. */
+async function readyIn(p: Group): Promise<{ members: Member[]; missing: string[] }> {
+  const all = ok(await db.from('players').select('id,nick,seen_at,accounts(game)').in('id', p.players))! as any[]
+  const now = Date.now()
+  const missing: string[] = []
+  const members: Member[] = p.players.flatMap(id => {
+    const it = all.find(x => x.id === id)
+    const stats = it && profileOf(asGame(one(it.accounts).game), now)
+    const why = !it ? '' : now - Date.parse(it.seen_at) > 120_000 ? 'no está conectado' : p.dungeon === CANDY ? (stats!.candy ? '' : 'no tiene la llave de caramelo') : stats!.area !== p.dungeon + 1 ? 'está en otra área' : !stats!.key ? 'no tiene la llave' : !stats!.can ? 'todavía no puede volver a entrar' : ''
+    if (why) missing.push(`${it.nick} ${why}`)
+    return it && !why ? [{ id, nick: it.nick, attack: stats!.attack, defense: stats!.defense, life: stats!.life, max: stats!.max, gone: false }] : []
+  })
+  return { members, missing }
+}
+const startParty = (p: Group, members: Member[]) => saveParty(p, { status: 'pelea', players: members.map(m => m.id), invited: [], state: newParty(p.dungeon, members, Date.now()) })
+/** El grupo donde está esta persona, juntándose o peleando. Cierra lo que venció: doce horas sin empezar, o el tiempo de la pelea. Con dos listos, empieza solo al minuto. */
 async function openParty(id: number): Promise<Group | null> {
   const p = ok(await db.from('parties').select('*').contains('players', [id]).in('status', ['espera', 'pelea']).order('id', { ascending: false }).limit(1).maybeSingle()) as Group | null
   if (p?.status === 'espera' && Date.now() - Date.parse(p.updated_at) > 12 * 3_600_000) { await saveParty(p, { status: 'cancelada' }); return null }
+  if (p?.status === 'espera' && p.players.length > 1 && Date.now() - Date.parse(p.updated_at) > PARTY.count) {
+    const { members } = await readyIn(p)
+    if (members.length > 1 && (await startParty(p, members))) return openParty(id)
+  }
   if (p?.status === 'pelea' && Date.now() > p.state!.until) { await saveParty(p, { status: 'pierde', state: { ...p.state!, end: 'pierde', text: 'Se acabó el tiempo.' } }); return null }
   return p
 }
 const partyView = (p: Group, profiles: { id: number; game: Game }[]) => ({
   invited: p.invited,
   id: p.id, status: p.status, host: p.host, dungeon: p.dungeon, turn: p.state?.turn, step: p.state?.step, hp: p.state?.hp, max: p.state?.max, at: p.state?.at, text: p.state?.text,
-  left: p.state ? Math.max(0, p.state.until - Date.now()) : 0,
+  // juntándose: lo que falta para que empiece sola
+  left: p.state ? Math.max(0, p.state.until - Date.now()) : p.players.length > 1 ? Math.max(0, Date.parse(p.updated_at) + PARTY.count - Date.now()) : 0,
   members: p.state?.members.map(m => ({ id: m.id, life: m.life, max: m.max, gone: m.gone })) ?? p.players.map(id => { const game = profiles.find(x => x.id === id)?.game; return { id, life: game?.life, max: game && profileOf(game, 0).max, gone: false } }),
 })
 
@@ -271,7 +291,7 @@ async function settle(me: Me) {
   })
   return { party, fighting: party?.status === 'pelea' || (f?.status === 'pelea' && age <= 86_400_000) }
 }
-const pastParty = (p: Group, id: number) => ({ id: p.id, dungeon: p.dungeon, won: partyWon(p.state!, id), life: p.state!.members.find(m => m.id === id)?.life ?? 0, text: p.state!.text })
+const pastParty = (p: Group, id: number) => ({ id: p.id, dungeon: p.dungeon, won: partyWon(p.state!, id), life: p.state!.members.find(m => m.id === id)?.life ?? 0, text: p.state!.text, solo: p.state!.members.length === 1 })
 const pastDuel = (d: Duel, id: number) => {
   const other = d.host === id ? d.guest : d.host
   const [hit, back] = [d.state.hits![id] ?? 1, d.state.hits![other] ?? 1]
@@ -647,19 +667,9 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     await settle(me)
     const p = await openParty(my.id)
     if (p?.status !== 'espera' || p.host !== my.id) return refuse('Solo empieza quien armó el grupo.')
-    const all = ok(await db.from('players').select('id,nick,seen_at,accounts(game)').in('id', p.players))! as any[]
-    const now = Date.now()
-    const missing: string[] = []
-    // el que se desconectó o no puede entrar no va: su turno trabaría a los demás
-    const members: Member[] = p.players.flatMap(id => {
-      const it = all.find(x => x.id === id)
-      const stats = it && profileOf(asGame(one(it.accounts).game), now)
-      const why = !it ? '' : now - Date.parse(it.seen_at) > 120_000 ? 'no está conectado' : p.dungeon === CANDY ? (stats!.candy ? '' : 'no tiene la llave de caramelo') : stats!.area !== p.dungeon + 1 ? 'está en otra área' : !stats!.key ? 'no tiene la llave' : !stats!.can ? 'todavía no puede volver a entrar' : ''
-      if (why) missing.push(`${it.nick} ${why}`)
-      return it && !why ? [{ id, nick: it.nick, attack: stats!.attack, defense: stats!.defense, life: stats!.life, max: stats!.max, gone: false }] : []
-    })
-    if (members.length < 2 || members[0]!.id !== my.id) refuse(`Hacen falta al menos dos listos. ${missing.join(', ')}.`)
-    if (!(await saveParty(p, { status: 'pelea', players: members.map(m => m.id), invited: [], state: newParty(p.dungeon, members, now) }))) refuse('El grupo acaba de cambiar. Probá de nuevo.')
+    const { members, missing } = await readyIn(p)
+    if (members.length < leastIn(p.dungeon) || members[0]!.id !== my.id) refuse(missing.length ? `Todavía no se puede: ${missing.join(', ')}.` : 'Hacen falta al menos dos listos.')
+    if (!(await startParty(p, members))) refuse('El grupo acaba de cambiar. Probá de nuevo.')
     return view(me, body)
   },
   async golpe(body) {

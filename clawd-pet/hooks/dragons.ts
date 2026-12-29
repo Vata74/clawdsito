@@ -93,7 +93,9 @@ export function clash<D extends Dragon>(who: Fighter, dragon: D, name: string, m
 }
 
 // --- en grupo: de 2 a 4 de la misma área, cada uno con su llave. Con 3 o 4 el dragón tiene más vida (wiki) ---
-export const PARTY = { most: 4, hp: [1, 1, 1, 1.5, 2], minutes: 2.5 } as const
+export const PARTY = { most: 4, hp: [1, 1, 1, 1.5, 2], minutes: 2.5, count: 60_000 } as const
+/** Cuántos hacen falta: con el de Caramelo se puede ir solo. */
+export const leastIn = (i: number) => (i === CANDY ? 1 : 2)
 export type Member = Fighter & { id: number; nick: string; gone: boolean }
 /** `dungeon`: cuál de los nueve. `turn`: a quién le toca. `step`: cuántos golpes van. `until`: cuándo se acaba el tiempo. */
 export type Party = Dragon & { dungeon: number; members: Member[]; turn: number; step: number; until: number; text: string; end: '' | 'gana' | 'pierde' }

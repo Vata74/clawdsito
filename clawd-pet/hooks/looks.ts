@@ -39,7 +39,8 @@ export const isHat = (id: unknown): id is string => typeof id === 'string' && Ob
 export const progressOf = (game: Did, id: string) => Math.min(HAT_LIST[id]!.goal?.n ?? 0, game.done[HAT_LIST[id]!.goal?.what ?? ''] ?? 0)
 export const ownsHat = (game: Did, id: string) => {
   const { price, goal: want } = HAT_LIST[id]!
-  return want ? (game.done[want.what] ?? 0) >= want.n : price === 0 || game.hats.includes(id)
+  // uno de logro también puede venir regalado
+  return game.hats.includes(id) || (want ? (game.done[want.what] ?? 0) >= want.n : price === 0)
 }
 const channels = (color: string) => [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))
 /** Un color escrito como #3fb27f. Los casi negros no valen: taparían los ojos. */

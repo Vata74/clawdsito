@@ -24,7 +24,7 @@ import { asXmas, daysLeft, JOIN, PRESENTS, seasonOf, starOf, TASKS, TREE, treeAr
 import { newDuo, pickDuo } from '../hooks/duo.ts'
 import { drawWeapons, duelHit, duelPrize } from '../hooks/duel.ts'
 import type { Duo, DuoMove } from '../hooks/duo.ts'
-import { CANDY, hitParty, leaveParty, mostIn, newParty, partyWon } from '../hooks/dragons.ts'
+import { CANDY, leastIn, hitParty, leaveParty, mostIn, newParty, partyWon } from '../hooks/dragons.ts'
 import type { Member, Party } from '../hooks/dragons.ts'
 import { GAME_SPRITES, ICONS } from '../hooks/game-sprites.ts'
 
@@ -1061,7 +1061,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 63
+  let build = 64
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1113,9 +1113,9 @@ test('un amigo que arma grupo avisa, y se puede sumar y salir', async ($, on) =>
   expect(await band.find({ type: 'Text', text: /^Beto te invitó a su grupo contra Dragón Abuelo/ })).toBeDefined()
   await bag.press({ key: 'ver-amigos' })
   await bag.press({ key: 'sumarse-7' })
-  expect(await bag.find({ type: 'Text', text: /Empieza cuando Beto quiera/ })).toBeDefined()
+  expect(await bag.find({ type: 'Text', text: /^(Empezando…|Empieza en .*)$/ })).toBeDefined()
   await bag.press({ key: 'dejar' })
-  expect(await bag.find({ type: 'Text', text: /Empieza cuando/ })).toBeUndefined()
+  expect(await bag.find({ type: 'Text', text: /^(Empezando…|Empieza en .*)$/ })).toBeUndefined()
   await bag.unmount()
   await band.unmount()
 })
@@ -1609,7 +1609,7 @@ test('un amigo encuentra un evento: avisa, se suma con un botón y el premio se 
   const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
   await bag.press({ key: 'evento-4' })
   expect(s.asked.some(a => a.op === 'evento' && a.event === 4)).toBe(true)
-  expect(await bag.find({ type: 'Text', text: /^Adentro$/ })).toBeDefined()
+  expect(await bag.find({ type: 'Text', text: /Anotado: se juega solo/ })).toBeDefined()
   s.events = []
   s.eventsOver = [{ id: 4, kind: 'lluvia', people: 2, won: true, coins: 1234, levels: 0, items: {} }]
   await w.clock.advance(70_000)
@@ -2151,5 +2151,40 @@ test('lotería, frase, mercader, sigilo y Santevil desde el menú', { timeoutMs:
   expect([told(/ganó la lotería! \+7\.000/), told(/vencieron a Santevil! \+13\.500/), told(/Asaltaron a Los pinza: −6/)]).toEqual([1, 1, 1])
   await w.clock.advance(140_000)
   expect([told(/ganó la lotería/), told(/vencieron a Santevil/), told(/Asaltaron/)]).toEqual([1, 1, 1])
+  await bag.unmount()
+})
+
+test('Dragón de Caramelo: solo se puede, con la mitad del premio, y sin perder la llave si gana él', () => {
+  const xmas = Date.UTC(2026, 11, 29, 15)
+  const me = { id: 1, nick: 'Vale', attack: 80, defense: 70, life: 300, max: 300, gone: false }
+  const p = newParty(CANDY, [me], 0)
+  expect([p.turn, p.hp, leastIn(CANDY), leastIn(3)]).toEqual([1, Math.round(3.4 * 80), 1, 2])
+  const base = play(at(3), 'comprarNavidad', { id: 'llave' }, xmas)?.game ?? { ...at(3), xmas: { ...play(at(3), 'calendario', {}, xmas)!.game.xmas!, key: true } }
+  const past = { id: 9, dungeon: CANDY, won: true, life: 50, text: '' }
+  const [solo, group] = [true, false].map(alone => cashParty(base, { ...past, solo: alone }, xmas)!)
+  expect([solo!.coins, group!.coins]).toEqual([500 * 27, 1000 * 27])
+  expect([solo!.game.xmas!.copos - base.xmas!.copos, solo!.game.xmas!.gifts[2]! - base.xmas!.gifts[2]!, solo!.game.xmas!.key]).toEqual([30, 1, false])
+  expect(cashParty(base, { ...past, won: false, solo: true }, xmas)!.game.xmas!.key).toBe(true)
+})
+
+test('un sombrero de logro también puede venir regalado', () => {
+  expect([ownsHat(at(1), 'aureola'), ownsHat(at(1, { hats: ['aureola'] }), 'aureola'), ownsHat(at(1, { done: { caer: 3 } }), 'aureola')]).toEqual([false, true, true])
+})
+
+test('el menú: actividades antes que los eventos, saldos con las dos monedas y la raíz que no toma el foco', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(3, { coins: 900, epic: 7 }))
+  s.events = [{ id: 3, kind: 'jefe', host: 1, people: 1, joined: true, left: 600_000 }]
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
+  const drawn = JSON.stringify(await bag.drawn())
+  const spots = ['Pelear', 'Trabajar', 'Con amigos', 'Jefe legendario'].map(x => drawn.indexOf(`"${x}"`))
+  expect(spots.every((n, i) => n > (spots[i - 1] ?? 0))).toBe(true)
+  expect(drawn).toMatch(/Anotado: se juega solo y te aviso/)
+  expect(drawn).toMatch(/"overflowX":"scroll"/)
+  await bag.press({ key: 'ver-tienda' })
+  await bag.press({ key: 'pocion' })
+  expect([s.game.potions, s.game.coins]).toEqual([1, 875])
   await bag.unmount()
 })

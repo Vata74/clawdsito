@@ -189,6 +189,7 @@ const ICONS = {
   cana: { art: ['......wwl', '.....wk.l', '....wk..l', '...wk...l', '..wk....r', '.Mk.....R', 'wMM......', 'k........'], key: { w: 'wood', k: 'woodDark', l: 'gemLight', r: 'red', R: 'gemLight', M: 'metalDark' } },
   cafe: { art: ['..l..l...', '...l..l..', '.wwwwww..', '.gkkkkgGG', '.gggggG.G', '.gggggGG.', '.gggggG..', '..GGGG...'], key: { w: 'gemLight', g: 'rockLight', G: 'rock', k: 'woodDark', l: 'rockDark' } },
   comida: { art: ['..wwww...', '.wggggG..', 'wgggggGG.', 'gggggGG..', '.ggGGG...', '..GG.bb..', '......bbb', '......bb.'], key: { w: 'redLight', g: 'wood', G: 'woodDark', b: 'gemLight' } },
+  epica: { art: ['..www..', '.wgggG.', 'wggwggG', 'wgwGwgG', 'wggwggG', '.gggGG.', '..GGG..'], key: { w: 'plumLight', g: 'plum', G: 'plumDark' } },
   moneda: { art: ['..www..', '.wgggG.', 'wggGggG', 'wgGgggG', 'wggGggG', '.gggGG.', '..GGG..'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark' } },
   mochila: {
     art: ['....kkkk....', '...kk..kk...', '..wggggggG..', '.wggggggggG.', '.gggggggggG.', '.GGGGyyGGGG.', 'kgggGyyGgggk', 'kgggggggggGk', 'kgwwwwwwwgGk', 'kgwggggggGGk', '.gwggggggGG.', '.gGGGGGGGGG.'],

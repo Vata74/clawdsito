@@ -150,7 +150,8 @@ export function openDay(x: Xmas, now: number): { xmas: Xmas; copos: number; gift
   return { copos, gift, xmas: { ...x, day: dayOf(now), days, copos: x.copos + copos, gifts: oneMore(x.gifts, gift) } }
 }
 /** Lo que deja el Dragón de Caramelo: la llave se gasta solo si le ganan. */
-export const beatCandy = (x: Xmas): Xmas => ({ ...x, key: false, copos: x.copos + 60, gifts: oneMore(x.gifts, 3) })
+/** Yendo solo deja la mitad de copos y un regalo épico en vez del dorado. */
+export const beatCandy = (x: Xmas, solo = false): Xmas => ({ ...x, key: false, copos: x.copos + (solo ? 30 : 60), gifts: oneMore(x.gifts, solo ? 2 : 3) })
 /** Pone en el árbol todo lo que entre. */
 export function dress(x: Xmas, logs: number): { xmas: Xmas; adornos: number; troncos: number } | null {
   const adornos = Math.min(x.adornos, TREE.adornos - x.tree.adornos)

@@ -587,11 +587,11 @@ const candyCoins = (area: number) => 1000 * area ** 3
 function cashCandy(game: Game, past: PastParty, now: number): { game: Game; coins: number } | null {
   if (past.id <= game.party) return null
   const x = xmasOf(game, now)
-  const coins = past.won ? candyCoins(game.area) : 0
+  const coins = past.won ? candyCoins(game.area) / (past.solo ? 2 : 1) : 0
   const after = { ...game, party: past.id, life: past.won ? Math.max(1, past.life) : 1, coins: game.coins + coins }
-  return { coins, game: past.won ? tally(x ? { ...after, xmas: beatCandy(x) } : after, 'caramelo') : after }
+  return { coins, game: past.won ? tally(x ? { ...after, xmas: beatCandy(x, past.solo) } : after, 'caramelo') : after }
 }
-export type PastParty = { id: number; dungeon: number; won: boolean; life: number; text: string }
+export type PastParty = { id: number; dungeon: number; won: boolean; life: number; text: string; solo?: boolean }
 /** Cobra una pelea en grupo que terminó, una sola vez aunque la vean varias sesiones. */
 export function cashParty(game: Game, past: PastParty, now: number, random: () => number = Math.random): { game: Game; coins: number } | null {
   if (past.dungeon === CANDY) return cashCandy(game, past, now)

@@ -713,9 +713,10 @@ function foe(g, draw, t, { dx = 0, dy = 0, flash = false } = {}) {
   own.forEach((row, y) => row.forEach((c, x) => c && y + dy < CH && dot(g, x + dx, y + dy, flash ? C.gemLight : c)))
 }
 /** Clawd en guardia, `back` columnas más atrás: con espada, o cubierto con el escudo. */
-function hero(g, back, { deg = 60, hx = 29, hy = 27, lean = 0, top = 24, shut = false, shield = false }) {
+function hero(g, back, { deg = 60, hx = 29, hy = 27, lean = 0, top = 24, shut = false, shield = false, bare = false }) {
   const own = blank(), at = body(own, { lean, top, shut })
-  if (!shield) { sword(own, hx, hy, deg); arm(own, { lean, top }, hx, hy) }
+  if (bare) rect(own, 24 + lean, top + 6, 4, 4, C.skin)
+  else if (!shield) { sword(own, hx, hy, deg); arm(own, { lean, top }, hx, hy) }
   else {
     rect(own, 24 + lean, 28, 4, 4, C.skin)
     art(own, 27 + lean, 23, ['.wwww..', 'wmmmmM.', 'wmyymMM', 'wmyyyMM', 'wmyyyMM', 'wmmymMM', 'wmmmmMM', 'wmmmmM.', '.mmmMM.', '..mMM..'], { w: 'gemLight', m: 'metal', M: 'metalDark', y: 'spark' })
@@ -779,6 +780,35 @@ const rival = (g, t) => {
   const own = blank(), paint = { [C.skin]: C.water, [C.shade]: C.waterDark }
   hero(own, 0, { deg: 95, hx: 28, hy: 24, top: 24 + Math.floor(t / 4) % 2 })
   own.forEach((row, y) => row.forEach((c, x) => c && dot(g, 59 - x, y, paint[c] ?? c)))
+}
+
+/** El duelo perdido: el rival da dos espadazos, y con el segundo a Clawd se le vuela la espada. */
+function beaten() {
+  const out = [], paint = { [C.skin]: C.water, [C.shade]: C.waterDark }
+  const add = (theirs, mine, { dx = 0, back = 0, flash = false, hit = false, flying = null } = {}) => {
+    const g = blank(), own = blank(), foe = blank()
+    const head = hero(own, BACK + back, mine), at = hero(foe, 0, theirs)
+    own.forEach((row, y) => row.forEach((c, x) => c && dot(g, x, y, flash ? C.gemLight : c)))
+    if (hit) trail(foe)
+    foe.forEach((row, y) => row.forEach((c, x) => c && dot(g, 59 - x + dx, y, paint[c] ?? c)))
+    if (hit) burst(g, 19, 27)
+    if (flying) sword(g, ...flying)
+    out.push({ g, head, foe: [120 - at[0] + 2 * dx, at[1]] })
+  }
+  const ready = { deg: 95, hx: 28, hy: 24 }
+  for (const dx of [14, 6, 0]) add(ready, {}, { dx })
+  // el primero lo corre; con el segundo cierra los ojos y suelta la espada, que sale girando
+  SLASH.forEach((k, i) => {
+    const after = i - 4
+    add(swingPose(k), { deg: after >= 0 && after < 3 ? 85 : 60, lean: after >= 0 && after < 2 ? -1 : 0, shut: after >= 0 && after < 2 }, { back: [4, 4, 2, 1][after] ?? 0, flash: after === 0, hit: after === 0 })
+  })
+  const spin = [[17, 18, 120], [14, 11, 200], [11, 8, 280], [8, 10, 0], [5, 17, 80], [3, 27, 160]]
+  SLASH.forEach((k, i) => {
+    const after = i - 4
+    add(swingPose(k), after < 0 ? {} : { bare: true, lean: -1, shut: true }, { back: [5, 5, 5, 5][after] ?? 0, flash: after === 0 || after === 2, hit: after === 0, flying: spin[after] })
+  })
+  for (let i = 0; i < 6; i++) add({ ...ready, top: 24 - (i % 4 === 1 ? 2 : 0), hy: 24 - (i % 4 === 1 ? 2 : 0) }, { bare: true, lean: i % 2 ? 0 : -1, shut: true }, { back: 5, flying: spin[i + 4] })
+  return out
 }
 
 /** Lo encontrado salta de los escombros por arriba de Clawd, que lo ataja con su salto oficial. */
@@ -866,7 +896,7 @@ for (const [name, draw] of Object.entries(BEASTS)) CLIPS[`Win_${name}`] = { fps:
 DRAGONS.forEach((draw, i) => { for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon${i + 1}`] = { fps: 12, frames: round(draw, kind), blocks: true } })
 // el de Navidad: 21, para que los de las áreas que falten sigan la cuenta
 for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon21`] = { fps: 12, frames: round(O('dragon', ['gemLight', 'red', 'redDark', 'gemLight'], 1), kind), blocks: true }
-for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_rival`] = { fps: 12, frames: round(rival, kind), blocks: true }
+for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_rival`] = { fps: 12, frames: kind === 'Fight' ? beaten() : round(rival, kind), blocks: true }
 const WHERE = { tronco: GROUND.stump, epico: GROUND.stump, super: GROUND.stump, mega: GROUND.stump, hiper: GROUND.stump, ultra: GROUND.stump, pez: GROUND.pond, dorado: GROUND.pond, pezepico: GROUND.pond, rubi: GROUND.rocks }
 for (const [name, drawing] of Object.entries({ ...THINGS, moneda: ICONS.moneda })) CLIPS[`Loot_${name}`] = { fps: 12, frames: loot(name, drawing, WHERE[name] ?? (() => {})), blocks: true }
 

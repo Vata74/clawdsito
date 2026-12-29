@@ -33,38 +33,48 @@ const Touch: ClientModule<any, Play> = (props: Props, surface) => {
   const { Box, Text } = surface.elements
   const play = surface.state
   const spot = ball && play?.n === ball.n ? play.path[play.at] : undefined
-  if (!spot) return <Box width={surface.columns || 1} height={surface.rows || 1} />
+  // on its way out: past the ends there is nothing to draw
+  if (!spot || (!props?.pixels && (spot.h > 1 || spot.x < 0 || spot.x > surface.columns - 1))) return <Box width={surface.columns || 1} height={surface.rows || 1} />
   if (!props?.pixels) {
     const rows = surface.rows || 1
     return (
       <Box width={surface.columns || 1} height={rows}>
-        <Box position="absolute" left={Math.max(0, Math.min(surface.columns - 1, Math.round(spot.x)))} top={Math.round((1 - spot.h) * (rows - 1))}><Text color={TONES.r}>●</Text></Box>
+        <Box position="absolute" left={Math.max(0, Math.min(surface.columns - 1, Math.round(spot.x)))} top={Math.round((1 - spot.h) * (rows - 1))}><Text color={TONES.r}>{(spot.size ?? 1) < 0.6 ? '•' : '●'}</Text></Box>
       </Box>
     )
   }
+  const size = SIDE * (spot.size ?? 1)
   const wide = Math.max(SIDE, surface.columns * CELL)
-  const left = Math.max(0, Math.min(wide - SIDE, spot.x * CELL - SIDE / 2))
   const tall = Math.max(2, surface.rows) * LINE
-  const under = spot.h * (tall - SIDE)
+  const free = spot.x * CELL - size / 2
+  const left = ball?.out ? free : Math.max(0, Math.min(wide - size, free))
+  const top = tall - size - spot.h * (tall - SIDE)
+  // leaving, the lane's edges cut it: each piece of the ball is as big as what still shows of it
+  const piece = size / ART.length
+  const shown = (start: number, end: number) => ART.map((_, i) => Math.max(0, Math.min(end, start + (i + 1) * piece) - Math.max(0, start + i * piece)))
+  const [across, down] = [shown(left, wide), shown(top, tall)]
+  const sum = (list: number[]) => list.reduce((a, b) => a + b, 0)
+  const nothing = <Box width={surface.columns || 1} height={surface.rows || 1} />
+  if (!sum(across) || !sum(down)) return nothing
   // it rolls: a quarter turn every so many cells
   const turn = ((Math.floor(spot.x / 1.2) % 4) + 4) % 4
   const last = ART.length - 1
   const at = (r: number, c: number) => (turn === 0 ? ART[r]![c]! : turn === 1 ? ART[last - c]![r]! : turn === 2 ? ART[last - r]![last - c]! : ART[c]![last - r]!)
   return (
     <Box width={surface.columns || 1} height={surface.rows || 1} flexDirection="column">
-      <Box height={0} flexGrow={tall - SIDE - under} />
-      <Box height={0} flexGrow={SIDE} width="100%" flexDirection="row">
-        <Box width={0} flexGrow={left} />
-        <Box width={0} flexGrow={SIDE} height="100%" flexDirection="column">
-          {ART.map((_, r) => (
-            <Box height={0} flexGrow={1} width="100%" flexDirection="row">
-              {ART.map((_, c) => <Box width={0} flexGrow={1} height="100%" backgroundColor={TONES[at(r, c)]} />)}
+      <Box height={0} flexGrow={Math.max(0, top)} />
+      <Box height={0} flexGrow={sum(down)} width="100%" flexDirection="row">
+        <Box width={0} flexGrow={Math.max(0, left)} />
+        <Box width={0} flexGrow={sum(across)} height="100%" flexDirection="column">
+          {down.map((high, r) => (
+            <Box height={0} flexGrow={high} width="100%" flexDirection="row">
+              {across.map((broad, c) => <Box width={0} flexGrow={broad} height="100%" backgroundColor={TONES[at(r, c)]} />)}
             </Box>
           ))}
         </Box>
-        <Box width={0} flexGrow={wide - SIDE - left} />
+        <Box width={0} flexGrow={Math.max(0, wide - size - left)} />
       </Box>
-      <Box height={0} flexGrow={under} />
+      <Box height={0} flexGrow={Math.max(0, tall - size - top)} />
     </Box>
   )
 }

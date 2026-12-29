@@ -109,12 +109,12 @@ const DEEP_SLEEP_MS = 10 * 60_000 // after this long with nothing happening, Cla
 const SAVE_EVERY_MS = 60_000
 const NIGHT_SLEEP_AFTER_MS = 45_000 // late at night Clawd nods off much sooner
 const NIGHT_CHECK_MS = 15 * 60_000
-const LONG_TURN_MS = 60_000 // a turn this long shows how long it has run
 const TIRED_MS = 3 * 60_000 // and past this Clawd starts to flag
 const ASK_MS = 60_000 // how long Clawd keeps waving for an answer nobody gave
 const CROWDED = 90 // context window percent where Clawd gets nervous (token-weather's "Compact soon")
 const DESKTOP_CELL_PX = 8 // a desktop cell is about this wide, to size Clawd's picture in cells
-const DESKTOP_RANGE = 40 // on the desktop Clawd strolls this many cells past its caption, no further
+const DESKTOP_RANGE = 40 // in the terminal Clawd strolls this many cells past its caption, no further
+const LANE_RANGE = 110 // and this many on the desktop, where the lane takes all the free room
 // --- the canvas every frame is placed on: Clawd's 24x16 body with its feet at (AX, AY) ---
 const CW = 48
 const CH = 40
@@ -501,37 +501,35 @@ const svgCache: Record<string, string> = {}
 
 /** One clip as an SVG that plays itself: its frames `start..end`, mirrored when `flip`. */
 function svgOf(name: string, flip: boolean, step: number, c = clipOf(name), a = anim(c.sp)): string {
-  const frames = a.frames.slice(c.start, c.end + 1).filter((_, i) => i % step === 0)
-  const n = frames.length
+  const all = a.frames.slice(c.start, c.end + 1).filter((_, i) => i % step === 0)
+  const n = all.length
   const dur = Math.round((n * step * 1000) / c.fps)
   const repeat = c.loop ? 'indefinite' : '1'
-  const groups = frames
-    .map((frame, i) => {
-      const paths: Record<number, string> = {}
-      for (let y = 0; y < CH; y++) {
-        let x = 0
-        while (x < CW) {
-          const v = frame[y * CW + x]!
-          let end = x
-          while (end + 1 < CW && frame[y * CW + end + 1] === v) end++
-          if (v !== 255) paths[v] = (paths[v] ?? '') + `M${x} ${y}h${end - x + 1}v1h-${end - x + 1}z`
-          x = end + 1
-        }
+  // a frame held for a while is drawn once: `from` is the first of its run
+  const shots = all.map((frame, from) => ({ frame, from })).filter(({ frame, from }) => !from || frame.some((v, k) => v !== all[from - 1]![k]))
+  const groups = shots
+    .map(({ frame, from }, i) => {
+      const lines: Record<number, string> = {}
+      for (let y = 0; y < CH; y++) for (let x = 0, end = 0; x < CW; x = end) {
+        const v = frame[y * CW + x]!
+        while (end < CW && frame[y * CW + end] === v) end++
+        if (v !== 255) lines[v] = `${lines[v] ?? ''}M${x} ${y}h${end - x}`
       }
-      const body = Object.entries(paths)
-        .map(([v, d]) => `<path fill="#${a.colors[+v]!.toString(16).padStart(6, '0')}" d="${d}"/>`)
-        .join('')
-      const values = frames.map((_, j) => (j === i ? 'visible' : 'hidden')).join(';')
+      const body = Object.entries(lines).map(([v, d]) => `<path stroke="#${a.colors[+v]!.toString(16).padStart(6, '0')}" d="${d}"/>`).join('')
+      // each says only when it shows
+      const [start, until] = [from, shots[i + 1]?.from ?? n].map(k => +(k / n).toFixed(5))
+      const last = i === shots.length - 1
+      const [values, times] = i === 0 ? ['visible;hidden', `0;${until}`] : last ? ['hidden;visible', `0;${start}`] : ['hidden;visible;hidden', `0;${start};${until}`]
       // a clip played once holds its last frame; the others must hold too, or the first one shows again over it
       const held = c.loop ? '' : ' fill="freeze"'
-      const flipper = n > 1 ? `<animate attributeName="visibility" values="${values}" dur="${dur}ms" calcMode="discrete" repeatCount="${repeat}"${held}/>` : ''
+      const flipper = shots.length > 1 ? `<animate attributeName="visibility" values="${values}" keyTimes="${times}" dur="${dur}ms" calcMode="discrete" repeatCount="${repeat}"${held}/>` : ''
       return `<g visibility="${i === 0 ? 'visible' : 'hidden'}">${flipper}${body}</g>`
     })
     .join('')
   const mirror = flip ? ` transform="translate(${2 * BODY_LEFT + 24} 0) scale(-1 1)"` : ''
   // framed on what shows (the hat's tip to the feet), so a box centred on the text line centres Clawd
   const top = svgTop()
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${CW * PX}" height="${SVG_ROWS * PX}" viewBox="0 ${top} ${CW} ${SVG_ROWS}" shape-rendering="crispEdges"><g${mirror}>${groups}</g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${CW * PX}" height="${SVG_ROWS * PX}" viewBox="0 ${top} ${CW} ${SVG_ROWS}" shape-rendering="crispEdges"><g${mirror}><g transform="translate(0 .5)" stroke-width="1">${groups}</g></g></svg>`
 }
 
 function svg(name: string, flip: boolean): string {
@@ -742,15 +740,15 @@ const CAPTION: Record<Mood, string> = {
   think: 'pensando…',
   search: 'buscando…',
   edit: 'programando…',
-  shell: 'corriendo comandos…',
+  shell: 'probando cosas…',
   agent: 'pidiendo ayuda…',
   work: 'trabajando…',
   idle: 'paseando',
   sleep: 'meditando…',
-  alarm: '⚠ ¡revisá ese comando!',
+  alarm: '⚠ ¡mirá ese comando!',
   ask: 'te está esperando…',
-  watch: 'mirando la repetición',
-  crowded: 'contexto casi lleno · /compact',
+  watch: 'viendo la repetición',
+  crowded: '¡hacé un /compact!',
 }
 const CAPTION_COLOR: Record<Mood, string> = {
   think: '#699acb',
@@ -846,7 +844,6 @@ let note = ''
 let noteUntil = 0
 let noteColor = '#d97757'
 const noteNow = () => (note && clockNow() < noteUntil ? note : '')
-let doing = '' // what the current tool call is about: "editing register.tsx"
 let lastTap = { at: 0, count: 0 }
 let lastBeat = 0 // when Clawd last reacted to a tool call coming back
 let shownMood: Mood = 'idle'
@@ -1137,7 +1134,9 @@ let ball: Ball | null = null
 let ballDrawn = 0
 let throws = 0
 const KICKS = 4
-const BALL_LEFT_MS = 4_000 // how long it lies there once Clawd is done with it
+const BALL_LEFT_MS = 4_000 // how long it lies there when Clawd is not to move, before it rolls away
+const AWAY = 24 // cells per second of the last kick, when it sends it off the stage
+const NEAR_END = 30 // an end further than this many cells is too far: the last kick bursts it instead
 /** Where the ball can go: the lane Clawd strolls in. Nowhere, where Clawd stands still. */
 function ballLane(): [number, number] | null {
   if (desktop) return [1, (rangeRight ?? 0) + Math.ceil((CW * (hudRows.length > 0 ? DESKTOP_HUD_SCALE : DESKTOP_SCALE)) / DESKTOP_CELL_PX) - 1]
@@ -1154,7 +1153,7 @@ function launch(now: number, how: Omit<Throw, 'n'>, kicks: number) {
   if (!lane || lane[1] - lane[0] < 4) return
   const thrown = { ...how, n: ++throws }
   const path = flight(thrown, ...lane)
-  ball = { ...thrown, from: lane[0], to: lane[1], rest: path.at(-1)!.x, still: now + path.length * BALL_STEP, kicks, over: 0 }
+  ball = { ...thrown, from: lane[0], to: lane[1], rest: path.at(-1)!.x, still: now + path.length * BALL_STEP, kicks, over: how.out ? now + (path.length + 3) * BALL_STEP : 0 }
 }
 /** To the ball's side, wait for it to lie still, and kick it. */
 function chase(now: number): Step[] {
@@ -1169,14 +1168,14 @@ function kickBall(now: number) {
   const [left, right] = bodySpan()
   const way = ball.rest >= x + (left + right) / 2 ? 1 : -1
   facing = way
-  if (ball.kicks + 1 >= KICKS) ball = { ...ball, kicks: KICKS, over: now + BALL_LEFT_MS }
+  if (ball.kicks + 1 >= KICKS) launch(now, { x: ball.rest, h: 0, vx: way * AWAY, vy: 3.6, out: (way > 0 ? ball.to - ball.rest : ball.rest - ball.from) <= NEAR_END ? 'side' : 'air' }, KICKS)
   else launch(now, { x: ball.rest, h: 0, vx: way * (7 + 9 * Math.random()), vy: 2.6 + 1.2 * Math.random() }, ball.kicks + 1)
-  if (ball.over) plan = [once(fresh([['excitedPick', 2], ['danceOnce', 2], ['Jumping', 1]]))]
+  if (ball.out) plan = [once(fresh([['excitedPick', 2], ['danceOnce', 2], ['Jumping', 1]]))]
 }
 /** What the layer that draws the ball is told. */
 function ballProps(pixels: boolean) {
   ballDrawn = ball?.n ?? 0
-  return { pixels, ...(ball ? { ball: { n: ball.n, x: ball.x, h: ball.h, vx: ball.vx, vy: ball.vy }, from: ball.from, to: ball.to } : {}) }
+  return { pixels, ...(ball ? { ball: { n: ball.n, x: ball.x, h: ball.h, vx: ball.vx, vy: ball.vy, ...(ball.out ? { out: ball.out } : {}) }, from: ball.from, to: ball.to } : {}) }
 }
 /** Drops a ball at a column of the lane; false where there is no room for one. */
 function throwBall($: Dollar, at: number): boolean {
@@ -1198,7 +1197,11 @@ function throwBall($: Dollar, at: number): boolean {
 /** Advances Clawd by one tick; true when the clip on screen changed. */
 function settle(now: number): boolean {
   if (shot && now >= shot.until) shot = shot.next ? { clip: shot.next, until: now + clipMs(shot.next), job: shot.job } : null
-  if (ball?.over && now >= ball.over) ball = null
+  if (ball?.over && now >= ball.over) {
+    // it never just vanishes: one nobody kicked loses its air by itself
+    if (ball.out) ball = null
+    else launch(now, { x: ball.rest, h: 0, vx: ball.rest - ball.from < ball.to - ball.rest ? 1 : -1, vy: 0, out: 'air' }, KICKS)
+  }
   const mood = moodNow(now)
   if (mood !== shownMood && WORK_MOODS.has(mood) && WORK_MOODS.has(shownMood)) {
     // one tool to the next: Clawd carries on with what it is doing, the next move fits the new job
@@ -1449,7 +1452,7 @@ async function checkNight($: Dollar, now: number) {
  */
 function fitSide(line: SideLine | null, total: number): { segments: Segment[]; width: number } {
   if (!line) return { segments: [], width: 0 }
-  const caption = widthOf(`${nameOf()} ${badge()} · ${songNow() ? `${songNow()} · ` : ''}`) + CAP_ROOM
+  const caption = widthOf(`${nameOf()} ${badge()} · `) + Math.max(widthOf(songNow()), CAP_ROOM)
   const room = total - sizeOf() - PET_ROOM - SIDE_GAP - widthOf(SIDE_SEP) - caption
   for (const segments of [line.full, line.compact]) {
     const width = segments.reduce((w, seg) => w + widthOf(seg.children), 0)
@@ -1779,62 +1782,21 @@ function tick($: Dollar) {
   }
 }
 
-/** "2m" or "1h 5m": how long the turn has run, once it has run long. */
-function elapsed(now: number): string {
-  if (!working || !turnStartedAt || now - turnStartedAt < LONG_TURN_MS) return ''
-  const m = Math.floor((now - turnStartedAt) / 60_000)
-  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`
-}
 const captionNow = () => {
-  const now = clockNow()
   const said = noteNow()
   if (said) return said
   if (shownMood === 'alarm' || shownMood === 'ask') return CAPTION[shownMood]
-  const base = (working && doing) || (shownMood === 'sleep' && night ? 'es tarde… zzz' : shownMood === 'idle' && song?.playing ? 'bailando' : CAPTION[shownMood])
-  const long = elapsed(now)
-  return long ? `${base} · ${long}` : base
+  return shownMood === 'sleep' && night ? 'es tarde… zzz' : shownMood === 'idle' && song?.playing ? 'bailando' : CAPTION[shownMood]
 }
 /** The level won by playing, always beside Clawd's name. */
-const badge = () => `Nivel ${game.level}`
+const badge = () => `Lvl ${game.level}`
 let lineColumns = 160 // the band's width at its last drawing: how much of the song fits
-const songNow = () => (song?.playing ? songLine(song, lineColumns) : '')
-/** What Clawd is up to; nothing while it only strolls to the music, for the song says it. */
-const doingNow = () => (songNow() && !working && !noteNow() && (shownMood === 'idle' || shownMood === 'sleep') ? '' : captionNow())
-const captionText = () => `${nameOf()} ${badge()} · ${[songNow(), doingNow()].filter(Boolean).join(' · ')}`
+/** One thing at a time, so Clawd keeps its room: what it says or needs seen comes before the song, and the song before what it is up to. */
+const songNow = () => (song?.playing && !noteNow() && !['alarm', 'ask', 'crowded'].includes(shownMood) ? songLine(song, lineColumns) : '')
+const doingNow = () => (songNow() ? '' : captionNow())
+const captionText = () => `${nameOf()} ${badge()} · ${songNow() || doingNow()}`
 
-const short = (text: string, n = 28) => (text.length > n ? `${text.slice(0, n - 1)}…` : text)
 const base = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path
-
-/** A few words on what a tool call does, from its input. */
-function describe(tool: string, input: Record<string, unknown>): string {
-  const str = (k: string) => (typeof input[k] === 'string' ? (input[k] as string).trim() : '')
-  const file = str('file_path') || str('notebook_path') || str('path')
-  switch (tool) {
-    case 'Read':
-      return `leyendo ${short(base(file))}`
-    case 'Edit':
-    case 'MultiEdit':
-    case 'NotebookEdit':
-      return `editando ${short(base(file))}`
-    case 'Write':
-      return `escribiendo ${short(base(file))}`
-    case 'Grep':
-      return `buscando "${short(str('pattern'), 20)}"`
-    case 'Glob':
-      return `buscando ${short(str('pattern'), 22)}`
-    case 'Bash':
-      return `corriendo ${short(str('description') || str('command').split('\n')[0] || 'un comando')}`
-    case 'WebFetch':
-      return `abriendo ${short(str('url').replace(/^https?:\/\//, ''))}`
-    case 'WebSearch':
-      return `buscando en la web`
-    case 'Agent':
-    case 'Task':
-      return `pidiendo ayuda a ${short(str('subagent_type') || 'un ayudante', 18)}`
-    default:
-      return tool.startsWith('mcp__') ? `using ${short(tool.split('__').pop() ?? tool, 20)}` : `using ${short(tool, 20)}`
-  }
-}
 
 /** Terminal columns a string takes: East Asian wide and emoji count two. */
 const widthOf = (text: string) =>
@@ -1871,6 +1833,11 @@ async function rename($: Dollar, raw: string): Promise<string> {
 // --- the game: the save, mining, and the backpack's pane ---
 const BAG = 'clawd'
 const CAPTION_ROOM = 28 // the cells kept for what Clawd is doing, whatever it says
+const LANE_CAPTION = 18 // the same on the desktop, where the lane comes first
+const SMALL_CAPTION = 9 // and in a window narrower than SMALL_WINDOW cells, where a longer one is cut short
+const SMALL_WINDOW = 80
+const LETTER = 0.85 // the desktop's letters are this much of a cell wide, on average
+const MENU_CELLS = 11 // the room the menu button takes on the desktop
 const BAG_CELLS = 16 // the room the backpack's button takes at the band's right end
 /** The last button of the panel pressed there, and how many so far. */
 let pressed = { key: '', n: 0 }
@@ -3719,7 +3686,6 @@ export const register: Register = on => {
     turnStartedAt = clockNow()
     asking = 0
     workMood = 'think'
-    doing = ''
     lastActive = clockNow()
     react($, 'startHop')
     kick($)
@@ -3731,7 +3697,6 @@ export const register: Register = on => {
     working = true
     workMood = TOOL_MOOD[e.tool] ?? 'work'
     const input = e as unknown as Record<string, unknown>
-    doing = describe(e.tool, input)
     lastActive = clockNow()
     kick($)
     const ran = await next(e)
@@ -3761,7 +3726,6 @@ export const register: Register = on => {
     const before = levelNow()
     working = false
     lastActive = clockNow()
-    doing = ''
     if (clockNow() - statsReadAt >= STATS_REFRESH_MS) await readTokens($)
     await countTokens($, turnTokens(e.usage))
     const level = levelNow()
@@ -3858,7 +3822,6 @@ export const register: Register = on => {
       const [music, doing] = [songNow(), doingNow()]
       return [
         ...(music ? [<Text color="#77c3ab">{music}</Text>] : []),
-        ...(music && doing ? [<Text dimColor> · </Text>] : []),
         ...(doing ? [<Text color={color}>{doing}</Text>] : []),
       ]
     }
@@ -3932,11 +3895,12 @@ export const register: Register = on => {
       const widthOfRuns = (segments: Segment[]) => segments.reduce((w, seg) => w + widthOf(seg.children), 0)
       // the text gets a room that does not depend on what it says now, so the lane keeps its size and
       // its place beside the menu's button: a longer caption takes the free space, then is cut short
-      const textCells = (segments: Segment[]) => (segments.length ? 8 * Math.ceil((widthOfRuns(segments) + 3) / 8) : 0) + widthOf(`${nameOf()} ${badge()} · `) + CAPTION_ROOM + 2
-      const readout = sideCache ? (textCells(sideCache.full) + petCells + 12 + BAG_CELLS <= total ? sideCache.full : sideCache.compact) : []
-      // the lane is what that room leaves, up to DESKTOP_RANGE cells of stroll
+      const hudCells = 8 * Math.ceil(hudRows.reduce((w, row) => w + widthOfRuns(row) + 3, 0) / 8)
+      const textCells = (segments: Segment[]) => Math.max(hudCells, (segments.length ? 8 * Math.ceil((widthOfRuns(segments) + 3) / 8) : 0) + Math.ceil(LETTER * (widthOf(`${nameOf()} ${badge()} · `) + (total < SMALL_WINDOW ? SMALL_CAPTION : LANE_CAPTION))))
+      const readout = sideCache ? (textCells(sideCache.full) + petCells + 12 + MENU_CELLS <= total ? sideCache.full : sideCache.compact) : []
+      // the lane is what that room leaves, up to LANE_RANGE cells of stroll
       minX = 0
-      rangeRight = Math.max(0, Math.min(DESKTOP_RANGE, total - textCells(readout) - petCells - 2 - BAG_CELLS))
+      rangeRight = Math.max(0, Math.min(LANE_RANGE, total - textCells(readout) - petCells - 2 - MENU_CELLS))
       keepInRange()
       desktop = { at: Math.round(x), caption: captionText() }
       const [laneWide, laneTall] = [Math.round((rangeRight + petCells) * 8.4), hudRows.length > 0 ? Math.round(LANE_PX * 1.7) : LANE_PX]

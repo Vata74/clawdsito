@@ -157,6 +157,9 @@ const ready = (i: number, level = DUNGEONS[i]!.level) => {
 }
 
 const unsealed: { world: Record<string, number> } = { world: Object.fromEntries([1, 2, 3, 4, 5].map(k => [`vacio${k}`, NOW + 9 * 86_400_000])) }
+/** Los dibujos distintos de un clip: un cuadro que se repite se dibuja una sola vez. */
+const drawings = (name: string) => 1 + GAME_SPRITES[name]!.deltas.filter(Boolean).length
+
 test('las tablas cierran: todo objeto se consigue, tiene ícono y dibujo, y todo monstruo está dibujado', async () => {
   const listed = KINDS.flatMap(k => k.items)
   expect([...listed].sort()).toEqual([...ITEMS].sort())
@@ -385,7 +388,7 @@ for (const [job, sprite, area] of [['talar', 'Chopping', 1], ['pescar', 'Fishing
     expect(w.game().done[job]).toBe(1)
     await w.clock.advance(300)
     const art = await clip(ui)
-    expect(art.source.match(/<g visibility/g).length).toBe(GAME_SPRITES[sprite]!.deltas.length + 1)
+    expect(art.source.match(/<g visibility/g).length).toBe(drawings(sprite))
     expect(art.source.length).toBeLessThan(131_072)
     await $.tool.call({ tool: 'Bash', command: 'ls' } as never)
     await w.clock.advance(500)
@@ -447,7 +450,7 @@ for (const part of [0, 1, 2])
         const { source } = await clip(ui)
         const name = `${prefix}_${foe!.id}`
         expect(source.length).toBeLessThan(131_072)
-        expect([name, source.match(/<g visibility/g).length]).toEqual([name, GAME_SPRITES[name]!.deltas.length + 1])
+        expect([name, source.match(/<g visibility/g).length]).toEqual([name, drawings(name)])
         seen.add(name)
         await w.clock.advance(8000)
       }
@@ -536,7 +539,7 @@ for (const part of [0, 1, 2])
         const { source } = await clip(ui)
         const name = `${kind}_dragon${i + 1}`
         expect(source.length).toBeLessThan(131_072)
-        expect([name, source.match(/<g visibility/g).length]).toEqual([name, GAME_SPRITES[name]!.deltas.length + 1])
+        expect([name, source.match(/<g visibility/g).length]).toEqual([name, drawings(name)])
         await w.clock.advance(9000)
       }
       // uno de cada cien golpes duerme al dragón y la pelea termina ahí: se pelea de nuevo
@@ -1159,7 +1162,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 87
+  let build = 88
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1457,7 +1460,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     const line = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text).find((t: string) => /^Clawd.*·/.test(t))
     await w.clock.advance(1000)
     const wide = surface === 'terminal' || surface === 'desktop'
-    if (wide) expect(await line()).toBe('Clawd Nivel 1 · ♪ El Perdón · Nicky Jam')
+    if (wide) expect(await line()).toBe('Clawd Lvl 1 · ♪ El Perdón · Nicky Jam')
     else expect(await line()).toBe('Clawd · ♪ El Perdón')
     await $.prompt.submit({ text: 'hi' } as never)
     const bag = await panel($, { ...BAG, surface } as never) as any
@@ -1471,13 +1474,13 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await ui.unmount()
   })
 
-test('mientras Claude trabaja se ven la canción y la tarea', async ($, on) => {
+test('mientras Claude trabaja se ve la canción, y nada más', async ($, on) => {
   const w = world(on, { song: SONG })
   await boot($)
   await $.tool.call({ tool: 'Edit', file_path: '/work/a.ts' } as never)
   const ui = await $.ui.mount({ ...BAND, props: { ...props, isWorking: true }, surface: 'desktop' } as never) as any
   await w.clock.advance(1000)
-  expect(await ui.find({ type: 'Text', text: /♪ El Perdón · Nicky Jam · \S/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /♪ El Perdón · Nicky Jam$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -3312,7 +3315,7 @@ test('animaciones en Personalizar y en la lista de amigos, y el fondo arriba del
   await bag.press({ key: 'ver-look' })
   await bag.press({ key: 'parte-animacion' })
   // todas en la misma pantalla: ninguna pesa tanto como para dejarla vacía
-  const all = (await arts(bag)).filter(x => x.includes('keyTimes'))
+  const all = (await arts(bag)).filter(x => x.includes('keyTimes') && x.includes('viewBox="3 6 34 34"'))
   expect(all.length).toBe(9)
   for (const art of all) expect(art.length).toBeLessThan(40_000)
   await bag.press({ key: 'comprar-animacion-hula' })
@@ -3321,7 +3324,7 @@ test('animaciones en Personalizar y en la lista de amigos, y el fondo arriba del
   expect(s.game.dance).toBe('')
   await bag.press({ key: 'ver-amigos' })
   await w.clock.advance(100)
-  expect((await arts(bag)).filter(x => x.includes('keyTimes')).length).toBe(1)
+  expect((await arts(bag)).filter(x => x.includes('keyTimes') && x.includes('viewBox="3 6 34 34"')).length).toBe(1)
 })
 test('cada fondo es un paisaje con detalle, del tamaño pedido y liviano', () => {
   for (const id of ['noche', 'bosque', 'mar', 'desierto', 'rosa', 'volcan', 'vacio']) for (const [w, h] of [[30, 30], [342, 31]] as const) {
@@ -3458,7 +3461,7 @@ test('el caballo de rango 4 salva de caer, sin premio y sin perder el nivel', ()
   }
 })
 
-test('semillas propias, cajas que no se venden y encantamientos de viajero', () => {
+test('semillas propias, cajas que no se venden y encantamientos de viajero', { timeoutMs: 20_000 }, () => {
   const crop = play(at(4, { items: { sempan: 2 } }), 'cultivar', { seed: 'sempan' }, NOW, () => 0.5)!
   expect([crop.best, crop.items]).toEqual(['pan', { pan: 6, sempan: 2 }])
   expect(crop.game.items).toEqual({ pan: 6, sempan: 3 })

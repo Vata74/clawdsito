@@ -62,7 +62,7 @@ const boot = ($: Engine) => $.session.start({ surface: 'terminal', isInteractive
 const pet = ($: Engine, args: string) => $.command.run({ command: 'pet', args } as never)
 const spriteOf = (b: Blit) => b.source?.file?.match(/frames\/([^/]+)\//)?.[1]
 const caption = async (ui: { find: (q: object) => Promise<{ text?: string } | undefined> }) =>
-  (await ui.find({ type: 'Text', text: /Nivel \d+ · / }))?.text ?? ''
+  (await ui.find({ type: 'Text', text: /Lvl \d+ · / }))?.text ?? ''
 /** The left edge of Clawd's picture box on the terminal. */
 const pictureLeft = async (ui: { findAll: (q: object) => Promise<any[]> }) => {
   const box = (await ui.findAll({ type: 'Box' })).find(b => b.props.position === 'absolute' && b.children?.[0]?.type === 'Image')
@@ -99,7 +99,7 @@ test('the range follows the width, and a walk cut short by a resize does not get
   await ui.unmount()
 })
 
-test('on the desktop Clawd strolls a lane after the text: at most 40 cells, less when the window is narrow', async ($, on) => {
+test('on the desktop Clawd strolls a lane beside the menu: at most LANE_RANGE cells, less when the window is narrow', async ($, on) => {
   const { clock } = world(on)
   await boot($)
   // Clawd's spot: the left of the absolute Box it floats in, inside its lane
@@ -118,10 +118,10 @@ test('on the desktop Clawd strolls a lane after the text: at most 40 cells, less
     return { left, fixed }
   }
   const wide = await spot(220)
-  // narrow enough that the window, not DESKTOP_RANGE, ends the lane (at 90 a short caption still leaves 40)
+  // narrow enough that the window, not LANE_RANGE, ends the lane
   const narrow = await spot(60)
   expect(wide.left).toBeGreaterThan(20)
-  expect(wide.left).toBeLessThanOrEqual(40)
+  expect(wide.left).toBeLessThanOrEqual(110)
   expect(narrow.left).toBeLessThan(wide.left)
   expect(wide.fixed).toBeGreaterThanOrEqual(1)
 })
@@ -251,13 +251,13 @@ test('Clawd waves when Claude waits on a permission prompt', async ($, on) => {
   await ui.unmount()
 })
 
-test('a long turn shows how long it has run', async ($, on) => {
+test('a long turn keeps a short caption: no clock, no file names', async ($, on) => {
   const { clock } = world(on)
   await boot($)
   await $.prompt.submit({ text: 'hi' } as never)
   const ui = await $.ui.mount(band(160, 'terminal', true))
   await clock.advance(150_000)
-  expect(await caption(ui)).toMatch(/· 2m/)
+  expect(await caption(ui)).toMatch(/^Clawd Lvl 1 · [^·]{1,20}$/)
   await ui.unmount()
 })
 
@@ -324,7 +324,7 @@ test('the title rides beside the name, all the time', async ($, on) => {
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount(band(160, surface))
     await clock.advance(300)
-    expect(await caption(ui)).toMatch(/^Clawd Nivel 1 · /)
+    expect(await caption(ui)).toMatch(/^Clawd Lvl 1 · /)
     await ui.unmount()
   }
 })
@@ -438,15 +438,29 @@ test('la pelota: cae donde se toca, Clawd la corre, la patea y al final se va', 
   await ui.pointer({ type: 'down', x: 30, y: 0, button: 'left' } as never)
   const seen = new Set<number>()
   let gone = false
+  let left = false
   for (let i = 0; i < 900 && !gone; i++) {
     await clock.advance(100)
     const { ball, from, to } = await layer()
+    left ||= !!(ball as { out?: string } | undefined)?.out
     if (ball) { seen.add(ball.n); expect(ball.x >= from && ball.x <= to).toBe(true) } else gone = true
   }
-  expect([seen.size, gone]).toEqual([4, true])
+  // cuatro caídas dentro del carril y la última patada, que la saca
+  expect([seen.size, gone, left]).toEqual([5, true, true])
 })
 
+test('desinflada: tiembla, sube en zigzag cada vez más chica y sale por arriba sin pasarse de los costados', () => {
+  for (const [x, vx] of [[50, 24], [2, -24], [112, 24]] as const) {
+    const path = flight({ n: 1, x, h: 0, vx, vy: 3.6, out: 'air' }, 1, 113)
+    expect([path[0]!.h, path.at(-1)!.h > 1.5, path.at(-1)!.size! < 0.4]).toEqual([0, true, true])
+    expect(path.slice(12).every(p => p.x >= 1 && p.x <= 113)).toBe(true)
+  }
+})
 test('el vuelo de la pelota no se sale del carril y termina quieta', () => {
+  for (const vx of [24, -24, 10, -10]) {
+    const path = flight({ n: 1, x: 50, h: 0, vx, vy: 3.6, out: 'side' }, 1, 113)
+    expect([path.at(-1)!.x < 0 || path.at(-1)!.x > 114, path.every(p => p.h >= 0 && p.h <= 1)]).toEqual([true, true])
+  }
   for (let i = 0; i < 200; i++) {
     const path = flight({ n: 1, x: 3 + (i % 30), h: i % 2, vx: (i % 41) - 20, vy: (i % 5) }, 2, 36)
     expect(path.every(p => p.x >= 2 && p.x <= 36 && p.h >= 0 && p.h <= 1)).toBe(true)

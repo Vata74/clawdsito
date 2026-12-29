@@ -18,7 +18,7 @@ const engine = (on: Parameters<Parameters<typeof test>[1] & ((...a: any[]) => an
 
 const caption = async ($: Engine) => {
   const ui = await $.ui.mount(BAND)
-  const found = await ui.find({ type: 'Text', text: /Nivel / })
+  const found = await ui.find({ type: 'Text', text: /Lvl / })
   await ui.unmount()
   return found?.text ?? ''
 }
@@ -27,9 +27,9 @@ test('the caption says what Claude is doing', async ($, on) => {
   engine(on)
   await $.prompt.submit({ text: 'hi' } as never)
   await $.tool.call({ tool: 'Edit', file_path: '/repo/src/register.tsx', old_string: 'a', new_string: 'b' } as never)
-  expect(await caption($)).toContain('editando register.tsx')
+  expect(await caption($)).toMatch(/· programando…$/)
   await $.tool.call({ tool: 'Bash', command: 'ls -la', description: 'List files' } as never)
-  expect(await caption($)).toContain('corriendo List files')
+  expect(await caption($)).toMatch(/· probando cosas…$/)
 })
 
 test('a click on Clawd pats it; one beside it throws the ball', async ($, on) => {

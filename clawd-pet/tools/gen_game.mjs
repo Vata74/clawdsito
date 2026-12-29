@@ -209,6 +209,24 @@ const ICONS = {
   toxico: { art: ['...ppp...', '.pplpppP.', '.plllppP.', 'ppplppPPP', 'ppppppPPP', 'plpppllPP', '.ppppllP.', '.pppPPPP.', '...PPP...'], key: { p: 'plumLight', P: 'plum', l: 'leafLight' } },
   verde: { art: ['...ggg...', '.ggbbggg.', '.gbbbbgG.', 'gggbbbbGG', 'ggggbbGGG', 'bbggggGGG', '.bbgggGG.', '.bbbgGGG.', '...bGG...'], key: { g: 'leaf', G: 'leafDark', b: 'sky' } },
   planetaepico: { art: ['...sss...', '.ssyyyyg.', '.syyyygg.', 'wwyyyyggw', 'ywwwwwwwg', 'yyyyyyggg', '.yyyyggg.', '.yyygggg.', '...ggg...'], key: { s: 'sparkLight', y: 'spark', g: 'goldDark', w: 'gemLight' } },
+  acuatico: { art: ['...bbb...', '.bwwbbbb.', '.bbbbbwl.', 'bbbwwwbbl', 'bwwbbbbbl', 'bbbbbbwll', '.bbwwbbl.', '.bbbbbll.', '...lll...'], key: { b: 'water', w: 'waterLight', l: 'waterDark' } },
+  cuantico: { art: ['...ppw...', '.pwpppPw.', '.pppwpPP.', 'wppywyppP', 'ppywwwypP', 'pppywyPPw', '.pwpppPP.', '.wppPPwP.', '...PwP...'], key: { p: 'plum', P: 'plumDark', w: 'gemLight', y: 'jelly' } },
+  modulocopia: { art: ['.m.m.m.', 'ggggggg', 'gwwggGg', 'gwyygGg', 'ggyygGg', 'gggggGg', 'GGGGGGG', '.m.m.m.'], key: { m: 'metal', g: 'leafLight', G: 'leaf', w: 'gemLight', y: 'spark' } },
+  modulotrabajo: { art: ['.m.m.m.', 'ggggggg', 'gwwggGg', 'gwyygGg', 'ggyygGg', 'gggggGg', 'GGGGGGG', '.m.m.m.'], key: { m: 'metal', g: 'water', G: 'waterDark', w: 'gemLight', y: 'spark' } },
+  modulocalidad: { art: ['.m.m.m.', 'ggggggg', 'gwwggGg', 'gwyygGg', 'ggyygGg', 'gggggGg', 'GGGGGGG', '.m.m.m.'], key: { m: 'metal', g: 'orange', G: 'orangeDark', w: 'gemLight', y: 'spark' } },
+  moduloahorro: { art: ['.m.m.m.', 'ggggggg', 'gwwggGg', 'gwyygGg', 'ggyygGg', 'gggggGg', 'GGGGGGG', '.m.m.m.'], key: { m: 'metal', g: 'jelly', G: 'jellyDark', w: 'gemLight', y: 'spark' } },
+  perla: { art: ['..wwww..', '.wwwppp.', 'wwwppppP', 'wwpppppP', 'wpppppPP', 'ppppppPP', '.ppPPPP.', '..PPPP..'], key: { w: 'gemLight', p: 'jellyLight', P: 'plumLight' } },
+  babaalien: { art: ['...ll....', '..lggg...', '..lggg.g.', '.lgwwgg..', '.gwkkwgd.', 'lgwkkwggd', 'ggdwwdggd', 'ggggggggd', '.ddddddd.'], key: { l: 'leafLight', g: 'leaf', d: 'leafDark', w: 'gemLight', k: 'eye' } },
+  cacaalien: { art: ['....l....', '...ll....', '..lggg...', '..ggggd..', '.lgggggd.', '.ggggggd.', 'lgkggkggd', 'ggggggggd', '.ddddddd.'], key: { l: 'plumLight', g: 'plum', d: 'plumDark', k: 'gemLight' } },
+  comprimido: { art: ['.wwwwwww.', 'wbbkbbkbB', 'bmmmmmmmB', 'bbkbbbkbB', 'kbbbkbbkB', 'bbkbbkbbB', 'bmmmmmmmB', 'bkbbkbbbB', '.BBBBBBB.'], key: { w: 'trout', b: 'wood', B: 'woodDark', k: 'woodDark', m: 'metal' } },
+  cajagalactica: { art: ['.ppppppp.', 'pwppppwpP', 'ppppyppPP', 'kkkyyykkk', 'pppyyyppP', 'pwppypppP', 'ppppppwpP', 'pppwppppP', '.PPPPPPP.'], key: { p: 'plum', P: 'plumDark', k: 'coalDark', y: 'spark', w: 'gemLight' } },
+  recolectora: { art: ['....r....', '..mmmmm..', '.mwbbbwM.', '.mbbbbbM.', 'kkkkkkkkk', '.mmyymmM.', '.m.mMm.M.', 'm..mMm..M', 'm..lll..M'], key: { r: 'red', m: 'metal', M: 'metalDark', w: 'gemLight', b: 'sky', k: 'metalDark', y: 'spark', l: 'leafLight' } },
+  bananaradiactiva: { art: ['......kk.', '.....ggk.', '.....ggG.', '....lggG.', 'l..lggG..', 'glllggG..', '.ggggG..l', '..GGG..l.', 'l........'], key: { k: 'woodDark', g: 'leafLight', l: 'sparkLight', G: 'leaf' } },
+  jugoacido: { art: ['...kk..', '...kk..', '..w..w.', '..w..w.', '.wllllw', 'wlgggGw', 'wgglgGw', 'wgggGGw', '.wwwww.'], key: { k: 'wood', w: 'gemLight', l: 'leafLight', g: 'leaf', G: 'leafDark' } },
+  ladrillo: { art: ['..llllll.', '.llllllgG', 'ggggggggG', 'gkggggkgG', 'gggkkgggG', 'gkggggkG.', 'GGGGGGG..'], key: { l: 'leafLight', g: 'leaf', G: 'leafDark', k: 'plum' } },
+  galletapesada: { art: ['..mmmm..', '.mwmmmM.', 'mmmkmmMM', 'mkmmmkmM', 'mmmmmmmM', 'mmkmmkMM', '.mmmmMM.', '..MMMM..'], key: { m: 'metal', M: 'metalDark', w: 'gemLight', k: 'plumDark' } },
+  espadaalien: { art: ['.......ll', '......lwg', '.....lwg.', '....lwg..', '.p.lwg...', '..plg....', '..kpp....', '.kk..p...', 'kk.......'], key: { l: 'leafLight', w: 'gemLight', g: 'leaf', p: 'plum', k: 'plumDark' } },
+  armaduraalien: { art: ['ll.....ll', 'lgg...ggG', 'lgggggggg', '.ggpwpgG.', '.ggwpwgG.', '.gggpggG.', '.gggggGG.', '..gggGG..', '...GGG...'], key: { l: 'leafLight', g: 'leaf', G: 'leafDark', p: 'plum', w: 'plumLight' } },
   capsula: { art: ['.mmmmm.', '..www..', '.w...w.', '.wyyyw.', '..wyw..', '.w.y.w.', '.wyyyw.', '..www..', '.mmmmm.'], key: { m: 'metal', w: 'sky', y: 'spark' } },
   lingote: { art: ['..wwwwww.', '.wyyyyyg.', 'wyyyyygg.', 'yyyyyyggg', 'yyyyyyggg', 'gggggggg.'], key: { w: 'sparkLight', y: 'spark', g: 'goldDark' } },
   combustible: { art: ['.kkk..k.', '.k.k.k..', 'rrrrrr..', 'rwrrwR..', 'rrwwrR..', 'rrwwrR..', 'rwrrwR..', 'rrrrrR..', 'RRRRRR..'], key: { r: 'red', R: 'redDark', w: 'gemLight', k: 'eye' } },
@@ -449,6 +467,7 @@ const SHAPES = {
   arpia: { up: 4, art: ['g...hhhh...g', 'gg.hssssh.gg', 'ggghksskhggg', 'dggghsshgggd', '.dggssssggd.', '..d.sggs.d..', '....gggd....', '....yy.y....', '...y..y.....'], alt: ['....hhhh....', '...hssssh...', '...hksskh...', '.ggghsshggg.', 'gggdssssdggg', 'gd..sggs..dg', 'd...gggd...d', '....yy.y....', '...y..y.....'] },
   caballero: { art: ['..l.k.k....', '.....k.....', '..mmmmmM...', '.mmbbbbMM.w', '.m.bbbbBM.w', 'm..mmmMMMmw', 'k..bbbbB.yy', '...mmmMM..k', '...mm.MM...', '...mm.MM...', '..kkk.kkk..'], step: ['...mm.MM...', '..mm...MM..', '..kkk..kkk.'] },
   medusa: { up: 4, art: ['...llll....', '..lggggg...', '.lggggggd..', 'lggkggkggd.', 'lggkggkggd.', 'gggggggggd.', 'd.g.d.g.d..', 'g..g.g..g..', '.g.d..g.d..', 'g...g..g...'], step: ['.d.g.d.g...', 'g..g..g..g.', 'd.g..g.d...', '..g.g...g..'] },
+  marciano: { art: ['y........y', '.d......d.', '..lgggggd.', '.lggggggdd', '.gkkggkkgd', '.gkkkkkkgd', '.ggkkkkggd', '..gggggdd.', '...gwwgd..', '....bb....', '..gbbbbg..', '.g.bbbB.g.', '...g..g...', '..gg..gg..'], step: ['...g..g...', '...gg.gg..'] },
 }
 const kin = (shape, key) => ({ ...SHAPES[shape], key: { k: 'eye', ...key } })
 const MONSTERS = {
@@ -491,6 +510,9 @@ const MONSTERS = {
   cuervo: kin('arpia', { h: 'red', s: 'coalLight', g: 'coal', d: 'coalDark', y: 'orange' }),
   androide: kin('robot', { y: 'gem', l: 'gemLight', g: 'plumLight', d: 'plumDark', r: 'gem' }),
   paradoja: kin('medusa', { l: 'gemLight', g: 'coalLight', d: 'coalDark' }),
+  marciano: kin('marciano', { y: 'red', l: 'leafLight', g: 'leaf', d: 'leafDark', w: 'redDark', b: 'plum', B: 'plumDark' }),
+  gris: kin('marciano', { y: 'spark', l: 'gemLight', g: 'metal', d: 'metalDark', w: 'coal', b: 'water', B: 'waterDark' }),
+  babosa: kin('baba', { l: 'gemLight', g: 'plumLight', d: 'plum' }),
   doble: kin('caballero', { l: 'gem', k: 'gemDark', m: 'spark', M: 'goldDark', b: 'gem', B: 'gemDark', w: 'gemLight', y: 'red' }),
 }
 const monster = name => (g, t) => {
@@ -610,6 +632,7 @@ const BEASTS = {
   golem5: O('golem', ['sparkLight', 'spark', 'goldDark', 'water', 'waterDark']), hidra4: O('hidra', ['sparkLight', 'trout', 'troutDark']),
   ogro6: O('ogro', ['spark', 'red', 'redDark', 'coal', 'coalDark']), bestia3: O('bestia', ['orange', 'coal', 'coalDark'], false, C.red),
   santevil: O('ogro', ['leafLight', 'leaf', 'leafDark', 'red', 'redDark']),
+  cefalopodo: O('kraken', ['gemLight', 'sky', 'skyDark']), coloso: O('golem', ['jellyLight', 'plum', 'plumDark', 'leafLight', 'leaf']), araneon: O('arana', ['sparkLight', 'orange', 'orangeDark', 'plum']),
   kraken3: O('kraken', ['plumLight', 'plumDark', 'coalDark']), ogro7: O('ogro', ['gemLight', 'metal', 'metalDark', 'plum', 'plumDark'], true),
 }
 const DRAGONS = [

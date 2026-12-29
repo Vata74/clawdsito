@@ -6,9 +6,9 @@ import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
 import { CANDY, leastIn, dungeonOf, mostIn } from './dragons.ts'
 import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent, isMeet, meetChance, phraseOf, saidRight } from './events.ts'
-import { leftToAscend, WAVES_AREA } from './deep.ts'
-import { BOARD, canStep, dragonLife, farFrom, fireHit, fitted, GALAXY, GOLD_SHOP, type GoldId, isPlanet, MODS, type Place, pointsTop, shipChance, type Space, type Step as SpaceStep, tookToday, WORLDS, worldAt } from './galaxy.ts'
-import { nextSpace, spaceHere, spaceReady } from './game.ts'
+import { canCookSpace, leftToAscend, PRESS, WAVES_AREA } from './deep.ts'
+import { BOARD, canStep, dragonLife, extraOf, farFrom, type Fitting, fireHit, fitted, fodder, GALAXY, GOLD_SHOP, type GoldId, isPlanet, MODS, nearTop, type Place, pointsTop, type Polish, polishCost, quantumAt, type Recipe, RECIPE_NAMES, RECIPES, RIG, RIG_PARTS, rigAt, shipChance, slotsOf, type Space, type Step as SpaceStep, type Stuff, tookToday, WIDE, WORLDS, worldAt } from './galaxy.ts'
+import { nextSpace, soloSpace, spaceHere, spaceReady } from './game.ts'
 import { beast, type Blow, BLOWS, canForge, ETERNAL, ETERNAL_WINS, eternalBoost, eternalHit, eternalLife, eternalOf, forgeCost, forgeOdds, MILESTONE, openCost, setTier, tierOfStep } from './eternity.ts'
 import { ALCHEMY, BANK, bankBoost, bankGoal, type Brew, BREW_NAMES, BREWS, brewOn, coolBoost, HARD, lastWave, TRAVEL_GIFTS, type TravelGift, ULTRA, type UltraMove, VOID, voidCost, WAVES, WAYS, WED } from './extras.ts'
 import { LOTTERY, roundEnds, ticketsOf } from './lottery.ts'
@@ -1882,6 +1882,9 @@ function jot($: Dollar, kind: Tale['kind'], text: string, bits: (Bit | false)[] 
 }
 const coinsBit = (n: number): Bit | false => n > 0 && [`+${num(n)} monedas`, 'monedas']
 const xpBit = (n: number): Bit | false => n > 0 && [`+${num(n)} XP`, 'xp']
+const stuffBits = (x?: Stuff): Bit[] => !x ? [] : [
+  ...(x.goo ? [[`+${x.goo} de baba alienígena`, 'cosa'] as Bit] : []), ...(x.dung ? [[`+${x.dung} de caca alienígena`, 'cosa'] as Bit] : []), ...(x.boxes ? [['+1 caja galáctica', 'cosa'] as Bit] : []),
+]
 const itemBits = (items: Record<string, number>, sign = '+'): Bit[] => (Object.entries(items) as [Item, number][]).map(([item, n]) => [`${sign}${countOf(item, n, num(n))}`, 'cosa'])
 /** What Christmas added to a play. */
 const foundBits = (found?: Found): Bit[] => !found ? [] : [
@@ -1944,14 +1947,14 @@ async function goTrip($: Dollar, kind: 'cazar' | 'aventura', together = false): 
   const drop = listItems(items)
   const found = Object.keys(items)[0]
   void jot($, kind === 'cazar' ? 'batalla' : 'aventura', died ? `Cayó contra ${foe.name}` : `Venció a ${foe.name}`, [
-    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), out.epic && (['+1 épica', 'cosa'] as Bit), out.flames && ([`+${out.flames} ${out.flames === 1 ? 'llama' : 'llamas'}`, 'cosa'] as Bit), out.fuel && ([`+${out.fuel} de combustible`, 'cosa'] as Bit), ...itemBits(items), ...foundBits(out.found)]),
+    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), out.epic && (['+1 épica', 'cosa'] as Bit), out.flames && ([`+${out.flames} ${out.flames === 1 ? 'llama' : 'llamas'}`, 'cosa'] as Bit), out.fuel && ([`+${out.fuel} de combustible`, 'cosa'] as Bit), ...stuffBits(out.stuff), ...itemBits(items), ...foundBits(out.found)]),
   ])
   act($, `${kind === 'cazar' ? 'Hunt' : 'Win'}_${foe.id}`, died ? 'Dizzy' : found ? `Loot_${found}` : 'startHop', kind === 'cazar' ? 'cazando…' : 'de aventura…', () => {
     say($, died ? 'uf, me ganó' : `+${num(coins)} monedas${drop ? ` +${drop}` : ''}${foundText(out.found)}`, died ? '#e06c5a' : '#77c3ab', 5000)
     leveled($, out.was)
   })
   if (died) return `${nameOf()} se cruzó con ${foe.name}, que le sacó ${lost}, y no aguantó. ${out.game.level < out.was ? `Bajó a nivel ${out.game.level}.` : 'Perdió la experiencia que llevaba.'}`
-  return `${nameOf()} venció a ${foe.name} y perdió ${lost} de vida. +${num(coins)} monedas, +${num(xp)} de experiencia${drop ? `, +${drop}` : ''}. Le queda ${out.game.life} de ${maxLife(out.game)} de vida.`
+  return `${nameOf()} venció a ${foe.name} y perdió ${lost} de vida. +${num(coins)} monedas, +${num(xp)} de experiencia${drop ? `, +${drop}` : ''}${stuffBits(out.stuff).map(b => `, ${b[0]}`).join('')}. Le queda ${out.game.life} de ${maxLife(out.game)} de vida.`
 }
 
 const IN_WAVES = 'Está en la misión épica. Primero hay que seguir o retirarse, desde Retos.'
@@ -2002,9 +2005,9 @@ async function goWork($: Dollar, job: Job): Promise<string> {
     return playError || (game.fight ? busy() : tierOf(job, reachOf(game)) < 0 ? `${label} se abre en el área ${tiers[0]}. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `${nameOf()} está descansando. Puede volver a trabajar en ${clockText(wait)}.` : FULL)
   }
   const got = listItems(haul.items) || `${num(haul.coins)} monedas`
-  void jot($, 'trabajo', label, [coinsBit(haul.coins ?? 0), ...itemBits(haul.items ?? {}), ...foundBits(haul.found)], haul.best)
+  void jot($, 'trabajo', label, [haul.lots && ['Cinco veces más', 'xp'], coinsBit(haul.coins ?? 0), ...itemBits(haul.items ?? {}), ...foundBits(haul.found)], haul.best)
   act($, clip, `Loot_${haul.best}`, doing, () => say($, `+${got}${foundText(haul.found)}`, '#77c3ab', 6000))
-  return `${nameOf()} trajo ${got}.`
+  return `${nameOf()} trajo ${got}.${haul.lots ? ' El módulo obrero lo hizo valer por cinco.' : ''}`
 }
 
 async function goFarm($: Dollar): Promise<string> {
@@ -2224,8 +2227,8 @@ function fightEnded($: Dollar, old: Seen) {
   if (!f || f.id <= old.duo) return
   const { won, coins } = f
   if (f.space) {
-    const { level, capsules, gold, epic } = f.space
-    void jot($, 'dragon', won ? `Con ${friendOf(f.other)}, venció el calabozo ${level} de la GALAXIA` : `Con ${friendOf(f.other)}, cayó en el calabozo ${level} de la GALAXIA`, won ? [[`+${num(capsules)} cápsulas`, 'cosa'], [`+${num(gold)} de oro`, 'cosa']] : [], 'nave', `duo-${f.id}`)
+    const { level, capsules, gold, epic, pearls } = f.space
+    void jot($, 'dragon', won ? `Con ${friendOf(f.other)}, venció el calabozo ${level} de la GALAXIA` : `Con ${friendOf(f.other)}, cayó en el calabozo ${level} de la GALAXIA`, won ? [[`+${num(capsules)} cápsulas`, 'cosa'], [`+${num(gold)} de oro`, 'cosa'], pearls > 0 && [`+${pearlText(pearls)}`, 'cosa']] : [], 'nave', `duo-${f.id}`)
     react($, won ? or('confettiCine', 'startHop') : 'Dizzy')
     return tell($, won ? `¡${nameOf()} y ${friendOf(f.other)} vencieron el calabozo ${level}! +${num(capsules)} cápsulas y +${num(gold)} de oro.` : `El calabozo ${level} les ganó. ${f.text}`)
   }
@@ -2547,17 +2550,43 @@ async function goVoid($: Dollar) {
 }
 let aim: Place | null = null // the place of the map being looked at
 let spaceOver = '' // how the last thing done there went
+let spaceTab: 'mapa' | 'modulos' | 'recetas' = 'mapa'
+let tuning = 0 // the module being improved
+const comma = (n: number) => String(n).replace('.', ',')
+const modText = (kind: keyof typeof MODS, n: number) => `+${comma(n)}${kind === 'vida' ? '' : '%'} ${MODS[kind].gives}`
+const pearlText = (n: number) => `${n} ${n === 1 ? 'perla' : 'perlas'}`
 const SPACE_DOT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 26 26"><circle cx="13" cy="13" r="1" fill="#77777a"/></svg>'
-async function goSpace($: Dollar, act: 'volar' | 'juntarGalaxia' | 'modulo' | 'ponerModulo' | 'comprarOro' | 'capsulas' | 'entrarGalaxia' | 'pasoGalaxia', args: Record<string, unknown> = {}) {
+async function goSpace($: Dollar, act: 'volar' | 'juntarGalaxia' | 'modulo' | 'ponerModulo' | 'comprarOro' | 'capsulas' | 'entrarGalaxia' | 'pasoGalaxia' | 'mejorarModulo' | 'recolectora' | 'comprimir' | 'cajaGalaxia' | 'recetaGalaxia', args: Record<string, unknown> = {}) {
   const out = await trade($, act, args)
   if (!out) return
   if (act === 'volar') { aim = null; spaceOver = ''; return react($, 'startHop') }
   if (act === 'juntarGalaxia') {
-    spaceOver = `Juntó ${num(out.capsules)} cápsulas y ${num(out.gold)} de oro${out.free ? ', sin gastar la visita' : ''}.`
-    void jot($, 'trabajo', 'Juntó en la GALAXIA', [[`+${num(out.capsules)} cápsulas`, 'cosa'], [`+${num(out.gold)} de oro`, 'cosa']], 'capsula')
+    spaceOver = `Juntó ${num(out.capsules)} cápsulas y ${num(out.gold)} de oro${out.pearls ? ' y una perla' : ''}${out.free ? ', sin gastar la visita' : ''}.`
+    void jot($, 'trabajo', 'Juntó en la GALAXIA', [[`+${num(out.capsules)} cápsulas`, 'cosa'], [`+${num(out.gold)} de oro`, 'cosa'], out.pearls > 0 && ['+1 perla', 'cosa']], 'capsula')
     return react($, 'startHop')
   }
-  if (act === 'modulo') { spaceOver = `Armó un ${MODS[out.made.kind as keyof typeof MODS].label.toLowerCase()} de ${out.made.n}.`; return react($, 'startHop') }
+  if (act === 'modulo') { spaceOver = `Armó un ${MODS[out.made.kind as keyof typeof MODS].label.toLowerCase()} de ${out.made.n}${out.twin ? ` y otro más: ${MODS[out.twin.kind as keyof typeof MODS].label.toLowerCase()} de ${out.twin.n}` : ''}.`; return react($, 'startHop') }
+  if (act === 'ponerModulo' && args.romper === true) tuning = 0
+  if (act === 'mejorarModulo') {
+    const m = out.module as Fitting
+    spaceOver = args.how === 'afinar' ? `Quedó en ${comma(m.n)}.` : `Segundo dato: ${modText(m.extra!.kind, extraOf(m.extra!))}.`
+    return react($, 'startHop')
+  }
+  if (act === 'recolectora') { spaceOver = 'Mejoró la recolectora.'; return react($, 'startHop') }
+  if (act === 'comprimir') { spaceOver = 'Hizo un material comprimido.'; return }
+  if (act === 'cajaGalaxia') {
+    const { goo, capsules, pearls, press } = out.got
+    const got = [`${goo} de baba`, `${capsules} cápsulas`, pearls > 0 && pearlText(pearls), press > 0 && 'un material comprimido'].filter(Boolean) as string[]
+    spaceOver = `En la caja había ${got.slice(0, -1).join(', ')} y ${got.at(-1)}.`
+    void jot($, 'premio', 'Caja galáctica', got.map(g => [`+${g}`, 'cosa'] as Bit), 'cajagalactica')
+    return react($, or('confettiCine', 'startHop'))
+  }
+  if (act === 'recetaGalaxia') {
+    const it = RECIPES[args.id as Recipe]
+    spaceOver = `Hizo: ${it.label.toLowerCase()}.${out.career ? ` +200 para ${CAREERS[out.career as keyof typeof CAREERS].label.toLowerCase()}.` : ''}`
+    void jot($, 'premio', it.label, [], it.icon)
+    return react($, or('confettiCine', 'startHop'))
+  }
   if (act === 'comprarOro') { spaceOver = `Compró: ${GOLD_SHOP[args.id as GoldId].label.toLowerCase()}.`; return }
   if (act === 'capsulas') {
     void jot($, 'nivel', `Viaje en el tiempo número ${game.travels}, con cápsulas`, [], 'capsula')
@@ -2567,8 +2596,8 @@ async function goSpace($: Dollar, act: 'volar' | 'juntarGalaxia' | 'modulo' | 'p
   }
   if (act !== 'pasoGalaxia' || out.end === 'sigue') { if (act === 'entrarGalaxia') spaceOver = ''; return }
   const won = out.end === 'gana'
-  spaceOver = won ? `¡Venció el calabozo ${out.level}! +${num(out.capsules)} cápsulas, +${num(out.gold)} de oro y +${out.epic} monedas épicas.` : `No pudo con el calabozo ${out.level}. No pierde nada.`
-  void jot($, 'dragon', won ? `Venció el calabozo ${out.level} de la GALAXIA` : `Cayó en el calabozo ${out.level} de la GALAXIA`, won ? [[`+${num(out.capsules)} cápsulas`, 'cosa'], [`+${num(out.gold)} de oro`, 'cosa'], [`+${out.epic} épicas`, 'cosa']] : [], 'nave')
+  spaceOver = won ? `¡Venció el calabozo ${out.level}! +${num(out.capsules)} cápsulas, +${num(out.gold)} de oro, +${pearlText(out.pearls)} y +${out.epic} monedas épicas.` : `No pudo con el calabozo ${out.level}. No pierde nada.`
+  void jot($, 'dragon', won ? `Venció el calabozo ${out.level} de la GALAXIA` : `Cayó en el calabozo ${out.level} de la GALAXIA`, won ? [[`+${num(out.capsules)} cápsulas`, 'cosa'], [`+${num(out.gold)} de oro`, 'cosa'], [`+${pearlText(out.pearls)}`, 'cosa'], [`+${out.epic} épicas`, 'cosa']] : [], 'nave')
   tell($, spaceOver)
   react($, won ? or('confettiCine', 'startHop') : 'Dizzy')
   kick($)
@@ -4688,43 +4717,106 @@ export const register: Register = on => {
         ? card(<Box flexDirection="column">{Array.from({ length: GALAXY.size }, (_, y) => <Box flexDirection="row">{spots.slice(y * GALAXY.size, (y + 1) * GALAXY.size).map(cell)}</Box>)}</Box>)
         : card(line(...nearest.map(p => button(`lugar-${p[0]}-${p[1]}`, `${WORLDS[worldAt(p, now)!].label} (a ${farFrom(g.at, p)})`, () => look(p), !!aim && isAt(p, aim)))))
       const target = aim && worldAt(aim, now) ? aim : null
-      const gives = (world: keyof typeof WORLDS) => world === 'sol' ? `Tiene el calabozo ${GALAXY.most}` : `Da de ${WORLDS[world].haul[0]} a ${WORLDS[world].haul[1]} cápsulas${WORLDS[world].mod ? `. ${MODS[WORLDS[world].mod!].label}` : ''}`
-      const level = nextSpace([g.level])
+      const gives = (world: keyof typeof WORLDS) => world === 'sol' ? `Tiene el calabozo ${GALAXY.most}` : `Da de ${WORLDS[world].haul[0]} a ${WORLDS[world].haul[1]} cápsulas`
+      const level = soloSpace(game, now)
+      const quantum = quantumAt(now)
+      const slots = slotsOf(g)
+      const ship = g.mods.filter(m => m.fit).length
       const wait = waitOf(game, 'galaxia', now)
       const modWait = waitOf(game, 'modulo', now)
       const sum = fitted(g)
       const friends = crew ? ranking(crew).filter(p => p.id !== crew!.me && p.spaceCan && spaceHere(game, nextSpace([g.level, p.space]), now)) : []
       const busy = crew?.fight?.status === 'espera' || crew?.fight?.status === 'pelea'
+      const tab = (id: typeof spaceTab, label: string) => button(`galaxia-ver-${id}`, label, () => { spaceTab = id; spaceOver = ''; redraw() }, spaceTab === id)
+      const head = stack2(title('GALAXIA', `Calabozo ${g.level} de ${g.level < GALAXY.most ? GALAXY.most : GALAXY.deep}`), line(tab('mapa', 'Mapa'), tab('modulos', 'Módulos'), tab('recetas', 'Recetas')))
+      const madeThere = (world: keyof typeof WORLDS) => WORLDS[world].mods ? `Casi siempre, ${WORLDS[world].mods!.map(m => MODS[m].label.toLowerCase()).join(' o ')}` : 'De cualquier tipo'
+      if (spaceTab === 'modulos') {
+        const m = g.mods.find(x => x.id === tuning)
+        const list = [...g.mods].sort((a, b) => Number(b.fit) - Number(a.fit) || b.n / MODS[b.kind].top - a.n / MODS[a.kind].top)
+        const short = (kind: keyof typeof MODS) => { const text = MODS[kind].label.replace(/^Módulo (de )?/, ''); return text.charAt(0).toUpperCase() + text.slice(1) }
+        const modRow = (it: Fitting) => row(MODS[it.kind].icon, `${short(it.kind)} (${comma(it.n)}/${MODS[it.kind].top})`, line(
+          (it.fit || ship < slots) && button(`modulo-${it.id}`, it.fit ? 'Sacar' : 'Poner', () => goSpace($, 'ponerModulo', { id: it.id }), !it.fit),
+          button(`mejorar-${it.id}`, it.id === tuning ? 'Cerrar' : 'Mejorar', () => { tuning = it.id === tuning ? 0 : it.id; spaceOver = ''; redraw() }),
+        ), it.extra ? stack(dim(modText(it.kind, it.n)), dim(modText(it.extra.kind, extraOf(it.extra)))) : modText(it.kind, it.n))
+        const improve = (how: Polish, label: string, under: string) => {
+          const price = polishCost(g, m!, how)
+          const spent = how === 'ampliar' || fodder(g, m!, how)
+          return row('perla', label, price === null ? null : !spent ? dim('Falta un módulo') : g.pearls >= price ? button(`mejorar-${how}`, pearlText(price), () => goSpace($, 'mejorarModulo', { id: m!.id, how })) : dim(pearlText(price)), spent && spent !== true ? `${under}. Gasta un ${MODS[spent.kind].label.toLowerCase()} de ${comma(spent.n)}` : under)
+        }
+        return stack2(
+          head,
+          title('Recolectora'),
+          card(...RIG_PARTS.map(part => row(RIG[part].icon, RIG[part].label, <Text weight="semibold">{`${g.rig[part]}/${RIG[part].top}`}</Text>, `${g.rig[part]}${part === 'escudo' ? '' : '%'} ${RIG[part].gives}`))),
+          dim('Se mejora en los planetas: cada uno tiene la suya, y cambian todos los días.'),
+          title('Módulos', `${ship} de ${slots} puestos, ${pearlText(g.pearls)}`),
+          dim(g.mods.length ? `Con la recolectora suman ${Math.round(100 * sum.haul)}% al juntar, ${Math.round(100 * sum.luck)}% de no gastar la visita y ${sum.life} de vida en los calabozos.` : 'Se arman en los planetas, uno cada 2 horas.'),
+          !m && over,
+          ...(m ? [list.slice(0, list.indexOf(m)), [m], list.slice(list.indexOf(m) + 1)] : [list]).filter(part => part.length).map(part => part[0] !== m ? card(...part.map(modRow)) : callCard(
+            modRow(m!),
+            over,
+            improve('afinar', 'Afinar', m!.n >= MODS[m!.kind].top * 1.1 - 0.05 ? 'Ya está al máximo' : nearTop(m!) ? `Sube hasta ${comma(Math.round(MODS[m!.kind].top * 11) / 10)}` : `Desde ${comma(Math.round(MODS[m!.kind].top * 8) / 10)}, y gasta otro igual`),
+            improve('rehacer', m!.extra ? 'Cambiar el segundo dato' : 'Sumar un segundo dato', 'Sale al azar'),
+            m!.extra && improve('ampliar', 'Ampliar el segundo dato', m!.extra.up >= WIDE ? 'Ya está al máximo' : `${m!.extra.up} de ${WIDE} veces: con todas, vale el triple`),
+            !m!.fit && row('lingote', 'Fundir', button(`romper-${m!.id}`, 'Fundir', () => goSpace($, 'ponerModulo', { id: m!.id, romper: true })), 'Se pierde, y da 1 de oro'),
+          )),
+        )
+      }
+      if (spaceTab === 'recetas') return stack2(
+        head,
+        card(
+          row('babaalien', `Baba alienígena (${num(g.goo)})`, null, 'De cazar extraterrestres'),
+          row('cacaalien', `Caca alienígena (${num(g.dung)})`, null, 'De los extraterrestres de las aventuras'),
+          row('comprimido', `Material comprimido (${num(g.press)})`, (game.items.hiper ?? 0) >= PRESS.hiper! ? button('comprimir', 'Hacer 1', () => goSpace($, 'comprimir')) : null, `Con ${countOf('hiper', 1, '1')}, ${game.items.hiper ? `y tenés ${num(game.items.hiper)}` : 'que no tenés'}`),
+          row('perla', `Perlas (${num(g.pearls)})`, null, 'De juntar, de los calabozos y de la caja galáctica'),
+          row('cajagalactica', `Caja galáctica (${num(g.boxes)})`, g.boxes > 0 ? button('abrir-galactica', 'Abrir', () => goSpace($, 'cajaGalaxia'), true) : null, 'Trae baba, cápsulas y a veces perlas'),
+        ),
+        dim('Con la nave en un planeta, uno de cada tres monstruos es extraterrestre.'),
+        over,
+        title('Recetas', 'Duran para siempre'),
+        ...RECIPE_NAMES.map(id => {
+          const it = RECIPES[id]
+          const have = g.made[id]
+          if (have >= it.top) return card(row(it.icon, it.label, good('✓ Completa'), it.gives))
+          const { goo = 0, dung = 0, press = 0, items = {} } = it.needs(have)
+          return card(
+            row(it.icon, it.top > 1 && it.top < 100 ? `${it.label} (${have}/${it.top})` : it.label, canCookSpace(game, id) ? button(`receta-${id}`, 'Hacer', () => goSpace($, 'recetaGalaxia', { id }), true) : null, it.gives),
+            stack(
+              goo > 0 && need(g.goo >= goo, `${goo} de baba`, `tenés ${num(g.goo)}`), dung > 0 && need(g.dung >= dung, `${dung} de caca`, `tenés ${num(g.dung)}`), press > 0 && need(g.press >= press, press === 1 ? '1 material comprimido' : `${press} materiales comprimidos`, `tenés ${num(g.press)}`),
+              ...(Object.entries(items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), `tenés ${num(game.items[item] ?? 0)}`)),
+            ),
+          )
+        }),
+      )
+      const rig = rigAt(g.at, now)
+      const better = rig ? RIG_PARTS.filter(part => rig[part] > g.rig[part]) : []
+      const pays = g.swaps + 1 >= GALAXY.swaps
       return stack2(
-        title('GALAXIA', `Calabozo ${g.level} de ${GALAXY.most}`),
+        head,
         card(
           row('combustible', 'Combustible', <Text weight="semibold">{`${g.fuel}/${GALAXY.fuel}`}</Text>, 'Uno por casillero. Sale al cazar y en las aventuras'),
           row('nave', 'Visitas', <Text weight="semibold">{`${g.points}/${pointsTop(g)}`}</Text>, `El premio diario suma ${GALAXY.daily + Math.floor(g.level / 10)}`),
+          row('cuantico', 'Planeta cuántico', quantum.from > now ? dim(`En ${clock(quantum.from - now)}`) : dim(`Se va en ${clock(quantum.to - now)}`), g.level < GALAXY.most ? `Tiene los calabozos del ${GALAXY.most + 1} al ${GALAXY.deep}` : quantum.from > now ? 'Aparece por media hora' : `Está a ${farFrom(g.at, quantum.at)} casilleros`),
         ),
         map,
-        target && callCard(row(WORLDS[worldAt(target, now)!].icon, WORLDS[worldAt(target, now)!].label, g.fuel >= farFrom(g.at, target) ? button('volar', `Volar (${farFrom(g.at, target)})`, () => goSpace($, 'volar', { x: target[0], y: target[1] }), true) : dim(`Faltan ${farFrom(g.at, target) - g.fuel} de combustible`), gives(worldAt(target, now)!))),
+        target && callCard(row(WORLDS[worldAt(target, now)!].icon, WORLDS[worldAt(target, now)!].label, g.fuel >= farFrom(g.at, target) ? button('volar', `Volar (${farFrom(g.at, target)})`, () => goSpace($, 'volar', { x: target[0], y: target[1] }), true) : dim(`Faltan ${farFrom(g.at, target) - g.fuel} de combustible`), WORLDS[worldAt(target, now)!].perk ? stack(dim(gives(worldAt(target, now)!)), dim(WORLDS[worldAt(target, now)!].perk!)) : gives(worldAt(target, now)!))),
         title(here ? WORLDS[here].label : 'En el espacio', 'Estás acá'),
+        here && WORLDS[here].perk && good(WORLDS[here].perk!),
         here ? card(
-          here !== 'sol' && row('capsula', 'Juntar', tookToday(g, g.at, now) ? good('✓ Hoy ya está') : g.points > 0 ? button('juntar-galaxia', 'Juntar', () => goSpace($, 'juntarGalaxia'), true) : dim('Sin visitas'), `${gives(here).split('. ')[0]}. Gasta una visita`),
-          isPlanet(here) && row('modulo', 'Armar un módulo', g.mods.length >= GALAXY.bag ? dim('Sin lugar') : modWait > 0 ? dim(`En ${clock(modWait)}`) : button('armar-modulo', 'Armar', () => goSpace($, 'modulo')), WORLDS[here].mod ? `Casi siempre, ${MODS[WORLDS[here].mod!].label.toLowerCase()}` : 'De cualquier tipo'),
-          (isPlanet(here) || here === 'sol') && row('dragon', `Calabozo ${level}`, wait > 0 ? dim(`En ${clock(wait)}`) : spaceHere(game, level, now) && !busy ? button('entrar-galaxia', 'Entrar solo', () => goSpace($, 'entrarGalaxia')) : null, here === 'sol' && level < GALAXY.most ? `El Sol solo tiene el ${GALAXY.most}` : isPlanet(here) && level === GALAXY.most ? 'El último está en el Sol' : 'Solo, la mitad del premio'),
+          here !== 'sol' && row('capsula', 'Juntar', tookToday(g, g.at, now) ? good('✓ Hoy ya está') : g.points > 0 ? button('juntar-galaxia', 'Juntar', () => goSpace($, 'juntarGalaxia'), true) : dim('Sin visitas'), `${gives(here)}. Gasta una visita`),
+          isPlanet(here) && row('modulo', 'Armar un módulo', g.mods.length >= GALAXY.bag ? dim('Sin lugar') : modWait > 0 ? dim(`En ${clock(modWait)}`) : button('armar-modulo', 'Armar', () => goSpace($, 'modulo')), madeThere(here)),
+          (isPlanet(here) || here === 'sol') && row('dragon', `Calabozo ${level}`, wait > 0 ? dim(`En ${clock(wait)}`) : spaceHere(game, level, now) && !busy ? button('entrar-galaxia', 'Entrar solo', () => goSpace($, 'entrarGalaxia')) : null, here === 'sol' && level < GALAXY.most ? `El Sol solo tiene el ${GALAXY.most}` : isPlanet(here) && level === GALAXY.most ? 'Está en el Sol' : level > GALAXY.most ? here === 'cuantico' ? 'Los cuánticos se juegan solo' : 'Está en el planeta cuántico' : 'Solo, la mitad del premio'),
           spaceReady(game, now) && !busy && friends.map(p => row(friendFace(p.id, 30), p.nick, button(`galaxia-${p.id}`, 'Invitar', async () => { const error = await readCrew($, 'galaxia', { other: p.id }); if (!error) openFriends() }, true), `Calabozo ${nextSpace([g.level, p.space])}, de a dos`)),
           busy && dim('Hay una pelea de a dos abierta, en Amigos.'),
         ) : dim('Elegí un lugar del mapa para volar.'),
         over,
+        rig && title('Recolectora de acá', pays ? 'Cambiar gasta una visita' : undefined),
+        rig && (better.length ? card(...better.map(part => row(RIG[part].icon, RIG[part].label, pays && g.points < 1 ? dim('Sin visitas') : button(`recolectora-${part}`, 'Cambiar', () => goSpace($, 'recolectora', { part })), `Pasa de ${g.rig[part]} a ${rig[part]}${part === 'escudo' ? '' : '%'} ${RIG[part].gives}`))) : dim('La tuya es igual o mejor en todo.')),
         title('Cápsulas y oro'),
         card(
           row('capsula', `${num(g.capsules)} cápsulas`, g.capsules >= GALAXY.capsules ? button('usar-capsulas', 'Usar 100', () => goSpace($, 'capsulas'), true) : dim(`${num(g.capsules)}/${GALAXY.capsules}`), '100 suman un viaje en el tiempo, sin empezar de nuevo'),
           row('lingote', `${num(g.gold)} de oro`, null),
           ...(Object.keys(GOLD_SHOP) as GoldId[]).map(id => row(GOLD_SHOP[id].icon, GOLD_SHOP[id].label, g.gold >= GOLD_SHOP[id].price && !(id === 'visita' && g.points >= pointsTop(g)) && !(id === 'combustible' && g.fuel >= GALAXY.fuel) ? button(`oro-${id}`, `${GOLD_SHOP[id].price} de oro`, () => goSpace($, 'comprarOro', { id })) : dim(`${GOLD_SHOP[id].price} de oro`))),
         ),
-        title('Módulos', `${g.mods.filter(m => m.fit).length} de ${GALAXY.fitted} puestos`),
-        dim(g.mods.length ? `Suman ${Math.round(100 * sum.haul)}% al juntar, ${Math.round(100 * sum.luck)}% de no gastar la visita y ${sum.life} de vida en los calabozos.` : 'Se arman en los planetas, uno cada 2 horas.'),
-        g.mods.length > 0 && card(...[...g.mods].sort((a, b) => Number(b.fit) - Number(a.fit) || b.n - a.n).map(m => row(MODS[m.kind].icon, `${MODS[m.kind].label} (${m.n})`, line(
-          (m.fit || g.mods.filter(x => x.fit).length < GALAXY.fitted) && button(`modulo-${m.id}`, m.fit ? 'Sacar' : 'Poner', () => goSpace($, 'ponerModulo', { id: m.id }), !m.fit),
-          !m.fit && button(`romper-${m.id}`, 'Fundir', () => goSpace($, 'ponerModulo', { id: m.id, romper: true })),
-        ), `+${m.n}${m.kind === 'vida' ? '' : '%'} ${MODS[m.kind].gives}`))),
-        g.mods.some(m => !m.fit) && dim('Fundir uno da 1 de oro.'),
       )
     }
     const eternalPage = () => {

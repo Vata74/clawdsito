@@ -6,7 +6,7 @@ import { isOddity, ODDITIES, type Choice, type Oddity } from './odd.ts'
 import { bankBoost, brewOn, coolBoost, HARD, type TravelGift, VOID, VOID_EPIC, WAYS, type Waves, WED } from './extras.ts'
 import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, dungeonOf, ENCHANTS, GEAR, ITEMS, PARTS, priceOf, RATES, WEEKLY_BOX } from './world.ts'
 import { asEternal, type Eternal, eternalBoost, eternalOf, flamesOf } from './eternity.ts'
-import { asGalaxy, fitted, FUEL, GALAXY, type Galaxy, isPlanet, newGalaxy, pointsTop, type Space, spacePrize, shipChance, worldAt } from './galaxy.ts'
+import { addStuff, ALIEN, asGalaxy, brewed, fitted, FUEL, GALAXY, type Galaxy, isPlanet, newGalaxy, placeTimes, pointsTop, type Space, type Stuff, spacePrize, shipChance, worldAt } from './galaxy.ts'
 import { DUO } from './duo.ts'
 import { CANDY, clash } from './dragons.ts'
 import { isColor, isHat } from './looks.ts'
@@ -160,10 +160,10 @@ export function fromFirst(raw: unknown): Game {
 /** El jugo suma ataque y defensa para siempre. La receta es propia: la original no está publicada en texto. */
 export const JUICE = { stat: 5, max: 5, area: 5, items: { manzana: 60, banana: 5, zanahoria: 3 } as Items }
 export const pieceOf = (game: Game, slot: Slot): Piece | null => GEAR[slot].find(p => p.id === game.gear[slot]) ?? null
-const stat = (game: Game, slot: Slot) => Math.round((1 + horseBoost(game.horse, slot === 'espada' ? 'fuerte' : 'defensor')) * (game.level + JUICE.stat * game.juice + (pieceOf(game, slot)?.stat ?? 0)) * (1 + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0) / 100))
+const stat = (game: Game, slot: Slot) => Math.round((1 + horseBoost(game.horse, slot === 'espada' ? 'fuerte' : 'defensor')) * (game.level + JUICE.stat * game.juice + brewed(game.galaxy)[slot] + (pieceOf(game, slot)?.stat ?? 0)) * (1 + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0) / 100))
 export const attackOf = (game: Game) => stat(game, 'espada')
 export const defenseOf = (game: Game) => stat(game, 'armadura')
-export const maxLife = (game: { level: number; horse?: Horse | null }) => Math.round((100 + 5 * (game.level - 1)) * (1 + horseBoost(game.horse, 'tanque')))
+export const maxLife = (game: { level: number; horse?: Horse | null; galaxy?: Galaxy | null }) => Math.round((100 + 5 * (game.level - 1)) * (1 + horseBoost(game.horse, 'tanque'))) + brewed(game.galaxy).life
 export const needOf = (level: number) => 125 * level * level
 export const waitOf = (game: Game, what: Wait, now: number) => Math.min(WAITS[what], Math.max(0, (game.next[what] ?? 0) - now))
 const rest = (game: Game, what: Wait, now: number): Game => ({ ...game, next: { ...game.next, [what]: now + WAITS[what] * ((what === 'trabajo' && hasArtifact(game, 'cafetera')) || (what === 'aventura' && hasArtifact(game, 'brujula')) ? 0.8 : 1) * waitTimes(what, now, game.comeback) } })
@@ -234,7 +234,8 @@ export const collect = (game: Game, job: Job, haul: Haul, now: number): Game =>
 export function farm(game: Game, now: number, random: () => number = Math.random): { game: Game; items: Items; best: Item } | null {
   if (game.area < 4 || !game.items.semilla) return null
   const best = pick(['papa', 'zanahoria', 'pan'] as const, random)
-  const items: Items = { [best]: between([2, 3], random), ...(random() < 0.04 ? { semilla: between([4, 5], random) } : {}) }
+  const green = !!game.galaxy && worldAt(game.galaxy.at, now) === 'verde' ? 1 : 0
+  const items: Items = { [best]: between([2, 3], random) + green, ...(random() < 0.04 ? { semilla: between([4, 5], random) } : {}) }
   const planted = { ...game, items: add(add(game.items, { semilla: -1 }), items) }
   return { game: rest(tally(learn(planted, 20 * game.area ** 2), 'cultivar'), 'cultivar', now), items, best }
 }
@@ -244,15 +245,15 @@ export function farm(game: Game, now: number, random: () => number = Math.random
 export const megaOf = (game: Game, now: number) => (now > 0 && game.mega > now ? 1.25 : 1)
 const zoneOf = (here: number) => AREAS[here - 1] ?? VOID[here - 1 - AREAS.length]!
 /** Cuánto más da pelear, en veces. */
-const coinTimes = (game: Game, now: number) => (1 + horseBoost(game.horse, 'dorado') + cardBoost(game) + coolBoost(game) + eternalBoost(game)) * megaOf(game, now) * (brewOn(game, 'oro', now) ? 1.2 : 1) * worldTimes(game, 'monedas', now)
-const xpTimes = (game: Game, now: number) => (1 + horseBoost(game.horse, 'sabio') + bankBoost(game) + eternalBoost(game)) * megaOf(game, now) * travelXp(game) * (brewOn(game, 'mente', now) ? 1.2 : 1) * worldTimes(game, 'experiencia', now)
+const coinTimes = (game: Game, now: number) => (1 + horseBoost(game.horse, 'dorado') + cardBoost(game) + coolBoost(game) + eternalBoost(game) + brewed(game.galaxy).coins) * placeTimes(game.galaxy, 'monedas', now) * megaOf(game, now) * (brewOn(game, 'oro', now) ? 1.2 : 1) * worldTimes(game, 'monedas', now)
+const xpTimes = (game: Game, now: number) => (1 + horseBoost(game.horse, 'sabio') + bankBoost(game) + eternalBoost(game)) * placeTimes(game.galaxy, 'experiencia', now) * megaOf(game, now) * travelXp(game) * (brewOn(game, 'mente', now) ? 1.2 : 1) * worldTimes(game, 'experiencia', now)
 /** El monstruo del día en esa área. */
 export const foeOfDay = (here: number, now: number) => { const { hunt } = zoneOf(here); return hunt[foeAt(now, here, hunt.length)]! }
 /** `hard`: el modo difícil. `mate`: la fuerza de la pareja, que la pone el servidor. */
 export type Company = { hard?: boolean; mate?: { attack: number; defense: number } }
 export const canHard = (game: Game, kind: 'cazar' | 'aventura') => game.area >= HARD[kind]
 const helpOf = (mate: Company['mate']) => (mate ? Math.round(WED.help * (mate.attack + mate.defense)) : 0)
-export type Trip = { game: Game; foe: Foe; lost: number; died: boolean; coins: number; xp: number; items: Items; epic?: number; flames?: number; fuel?: number }
+export type Trip = { game: Game; foe: Foe; lost: number; died: boolean; coins: number; xp: number; items: Items; epic?: number; flames?: number; fuel?: number; stuff?: Stuff }
 // la chance de cada caja, de la común a la extrema
 const BOX_ODDS = [0.62, 0.25, 0.09, 0.03, 0.01]
 /**
@@ -262,18 +263,20 @@ const BOX_ODDS = [0.62, 0.25, 0.09, 0.03, 0.01]
 export function trip(game: Game, kind: 'cazar' | 'aventura', now: number, random: () => number = Math.random, { hard = false, mate }: Company = {}): Trip {
   const zone = zoneOf(game.here)
   const hunting = kind === 'cazar'
-  const foe = pick(zone[hunting ? 'hunt' : 'adventure'], random)
+  // en los planetas, algunos son de otro mundo
+  const away = !!game.galaxy && isPlanet(worldAt(game.galaxy.at, now)) && random() < ALIEN.odds
+  const foe: Foe = pick(away ? ALIEN[kind] : zone[hunting ? 'hunt' : 'adventure'], random)
   const power = Math.round(between(zone.power, random) * (hard ? HARD.power : 1)) + (hunting ? 0 : Math.round(maxLife(game) * 0.35))
   const lost = Math.round(Math.max(0, power - attackOf(game) - defenseOf(game) - helpOf(mate)) * (brewOn(game, 'hierro', now) ? 0.75 : 1))
   const out = rest(tally(game, kind), kind, now)
   const none = { foe, lost, died: false, coins: 0, xp: 0, items: {} as Items }
   if (lost >= game.life) {
     const level = Math.max(1, game.level - 1)
-    return { ...none, died: true, game: { ...tally(out, 'caer'), level, xp: 0, life: maxLife({ level, horse: game.horse }) } }
+    return { ...none, died: true, game: { ...tally(out, 'caer'), level, xp: 0, life: maxLife({ level, horse: game.horse, galaxy: game.galaxy }) } }
   }
   const star = hunting && foe.id === foeOfDay(game.here, now).id
   const size = game.here ** 2 * (hunting ? 1 : 9) * (hard ? HARD.prize : 1) * (mate ? WED.more : 1) * (star ? FOE_UP.prize : 1)
-  const drops = travelDrops(game) * (hard ? HARD.drops : 1) * (brewOn(game, 'suerte', now) ? 1.5 : 1) * worldTimes(game, 'hallazgos', now) * (star ? FOE_UP.drops : 1) * (game.comeback && game.comeback.until > now ? COMEBACK.drops : 1)
+  const drops = travelDrops(game) * (hard ? HARD.drops : 1) * (brewOn(game, 'suerte', now) ? 1.5 : 1) * worldTimes(game, 'hallazgos', now) * placeTimes(game.galaxy, 'hallazgos', now) * (star ? FOE_UP.drops : 1) * (game.comeback && game.comeback.until > now ? COMEBACK.drops : 1)
   const coins = Math.round(between([14, 30], random) * size * coinTimes(game, now))
   const xp = Math.round(between([16, 32], random) * size * xpTimes(game, now))
   const epic = game.here > AREAS.length && random() < VOID_EPIC * (hunting ? 1 : 5) ? 1 : 0
@@ -284,10 +287,11 @@ export function trip(game: Game, kind: 'cazar' | 'aventura', now: number, random
   const eternal = eternalOf(game)
   const { galaxy } = game
   const fuel = galaxy && random() < FUEL[kind].chance ? Math.min(FUEL[kind].n, GALAXY.fuel - galaxy.fuel) : 0
+  const stuff: Stuff | null = !away ? null : hunting ? { goo: 1 + Math.floor(2 * random()) } : { dung: 1 + Math.floor(2 * random()), ...(random() < ALIEN.box ? { boxes: 1 } : {}) }
   const flames = eternal ? flamesOf(eternal, kind, now, random) : 0
   // sin pasar del máximo, ni sacarle el refuerzo a quien lo tiene
   const life = Math.max(game.life - lost, Math.min(maxLife(game), game.life - lost + back))
-  return { ...none, coins, xp, items, ...(epic ? { epic } : {}), ...(flames ? { flames } : {}), ...(fuel ? { fuel } : {}), game: learn({ ...out, galaxy: galaxy && { ...galaxy, fuel: galaxy.fuel + fuel }, epic: game.epic + epic, eternal: eternal && { ...eternal, flames: eternal.flames + flames }, life, coins: game.coins + coins, items: add(game.items, items) }, xp) }
+  return { ...none, coins, xp, items, ...(epic ? { epic } : {}), ...(flames ? { flames } : {}), ...(fuel ? { fuel } : {}), ...(stuff ? { stuff } : {}), game: learn({ ...out, galaxy: galaxy && addStuff({ ...galaxy, fuel: galaxy.fuel + fuel }, stuff ?? {}), epic: game.epic + epic, eternal: eternal && { ...eternal, flames: eternal.flames + flames }, life, coins: game.coins + coins, items: add(game.items, items) }, xp) }
 }
 
 /** Entre cuánto y cuánto saca y da una salida, con lo que tiene puesto ahora. */
@@ -462,7 +466,7 @@ export function openPresent(game: Game, id: unknown): { game: Game; present: Pre
 export const keyOf = (game: Game) => dungeonOf(game.area - 1)?.key ?? DUO.key
 /** Puede entrar al dragón de a dos: todo el equipo extremo, la llave y sin esperas. */
 export const duoReady = (game: Game, now: number) =>
-  game.area === 10 && game.gear.espada === 'extrema' && game.gear.armadura === 'extrema' && game.key && !game.fight && waitOf(game, 'calabozo', now) === 0
+  game.area === 10 && (['espada', 'armadura'] as const).every(slot => game.gear[slot] === 'extrema' || !!game.galaxy?.made[slot]) && game.key && !game.fight && waitOf(game, 'calabozo', now) === 0
 /** Cobra una pelea de a dos que terminó, una sola vez aunque la vean varias sesiones. */
 export function cashDuo(game: Game, id: number, won: boolean, now: number, random: () => number = Math.random): { game: Game; coins: number } | null {
   if (id <= game.duo) return null
@@ -474,20 +478,28 @@ export function cashDuo(game: Game, id: number, won: boolean, now: number, rando
 export const spaceReady = (game: Game, now: number) => !!game.galaxy && !game.galaxy.run && waitOf(game, 'galaxia', now) === 0
 /** El calabozo que toca entre los que van: el que sigue al del más atrasado. */
 export const nextSpace = (levels: readonly number[]) => Math.min(GALAXY.most, Math.min(...levels) + 1)
-/** Los calabozos están en los planetas; el último, en el Sol. */
+/** El que toca solo: después del 20 siguen los cuánticos. En el Sol se puede repetir el 20. */
+export function soloSpace(game: Game, now: number): number {
+  const g = game.galaxy
+  if (!g) return 1
+  return g.level < GALAXY.most || worldAt(g.at, now) === 'sol' ? Math.min(GALAXY.most, g.level + 1) : Math.min(GALAXY.deep, g.level + 1)
+}
+/** Los calabozos están en los planetas; el 20, en el Sol, y del 21 en adelante, en el planeta cuántico. */
 export function spaceHere(game: Game, level: number, now: number): boolean {
   const world = game.galaxy && worldAt(game.galaxy.at, now)
-  return level === GALAXY.most ? world === 'sol' : isPlanet(world)
+  return level > GALAXY.most ? world === 'cuantico' : level === GALAXY.most ? world === 'sol' : isPlanet(world)
 }
 export const spaceExtra = (game: Game) => (game.galaxy ? fitted(game.galaxy).life : 0)
 /** Lo que deja un calabozo de la GALAXIA que terminó. */
-export function endSpace(game: Game, { level, solo }: Space, won: boolean, now: number): { game: Game; capsules: number; gold: number; epic: number } {
+export function endSpace(game: Game, { level, solo }: Space, won: boolean, now: number): { game: Game; capsules: number; gold: number; epic: number; pearls: number } {
   const g = game.galaxy ?? newGalaxy()
   const first = level === g.level + 1
   const prize = spacePrize(level, solo)
-  const { capsules, gold, epic } = won ? { ...prize, epic: first ? prize.epic : Math.min(2, prize.epic) } : { capsules: 0, gold: 0, epic: 0 }
-  const after = rest({ ...game, epic: game.epic + epic, galaxy: { ...g, run: null, capsules: g.capsules + capsules, gold: g.gold + gold, level: won && first ? level : g.level } }, 'galaxia', now)
-  return { capsules, gold, epic, game: won ? tally(after, 'galaxia') : after }
+  const { capsules, gold, epic, pearls } = won ? { ...prize, epic: first ? prize.epic : Math.min(2, prize.epic) } : { capsules: 0, gold: 0, epic: 0, pearls: 0 }
+  // repetir el último suma 2% al juntar
+  const again = won && level === GALAXY.deep && !first ? 1 : 0
+  const after = rest({ ...game, epic: game.epic + epic, galaxy: { ...g, run: null, capsules: g.capsules + capsules, gold: g.gold + gold, pearls: g.pearls + pearls, quanta: Math.min(25, g.quanta + again), level: won && first ? level : g.level } }, 'galaxia', now)
+  return { capsules, gold, epic, pearls, game: won ? tally(after, 'galaxia') : after }
 }
 /** Cobra uno de a dos, una sola vez. Comparte la cuenta de `duo` con el Dragón Extremo: las peleas son de la misma tabla. */
 export const cashSpace = (game: Game, id: number, state: Space, won: boolean, now: number) =>

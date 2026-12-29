@@ -1,9 +1,9 @@
 /** Las jugadas de las áreas altas: banco, alquimia, ultraentrenamiento, misión épica, vacío y ascender. Corre también en el servidor. */
-import { CAREER_NAMES, CAREER_TOP, careerOf } from './careers.ts'
+import { CAREER_NAMES, CAREER_TOP, careerOf, practice } from './careers.ts'
 import { ALCHEMY, BANK, BREWS, type Brew, lastWave, ULTRA, type UltraMove, VOID, voidCost, waveForce, wavePrize } from './extras.ts'
-import { addItems, attackOf, defenseOf, type Game, has, learn, maxLife, rested, tally, endSpace, nextSpace, spaceExtra, spaceHere, spaceReady, trainXp, travelXp, waitOf } from './game.ts'
+import { addItems, attackOf, defenseOf, type Game, has, learn, maxLife, rested, tally, endSpace, soloSpace, spaceExtra, spaceHere, spaceReady, trainXp, travelXp, waitOf } from './game.ts'
 import { type Blow, blow, beast, ETERNAL, eternalLife, eternalOf, forge, MILESTONE, openCost, type Slot2 } from './eternity.ts'
-import { fitMod, fly, GALAXY, gather, GOLD_SHOP, type GoldId, newSpace, pickStep, pointsTop, produce, scrapMod, type Step } from './galaxy.ts'
+import { fitMod, fly, GALAXY, gather, GOLD_SHOP, type GoldId, newSpace, openGalactic, pickStep, pointsTop, type Polish, polish, produce, type Recipe, RECIPES, type RigPart, scrapMod, type Step, swapRig } from './galaxy.ts'
 import { AREAS } from './world.ts'
 import type { Item, Items } from './world.ts'
 
@@ -11,16 +11,44 @@ const less = (items: Items): Items => Object.fromEntries((Object.entries(items) 
 
 // --- la GALAXIA ---
 const inSpace = (game: Game, galaxy: Game['galaxy']): Game | null => galaxy && { ...game, galaxy }
-export const flyTo = (game: Game, x: number, y: number): Game | null => game.galaxy && inSpace(game, fly(game.galaxy, [x, y]))
+export const flyTo = (game: Game, x: number, y: number, random: () => number): Game | null => game.galaxy && inSpace(game, fly(game.galaxy, [x, y], random))
 export function gatherHere(game: Game, now: number, random: () => number) {
   const out = game.galaxy && gather(game.galaxy, now, random)
-  return out && { capsules: out.capsules, gold: out.gold, free: out.free, game: tally({ ...game, galaxy: out.galaxy }, 'juntar') }
+  return out && { capsules: out.capsules, gold: out.gold, free: out.free, pearls: out.pearls, game: tally({ ...game, galaxy: out.galaxy }, 'juntar') }
 }
 export function makeMod(game: Game, now: number, random: () => number) {
   const out = game.galaxy && waitOf(game, 'modulo', now) <= 0 ? produce(game.galaxy, now, random) : null
-  return out && { made: out.made, game: rested(tally({ ...game, galaxy: out.galaxy }, 'modulo'), 'modulo', now) }
+  return out && { made: out.made, twin: out.twin, game: rested(tally({ ...game, galaxy: out.galaxy }, 'modulo'), 'modulo', now) }
 }
 export const useMod = (game: Game, id: number, scrap: boolean): Game | null => game.galaxy && inSpace(game, (scrap ? scrapMod : fitMod)(game.galaxy, id))
+export function polishMod(game: Game, id: number, how: Polish, random: () => number) {
+  const out = game.galaxy && polish(game.galaxy, id, how, random)
+  return out && { module: out.now, game: { ...game, galaxy: out.galaxy } }
+}
+export const takeRig = (game: Game, which: RigPart, now: number): Game | null => game.galaxy && inSpace(game, swapRig(game.galaxy, which, now))
+/** Una madera hiper se aprieta en un material comprimido. */
+export const PRESS = { hiper: 1 } as Items
+export const pressWood = (game: Game): Game | null => (game.galaxy && has(game, PRESS) ? { ...addItems(game, less(PRESS)), galaxy: { ...game.galaxy, press: game.galaxy.press + 1 } } : null)
+export function openGalaxyBox(game: Game, random: () => number) {
+  const out = game.galaxy && openGalactic(game.galaxy, random)
+  return out && { got: out.got, game: { ...game, galaxy: out.galaxy } }
+}
+export function canCookSpace(game: Game, id: Recipe): boolean {
+  const g = game.galaxy
+  if (!g || g.made[id] >= RECIPES[id].top) return false
+  const { goo = 0, dung = 0, press = 0, items = {} } = RECIPES[id].needs(g.made[id])
+  return g.goo >= goo && g.dung >= dung && g.press >= press && has(game, items) && (id !== 'galleta' || leftToAscend(game).length > 0)
+}
+/** Lo que se hace con las recetas dura para siempre, también al viajar en el tiempo. */
+export function cookSpace(game: Game, id: Recipe) {
+  const g = game.galaxy
+  if (!g || !canCookSpace(game, id)) return null
+  const { goo = 0, dung = 0, press = 0, items = {} } = RECIPES[id].needs(g.made[id])
+  const next: Game = { ...addItems(game, less(items)), galaxy: { ...g, goo: g.goo - goo, dung: g.dung - dung, press: g.press - press, made: { ...g.made, [id]: g.made[id] + 1 } } }
+  if (id !== 'galleta') return { game: tally(next, 'recetaGalaxia') }
+  const late = [...leftToAscend(game)].sort((a, b) => careerOf(game, a).level - careerOf(game, b).level)[0]!
+  return { career: late, ...practice(tally(next, 'recetaGalaxia'), late, 200) }
+}
 export function buyGold(game: Game, id: GoldId): Game | null {
   const g = game.galaxy
   const { price } = GOLD_SHOP[id]
@@ -28,7 +56,7 @@ export function buyGold(game: Game, id: GoldId): Game | null {
   const paid = { ...g, gold: g.gold - price }
   if (id === 'combustible') return g.fuel >= GALAXY.fuel ? null : { ...game, galaxy: { ...paid, fuel: Math.min(GALAXY.fuel, g.fuel + 20) } }
   if (id === 'visita') return g.points >= pointsTop(g) ? null : { ...game, galaxy: { ...paid, points: g.points + 1 } }
-  return addItems({ ...game, galaxy: paid }, { caja4: 1 })
+  return id === 'galactica' ? { ...game, galaxy: { ...paid, boxes: g.boxes + 1 } } : addItems({ ...game, galaxy: paid }, { caja4: 1 })
 }
 /** Cien cápsulas valen un viaje en el tiempo, sin empezar de nuevo. */
 export function useCapsules(game: Game): Game | null {
@@ -38,15 +66,15 @@ export function useCapsules(game: Game): Game | null {
 export function enterSpace(game: Game, now: number): Game | null {
   const g = game.galaxy
   if (!g || !spaceReady(game, now)) return null
-  const level = nextSpace([g.level])
+  const level = soloSpace(game, now)
   return spaceHere(game, level, now) ? { ...game, galaxy: { ...g, run: newSpace(level, { ataca: spaceExtra(game), defiende: 0 }, true) } } : null
 }
-export function stepSpace(game: Game, step: Step | 'salir', now: number, random: () => number): { game: Game; end: 'sigue' | 'gana' | 'pierde'; level: number; capsules: number; gold: number; epic: number } | null {
+export function stepSpace(game: Game, step: Step | 'salir', now: number, random: () => number): { game: Game; end: 'sigue' | 'gana' | 'pierde'; level: number; capsules: number; gold: number; epic: number; pearls: number } | null {
   const run = game.galaxy?.run
   if (!run) return null
   const next = step === 'salir' ? { ...run, end: 'pierde' as const } : pickStep(run, 'ataca', step, random)
   if (!next) return null
-  if (!next.end) return { end: 'sigue', level: run.level, capsules: 0, gold: 0, epic: 0, game: { ...game, galaxy: { ...game.galaxy!, run: next } } }
+  if (!next.end) return { end: 'sigue', level: run.level, capsules: 0, gold: 0, epic: 0, pearls: 0, game: { ...game, galaxy: { ...game.galaxy!, run: next } } }
   return { end: next.end, level: run.level, ...endSpace(game, next, next.end === 'gana', now) }
 }
 

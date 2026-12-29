@@ -34,7 +34,7 @@ export type DiceView = { id: number; mine: boolean; other: number; bet: number; 
 export type OpenEvent = { id: number; kind: EventKind; host: number; people: number; joined: boolean; left: number }
 export type EndedEvent = { id: number; kind: EventKind; people: number; won: boolean; coins: number; levels: number; place: number; epic: number; items: Record<string, number> }
 export type Crew = { me: number; nick: string; name: string; players: Friend[]; asks: { id: number; nick: string; mine: boolean }[]; fight: DuoFight | null
-  ended: { id: number; won: boolean; other: number; text: string; coins: number; space: { level: number; capsules: number; gold: number; epic: number } | null } | null
+  ended: { id: number; won: boolean; other: number; text: string; coins: number; space: { level: number; capsules: number; gold: number; epic: number; pearls: number } | null } | null
   party: PartyView | null; lobbies: PartyView[]; parties: (PastParty & { coins: number })[]
   duel: OpenDuel | null; duels: PastDuel[]; gifts: { id: number; giver: number; what: string; n: number }[]
   dice: DiceView | null; dices: DiceView[]
@@ -64,7 +64,7 @@ export function asCrew(raw: any): Crew | null {
       name: text(p?.name, 12), badge: typeof p?.badge === 'string' && Object.hasOwn(BADGES, p.badge) ? p.badge : '', back: isBack(p?.back) ? p.back : '', color: isColor(p?.color) ? p.color : '', hat: isHat(p?.hat) ? p.hat : '', wed: ['si', 'pide', 'pedido'].includes(p?.wed) ? p.wed : '', doing: text(p?.doing, 40), ago: count(p?.ago), duelWait: count(p?.duelWait),
     })),
     asks: list(raw.asks).map((p: any) => ({ id: count(p?.id), nick: text(p?.nick, 20), mine: p?.mine === true })),
-    ended: raw.ended ? { id: count(raw.ended.id), won: raw.ended.won === true, other: count(raw.ended.other), text: text(raw.ended.text, 300), coins: count(raw.ended.coins), space: count(raw.ended.space?.level) ? { level: count(raw.ended.space.level), capsules: count(raw.ended.space.capsules), gold: count(raw.ended.space.gold), epic: count(raw.ended.space.epic) } : null } : null,
+    ended: raw.ended ? { id: count(raw.ended.id), won: raw.ended.won === true, other: count(raw.ended.other), text: text(raw.ended.text, 300), coins: count(raw.ended.coins), space: count(raw.ended.space?.level) ? { level: count(raw.ended.space.level), capsules: count(raw.ended.space.capsules), pearls: count(raw.ended.space.pearls), gold: count(raw.ended.space.gold), epic: count(raw.ended.space.epic) } : null } : null,
     party: party(raw.party), lobbies: list(raw.lobbies).map(party).filter(p => p !== null) as PartyView[],
     parties: list(raw.parties).map((p: any) => ({ id: count(p?.id), dungeon: count(p?.dungeon), won: p?.won === true, life: count(p?.life), text: text(p?.text, 300), solo: p?.solo === true, coins: count(p?.coins) })),
     duel: d && ['espera', 'pelea'].includes(d.status) ? { id: count(d.id), status: d.status, mine: d.mine === true, other: count(d.other), weapons: list(d.weapons).map(weapon).filter(w => w !== '') as Weapon[], picked: weapon(d.picked), chosen: d.chosen === true, left: count(d.left) } : null,

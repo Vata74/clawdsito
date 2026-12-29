@@ -12,8 +12,8 @@ import { drawOddity, ODD_MS } from './odd.ts'
 import type { Company, Game, Job } from './game.ts'
 import { canHard } from './game.ts'
 import { faceEternal, forgeEternal, openEternal, strikeEternal } from './deep.ts'
-import { buyGold, enterSpace, flyTo, gatherHere, makeMod, stepSpace, useCapsules, useMod } from './deep.ts'
-import { isGold, isStep } from './galaxy.ts'
+import { buyGold, cookSpace, enterSpace, flyTo, gatherHere, makeMod, openGalaxyBox, polishMod, pressWood, stepSpace, takeRig, useCapsules, useMod } from './deep.ts'
+import { fitted, isGold, isPolish, isRecipe, isRigPart, isStep, worldAt } from './galaxy.ts'
 import { isBlow } from './eternity.ts'
 import { ascend, brew, moveBank, openBank, openVoid, payWaves, ultraTrain, wave } from './deep.ts'
 import { brewOn, isBrew, isTravelGift, isUltra, VOID } from './extras.ts'
@@ -107,9 +107,13 @@ const ACTS: Record<string, Act> = {
   },
   trabajar(game, { job }, now, random) {
     if (typeof job !== 'string' || !Object.hasOwn(JOBS, job) || game.fight || waitOf(game, 'trabajo', now) > 0) return null
-    const haul = work(job as Job, game.area, random, reachOf(game))
+    const found = work(job as Job, game.area, random, reachOf(game))
+    const sum = game.galaxy ? fitted(game.galaxy) : null
+    // el módulo obrero, muy de vez en cuando, trae cinco veces más
+    const lots = !!found && !!sum && sum.work > 0 && random() < sum.work
+    const haul = found && lots ? { ...found, lots, items: Object.fromEntries(Object.entries(found.items).map(([item, n]) => [item, 5 * n])), coins: 5 * found.coins } : found
     // un trabajador con experiencia a veces trae el doble
-    const twice = perkOf(game, 'trabajador') + (brewOn(game, 'obrero', now) ? 0.25 : 0) + (game.ascended ? 0.1 : 0)
+    const twice = perkOf(game, 'trabajador') + (brewOn(game, 'obrero', now) ? 0.25 : 0) + (game.ascended ? 0.1 : 0) + (game.galaxy && worldAt(game.galaxy.at, now) === 'acuatico' ? 0.2 : 0)
     if (haul && twice > 0 && random() < twice) {
       const items = Object.fromEntries(Object.entries(haul.items).map(([item, n]) => [item, 2 * n]))
       const load = { ...haul, items, coins: 2 * haul.coins }
@@ -188,10 +192,15 @@ const ACTS: Record<string, Act> = {
   oleada: (game, _, now, random) => wave(game, now, random),
   retirarse: game => (game.waves ? payWaves(game) : null),
   vacio: game => some(openVoid(game)),
-  volar: (game, { x, y }) => (typeof x === 'number' && typeof y === 'number' ? some(flyTo(game, x, y)) : null),
+  volar: (game, { x, y }, _, random) => (typeof x === 'number' && typeof y === 'number' ? some(flyTo(game, x, y, random)) : null),
   juntarGalaxia: (game, _, now, random) => gatherHere(game, now, random),
   modulo: (game, _, now, random) => makeMod(game, now, random),
   ponerModulo: (game, { id, romper }) => some(useMod(game, amount(id), romper === true)),
+  mejorarModulo: (game, { id, how }, _, random) => (isPolish(how) ? polishMod(game, amount(id), how, random) : null),
+  recolectora: (game, { part }, now) => (isRigPart(part) ? some(takeRig(game, part, now)) : null),
+  comprimir: game => some(pressWood(game)),
+  cajaGalaxia: (game, _, __, random) => openGalaxyBox(game, random),
+  recetaGalaxia: (game, { id }) => (isRecipe(id) ? cookSpace(game, id) : null),
   comprarOro: (game, { id }) => (isGold(id) ? some(buyGold(game, id)) : null),
   capsulas: game => some(useCapsules(game)),
   entrarGalaxia: (game, _, now) => some(enterSpace(game, now)),

@@ -1,5 +1,5 @@
 import { BACKS, BADGES, ownsBadge } from '../hooks/flair.ts'
-import { BOARD, canStep, farFrom, fitted, GALAXY, newGalaxy, newSpace, pickStep, shipChance, type Space, sunAt, worldAt } from '../hooks/galaxy.ts'
+import { ALIEN, BOARD, canStep, dragonLife, extraOf, farFrom, fitted, GALAXY, MODS, newGalaxy, newSpace, pickStep, polishCost, QUANTUM, quantumAt, rigAt, RIG_PARTS, shipChance, slotsOf, type Space, sunAt, worldAt } from '../hooks/galaxy.ts'
 import { cashSpace, nextSpace } from '../hooks/game.ts'
 import { eternalBoost, newEternal, setTier } from '../hooks/eternity.ts'
 import { careerOfWeek, waitTimes, wishing } from '../hooks/turns.ts'
@@ -1135,7 +1135,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 72
+  let build = 73
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -2555,6 +2555,93 @@ test('los calabozos de la GALAXIA: el tablero, solo y de a dos', () => {
   expect([paid.game.galaxy!.level, paid.game.galaxy!.capsules, paid.game.duo, cashSpace(paid.game, 7, s, true, now), nextSpace([3, 1]), nextSpace([20, 20])]).toEqual([2, 18, 7, null, 2, GALAXY.most])
 })
 
+test('los planetas mejoran lo que se hace ahí, y tienen extraterrestres', () => {
+  const in_ = (world: string, more = {}) => at(5, { life: 50_000, travels: 5, galaxy: { ...newGalaxy(), at: placeOf(world, NOW), ...more } })
+  const seq = (...ns: number[]) => { let i = 0; return () => ns[Math.min(i++, ns.length - 1)]! }
+  // el primer número decide si es de otro mundo
+  const far = play(in_('verde'), 'cazar', {}, NOW, seq(0.1, 0.5))!
+  expect([ALIEN.cazar.some(f => f.id === far.foe.id), far.stuff.goo, far.game.galaxy!.goo]).toEqual([true, 2, 2])
+  const trip2 = play(in_('verde'), 'aventura', {}, NOW, seq(0.1, 0.05))!
+  expect([ALIEN.aventura.some(f => f.id === trip2.foe.id), trip2.game.galaxy!.dung, trip2.game.galaxy!.boxes]).toEqual([true, 1, 1])
+  expect(play(in_('verde'), 'cazar', {}, NOW, seq(0.9, 0.5))!.stuff).toBe(undefined)
+  expect(play(at(5, { life: 50_000, galaxy: newGalaxy() }), 'cazar', {}, NOW, () => 0.1)!.stuff).toBe(undefined)
+  const pay = (world: string) => play(in_(world), 'cazar', {}, NOW, seq(0.9, 0.5))!
+  expect(pay('volcanico').coins / pay('verde').coins).toBeGreaterThan(1.14)
+  expect(pay('helado').xp / pay('verde').xp).toBeGreaterThan(1.14)
+  const crop = (world: string) => { const out = play({ ...in_(world), items: { semilla: 1 } }, 'cultivar', {}, NOW, () => 0.5)!; return out.items[out.best] }
+  expect(crop('verde') - crop('helado')).toBe(1)
+  expect([play(in_('acuatico'), 'trabajar', { job: 'talar' }, NOW, () => 0.15)!.double, play(in_('verde'), 'trabajar', { job: 'talar' }, NOW, () => 0.15)!.double]).toEqual([true, undefined])
+  const busy = in_('verde', { mods: [{ id: 1, kind: 'trabajo', n: 5, fit: true }] })
+  const [lots, plain] = [play(busy, 'trabajar', { job: 'talar' }, NOW, seq(0.5, 0.5, 0.01, 0.9))!, play(in_('verde'), 'trabajar', { job: 'talar' }, NOW, seq(0.5, 0.5, 0.9))!]
+  expect([lots.lots, lots.items[lots.best]]).toEqual([true, 5 * plain.items[plain.best]])
+})
+
+test('los módulos se mejoran con perlas, y la recolectora se arma de a un valor', () => {
+  const mod = (id: number, kind: string, n: number, more = {}) => ({ id, kind, n, fit: false, ...more })
+  const g = at(5, { galaxy: { ...newGalaxy(), pearls: 60, last: 3, mods: [mod(1, 'tamano', 18), mod(2, 'tamano', 17), mod(3, 'vida', 3)] } } as never)
+  const fine = play(g, 'mejorarModulo', { id: 1, how: 'afinar' }, NOW, () => 0.5)!
+  expect([fine.module.n > 20 && fine.module.n <= 22, fine.game.galaxy!.pearls, fine.game.galaxy!.mods.map(m => m.id)]).toEqual([true, 58, [1, 3]])
+  expect([play(fine.game, 'mejorarModulo', { id: 1, how: 'afinar' }, NOW), play(g, 'mejorarModulo', { id: 3, how: 'afinar' }, NOW), play(g, 'mejorarModulo', { id: 1, how: 'ampliar' }, NOW), play(g, 'mejorarModulo', { id: 1, how: 'x' }, NOW)]).toEqual([null, null, null, null])
+  let next = play(g, 'mejorarModulo', { id: 1, how: 'rehacer' }, NOW, () => 0.5)!
+  expect([next.game.galaxy!.pearls, next.game.galaxy!.mods.length, next.module.extra.kind === 'tamano', next.module.extra.up]).toEqual([55, 2, false, 0])
+  const first = extraOf(next.module.extra)
+  for (let i = 0; i < 8; i++) next = play(next.game, 'mejorarModulo', { id: 1, how: 'ampliar' }, NOW)!
+  expect([next.game.galaxy!.pearls, Math.round(extraOf(next.module.extra) / first), play(next.game, 'mejorarModulo', { id: 1, how: 'ampliar' }, NOW)]).toEqual([19, 3, null])
+  expect(asGame(JSON.parse(JSON.stringify(next.game))).galaxy).toEqual(next.game.galaxy)
+  // el segundo dato también suma, y el de ahorro abarata
+  expect(fitted({ mods: [{ id: 1, kind: 'suerte', n: 2, fit: true, extra: { kind: 'vida', n: 2, up: 8 } }] }).life).toBe(6)
+  const thrifty = { ...newGalaxy(), mods: [{ id: 1, kind: 'ahorro', n: 20, fit: true }, { id: 2, kind: 'vida', n: 5, fit: false }] } as never
+  expect(polishCost(thrifty, (thrifty as { mods: never[] }).mods[1]!, 'rehacer')).toBe(4)
+  // dos de una vez, con el módulo doble
+  const twin = play(at(5, { galaxy: { ...newGalaxy(), at: placeOf('verde', NOW), mods: [mod(1, 'copia', 8, { fit: true })], last: 1 } } as never), 'modulo', {}, NOW, () => 0.01)!
+  expect([twin.game.galaxy!.mods.map(m => m.id), twin.game.galaxy!.last]).toEqual([[1, 2, 3], 3])
+  expect([slotsOf({ level: 0 }), slotsOf({ level: 20 }), Object.keys(MODS).length]).toEqual([5, 7, 8])
+  const spot = placeOf('verde', NOW)
+  const there = rigAt(spot, NOW)!
+  let r = at(5, { galaxy: { ...newGalaxy(), at: spot } })
+  for (const part of RIG_PARTS) r = play(r, 'recolectora', { part }, NOW)!.game
+  expect([r.galaxy!.rig, r.galaxy!.points, r.galaxy!.swaps]).toEqual([there, 14, 0])
+  expect([play(r, 'recolectora', { part: 'carga' }, NOW), play(at(5, { galaxy: newGalaxy() }), 'recolectora', { part: 'carga' }, NOW), play(r, 'recolectora', { part: 'x' }, NOW)]).toEqual([null, null, null])
+  const engine = at(5, { galaxy: { ...newGalaxy(), rig: { carga: 0, suerte: 0, escudo: 0, motor: 25 } } })
+  expect([play(engine, 'volar', { x: 3, y: 4 }, NOW, () => 0.1)!.game.galaxy!.fuel, play(engine, 'volar', { x: 3, y: 4 }, NOW, () => 0.9)!.game.galaxy!.fuel]).toEqual([20, 19])
+})
+
+test('el planeta cuántico y sus calabozos, del 21 al 30', () => {
+  const { from, to, at: spot } = quantumAt(NOW)
+  expect([to - from, worldAt(spot, from), worldAt(spot, to - 1), worldAt(spot, to) === 'cuantico', quantumAt(to).from]).toEqual([QUANTUM.last, 'cuantico', 'cuantico', false, from + QUANTUM.each])
+  for (let i = 0; i < 300; i++) { const q = quantumAt(NOW + i * QUANTUM.each); if (worldAt(q.at, q.from) !== 'cuantico') throw new Error(`falta el ${i}`) }
+  const g = (level: number, place: readonly [number, number]) => at(5, { galaxy: { ...newGalaxy(), level, at: [...place] as [number, number] } })
+  expect(play(g(20, spot), 'entrarGalaxia', {}, from)!.game.galaxy!.run).toMatchObject({ level: 21, solo: true, foe: 200 })
+  expect([play(g(20, spot), 'entrarGalaxia', {}, to), play(g(20, sunAt(from)), 'entrarGalaxia', {}, from)!.game.galaxy!.run!.level, dragonLife(30)]).toEqual([null, 20, 200])
+  const run = { ...newSpace(30, { ataca: 0, defiende: 0 }, true), foe: 50, pos: { ataca: [2, 1] as [number, number], defiende: [3, 4] as [number, number] } }
+  const top = at(5, { galaxy: { ...newGalaxy(), level: 29, at: [...spot] as [number, number], run } })
+  const won = play(top, 'pasoGalaxia', { step: 'atacar' }, from)!
+  expect([won.end, won.epic, won.pearls, won.game.galaxy!.level, won.game.galaxy!.quanta]).toEqual(['gana', 15, 3, 30, 0])
+  const again = play({ ...won.game, galaxy: { ...won.game.galaxy!, run } }, 'pasoGalaxia', { step: 'atacar' }, from)!
+  expect([again.epic, again.game.galaxy!.quanta, fitted(again.game.galaxy!).haul, asGame(JSON.parse(JSON.stringify(again.game))).galaxy!.level]).toEqual([2, 1, 0.02, 30])
+  // de a dos no se pasa del 20
+  expect(nextSpace([25, 22])).toBe(20)
+})
+
+test('las recetas de la GALAXIA duran para siempre', () => {
+  const rich = at(10, { travels: 5, items: { hiper: 9, manzana: 5_000, banana: 5_000, pan: 90, rubi: 30, chip: 20 }, galaxy: { ...newGalaxy(), goo: 500, dung: 200, boxes: 1 } } as never)
+  let g = rich
+  for (let i = 0; i < 7; i++) g = play(g, 'comprimir', {}, NOW)!.game
+  expect([g.galaxy!.press, g.items.hiper]).toEqual([7, 2])
+  const [attack, defense, life] = [attackOf(g), defenseOf(g), maxLife(g)]
+  for (const id of ['jugo', 'ladrillo', 'espada', 'armadura', 'banana']) g = play(g, 'recetaGalaxia', { id }, NOW)!.game
+  expect([attackOf(g) - attack, defenseOf(g) - defense, maxLife(g) - life, g.galaxy!.press]).toEqual([30, 30, 25, 0])
+  expect([play(g, 'recetaGalaxia', { id: 'espada' }, NOW), play(g, 'recetaGalaxia', { id: 'x' }, NOW), play(at(10, { galaxy: newGalaxy() }), 'recetaGalaxia', { id: 'jugo' }, NOW)]).toEqual([null, null, null])
+  // las dos armas valen para el Dragón Extremo
+  expect([duoReady({ ...g, key: true }, NOW), duoReady({ ...rich, key: true }, NOW)]).toEqual([true, false])
+  const cookie = play(g, 'recetaGalaxia', { id: 'galleta' }, NOW)!
+  expect(cookie.game.jobs[cookie.career]).toBe((g.jobs[cookie.career] ?? 0) + 200)
+  expect(maxLife(timeTravel({ ...g, area: 15 })!)).toBe(125)
+  const box = play(g, 'cajaGalaxia', {}, NOW, () => 0.1)!
+  expect([box.got, box.game.galaxy!.boxes, play(box.game, 'cajaGalaxia', {}, NOW)]).toEqual([{ goo: 2, capsules: 11, pearls: 1, press: 1 }, 0, null])
+  expect(asGame(JSON.parse(JSON.stringify(g))).galaxy).toEqual(g.galaxy)
+})
+
 test('la GALAXIA en el menú: volar, juntar, un módulo y un calabozo con un amigo', async ($, on) => {
   const w = world(on)
   const now = w.clock.now() + 3_600_000
@@ -2567,6 +2654,16 @@ test('la GALAXIA en el menú: volar, juntar, un módulo y un calabozo con un ami
   await say($, 'galaxia')
   for (const key of [`lugar-${near[0]}-${near[1]}`, 'volar', 'juntar-galaxia', 'armar-modulo']) { await bag.press({ key }); await w.clock.advance(100) }
   expect([s.game.galaxy!.at, s.game.galaxy!.points, s.game.galaxy!.mods.length]).toEqual([near, 14, 1])
+  // las otras dos vistas
+  s.game.galaxy = { ...s.game.galaxy!, pearls: 30, goo: 90, dung: 30, mods: [...s.game.galaxy!.mods, { id: 9, kind: 'vida', n: 3, fit: false }] }
+  s.game.items = { manzana: 500 }
+  await bag.press({ key: 'galaxia-ver-modulos' })
+  await bag.press({ key: `modulo-${s.game.galaxy!.mods[0]!.id}` }); await w.clock.advance(100)
+  await bag.press({ key: `mejorar-${s.game.galaxy!.mods[0]!.id}` }); await bag.press({ key: 'mejorar-rehacer' }); await w.clock.advance(100)
+  expect([s.game.galaxy!.pearls, s.game.galaxy!.mods.length, !!s.game.galaxy!.mods[0]!.extra]).toEqual([25, 1, true])
+  await bag.press({ key: 'galaxia-ver-recetas' }); await bag.press({ key: 'receta-jugo' }); await w.clock.advance(100)
+  expect(s.game.galaxy!.made.jugo).toBe(1)
+  await bag.press({ key: 'galaxia-ver-mapa' })
   await bag.press({ key: 'galaxia-2' })
   await w.clock.advance(100)
   expect(await bag.find({ type: 'Text', text: /^GALAXIA: calabozo 1$/ })).toBeDefined()

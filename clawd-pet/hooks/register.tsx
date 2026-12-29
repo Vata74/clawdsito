@@ -535,6 +535,9 @@ function svg(name: string, flip: boolean): string {
   return out
 }
 
+/** The same drawing as a picture of its own: the app reuses a picture it already showed, and one played once would stay on its last frame. */
+const anew = (source: string, id: number | string) => source.replace('<svg ', `<svg data-n="${id}" `)
+
 /**
  * A fight, and then its end, on and on: the winner dances, and to the one who lost, beside their own dizzy Clawd.
  * It turns by itself, for a menu scrolled down is not drawn again.
@@ -2092,7 +2095,7 @@ function questText(): string {
   switch (what) {
     case 'cazar': return `Cazar ${n} veces a ${foe}`
     case 'aventura': return `Vencer a ${foe} en una aventura`
-    case 'juntar': return `Juntar ${countOf(id as Item, n)}`
+    case 'juntar': return `Fabricar ${countOf(id as Item, n)}`
     case 'trabajar': return `${JOBS[id as Job].label} ${n} veces`
     case 'cambiar': return 'Hacer un cambio en el Taller'
     case 'entrenar': return `Entrenar y acertar ${n} veces`
@@ -3637,7 +3640,7 @@ export const register: Register = on => {
         <Box flexDirection="column">
           {newsRows()}
           <Box flexDirection="row" columnGap={1} alignItems="center">
-            <Svg key={`pet-${playing}-${playingAt}`} source={svg(playing, facing < 0)} alt={`${nameOf()}: ${caption}`} width={CW} height={SVG_ROWS} />
+            <Svg key={`pet-${playing}-${playingAt}`} source={anew(svg(playing, facing < 0), playingAt)} alt={`${nameOf()}: ${caption}`} width={CW} height={SVG_ROWS} />
             <Box flexGrow={1} flexShrink={1} minWidth={0}>
               <Text wrap="truncate">
                 <Text bold color={tint()}>{nameOf()}</Text>
@@ -3678,7 +3681,7 @@ export const register: Register = on => {
           <Svg source={LANE_SPACER} alt="" width={1} height={LANE_PX} />
           {/* the frame stands on the lane's bottom and rises above it: spilling below would give the card something to scroll */}
           <Box position="absolute" top={0} bottom={0} left={Math.round(x)} alignItems="flex-end" justifyContent="center" overflow="visible">
-            <Svg key={`pet-${playing}-${playingAt}`} source={svg(playing, facing < 0)} alt={`${nameOf()}: ${caption}`} width={petPx} height={Math.round(SVG_ROWS * scale)} />
+            <Svg key={`pet-${playing}-${playingAt}`} source={anew(svg(playing, facing < 0), playingAt)} alt={`${nameOf()}: ${caption}`} width={petPx} height={Math.round(SVG_ROWS * scale)} />
           </Box>
         </Box>
       )
@@ -3912,7 +3915,7 @@ export const register: Register = on => {
         return <Client key="gemelo" module="./mixer.tsx" width={TWIN_COLUMNS} height={TWIN_ROWS} props={{ color: draft || game.color || SKIN, film: filmOf(playing, facing < 0, game.back) }} />
       }
       const { Svg } = $.ui.resolve(e)
-      return <Svg key={`twin-${playing}-${playingAt}-${game.back}`} source={backed(svg(playing, facing < 0), game.back)} alt="" width={TWIN_PX} height={Math.round((TWIN_PX * SVG_ROWS) / CW)} />
+      return <Svg key={`twin-${playing}-${playingAt}-${game.back}`} source={anew(backed(svg(playing, facing < 0), game.back), playingAt)} alt="" width={TWIN_PX} height={Math.round((TWIN_PX * SVG_ROWS) / CW)} />
     }
     const friendFace = (id: number, size: number) => {
       const p = crew?.players.find(p => p.id === id)
@@ -4449,7 +4452,7 @@ export const register: Register = on => {
           const made = Math.floor((game.items[part.of] ?? 0) / part.n)
           const own = game.items[item] ?? 0
           return [
-            row(item, `Juntar ${countOf(part.of, part.n)}`, many(`juntar-${item}`, made, 'Juntar', 'juntar', { item }), stack(dim(`Da ${countOf(item, 1)}`), made === 0 && dim(`Te faltan ${num(part.n - (game.items[part.of] ?? 0))}`))),
+            row(item, `Fabricar ${countOf(item, 1)}`, many(`juntar-${item}`, made, 'Fabricar', 'juntar', { item }), stack(dim(`Usa ${countOf(part.of, part.n)}`), made === 0 && dim(`Te faltan ${num(part.n - (game.items[part.of] ?? 0))}`))),
             own > 0 && row(part.of, `Separar ${countOf(item, 1)}`, many(`desarmar-${item}`, own, 'Separar', 'separar', { item }), `Da ${countOf(part.of, part.back)}`),
           ]
         }), !game.items.tronco && !game.items.pez && dim('Con troncos y peces se arman materiales mejores.'))}
@@ -5602,7 +5605,7 @@ export const register: Register = on => {
       const scene = (clip: string, key: string, width: number, rows: number, source = svg(clip, false)) => {
         if (e.surface === 'terminal') return null
         const { Svg } = $.ui.resolve(e)
-        return <Box flexDirection="row" justifyContent="center"><Svg key={key} source={source.replace(/width="\d+" height="\d+" viewBox="[^"]*"/, `width="${CW}" height="${rows}" viewBox="0 ${CH - rows} ${CW} ${rows}"`)} alt="" width={width} height={Math.round((width * rows) / CW)} /></Box>
+        return <Box flexDirection="row" justifyContent="center"><Svg key={key} source={anew(source, key).replace(/width="\d+" height="\d+" viewBox="[^"]*"/, `width="${CW}" height="${rows}" viewBox="0 ${CH - rows} ${CW} ${rows}"`)} alt="" width={width} height={Math.round((width * rows) / CW)} /></Box>
       }
       /** The gifts still closed, one card for each friend who sent some, and the one just opened. */
       const presents = (from = 0) => {

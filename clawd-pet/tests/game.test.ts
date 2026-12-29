@@ -1145,7 +1145,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 77
+  let build = 78
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -3239,4 +3239,27 @@ test('las pantallas de la 0.77', async ($, on) => {
   await bag.press({ key: 'viaje-si' })
   expect([s.game.travels, s.game.start]).toEqual([4, { life: 0, attack: 120, defense: 0 }])
   await bag.unmount()
+})
+
+// --- 0.78 ---
+test('cada regalo se anima aunque sea igual al anterior, y la misión dice fabricar', async ($, on) => {
+  const boxes = [1, 2, 3].map(id => ({ id, giver: 2, what: 'dorado', n: 1 }))
+  const w = world(on, at(3, { boxes: boxes as never, quest: { what: 'juntar', id: 'epico', n: 3, have: 0 } }))
+  server(on, w, at(3, { boxes: boxes as never, quest: { what: 'juntar', id: 'epico', n: 3, have: 0 } }))
+  await boot($)
+  await w.clock.advance(100)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
+  expect(await bag.find({ type: 'Text', text: /^Fabricar 3 troncos épicos$/ })).toBeDefined()
+  await bag.press({ key: 'ver-amigos' })
+  const [menu, above] = [new Set<string>(), new Set<string>()]
+  for (const { id } of boxes) {
+    await bag.press({ key: `abrir-regalo-${id}` })
+    await w.clock.advance(100)
+    menu.add((await bag.findAll({ type: 'Svg' })).map((x: any) => x.props.source).find((s: string) => s.includes(`data-n="regalo-${id}"`)))
+    above.add((await clip(band)).source)
+    await w.clock.advance(15_000)
+  }
+  // una imagen repetida quedaría en su último cuadro
+  expect([menu.size, menu.has(undefined as never), above.size]).toEqual([3, false, 3])
 })

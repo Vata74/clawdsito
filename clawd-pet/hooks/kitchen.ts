@@ -3,7 +3,7 @@ import type { Career } from './careers.ts'
 import type { Items } from './world.ts'
 /** Lo que ya comió: vida de más, y ataque y defensa de más. */
 export type Meals = { life: number; force: number }
-export type FoodId = 'casa' | 'pescado' | 'guiso' | 'ensalada' | 'jugoManzana' | 'jugoNaranja' | 'panDulce' | 'superGalleta' | 'pico' | 'manzanaPesada' | 'cajaRellena' | 'sanguche' | 'helado' | 'papas'
+export type FoodId = 'casa' | 'pescado' | 'guiso' | 'ensalada' | 'jugoManzana' | 'jugoNaranja' | 'panDulce' | 'tarta' | 'superGalleta' | 'pico' | 'manzanaPesada' | 'cajaRellena' | 'sanguche' | 'helado' | 'papas'
 type Food = { label: string; icon: string; gives: string; items: Items; coins?: number; life?: number; force?: number; levels?: number; career?: Career | 'azar'; xp?: number }
 /** `casa` es el de siempre, con tope aparte. */
 export const FOODS: Readonly<Record<FoodId, Food>> = {
@@ -14,6 +14,7 @@ export const FOODS: Readonly<Record<FoodId, Food>> = {
   jugoManzana: { label: 'Jugo de manzana', icon: 'jugomanzana', gives: 'Suma 2 de ataque y de defensa', items: { manzana: 8, hiper: 1 }, force: 2 },
   jugoNaranja: { label: 'Jugo de zanahoria', icon: 'jugozanahoria', gives: 'Suma 3 de ataque y de defensa', items: { zanahoria: 320 }, force: 3 },
   panDulce: { label: 'Pan de zanahoria', icon: 'pancito', gives: 'Sube un nivel', items: { pan: 1, zanahoria: 160 }, levels: 1 },
+  tarta: { label: 'Tarta de chocolate', icon: 'tarta', gives: 'Suma 10 de vida', items: { caja1: 3, epico: 20, rubi: 1 }, life: 10 },
   superGalleta: { label: 'Súper galleta', icon: 'supergalleta', gives: 'Sube 10 niveles', items: { galletita: 250 }, levels: 10 },
   pico: { label: 'Pico de banana', icon: 'picobanana', gives: '100 de experiencia de trabajador', items: { mega: 6, banana: 1 }, career: 'trabajador', xp: 100 },
   manzanaPesada: { label: 'Manzana pesada', icon: 'manzanapesada', gives: '100 de experiencia de artesano', items: { rubi: 35, manzana: 1 }, career: 'artesano', xp: 100 },

@@ -66,7 +66,7 @@ consiguen en las fiestas del año, tres en Navidad, una en el vacío y otra con 
 
 ### Cocina
 
-Desde el área 5, en el Taller, hay catorce comidas: suman vida, ataque, defensa o niveles, o dan experiencia a un oficio. Lo que
+Desde el área 5, en el Taller, hay quince comidas: suman vida, ataque, defensa o niveles, o dan experiencia a un oficio. Lo que
 suman dura hasta viajar en el tiempo.
 
 ### Los dragones 11 a 15

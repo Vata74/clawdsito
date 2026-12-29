@@ -14,7 +14,7 @@ export const HORSES = {
   tanque: { label: 'Tanque', gives: 'vida', scale: 0.5 },
 } as const
 const KINDS = Object.keys(HORSES) as HorseKind[]
-export const HORSE = { price: 500, top: 10, feed: 5 } as const
+export const HORSE = { price: 500, top: 10, feed: 5, saves: 4 } as const
 /** La chance de subir a cada rango, desde el segundo, y en qué intento sale seguro. */
 export const BREED = [[1, 1], [0.6, 3], [0.3, 5], [0.15, 8], [0.1, 12], [0.06, 18], [0.04, 25], [0.03, 35], [0.02, 50]] as const
 /** Como en Epic RPG: cada punto mejora 0,5% lo que da el caballo, y cada 5 puntos, 4% lo que suma su rango. Pasados los 50 cuesta mucho más. */

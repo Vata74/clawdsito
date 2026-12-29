@@ -152,6 +152,7 @@ const ICONS = {
   guiso: { art: ['..m..m...', '...m..m..', '.wgcggcw.', 'kkkkkkkkk', '.kKKKKKk.', '.kKKKKKk.', '..kkkkk..'], key: { m: 'metal', w: 'sparkLight', g: 'orange', c: 'jellyLight', k: 'metalDark', K: 'metal' } },
   ensalada: { art: ['..l.y.r..', '.rlyyrrl.', 'lrryylrrl', 'bbbbbbbbb', '.bBBBBBb.', '..bBBBb..', '...bbb...'], key: { l: 'leaf', y: 'spark', r: 'red', b: 'waterLight', B: 'water' } },
   pancito: { art: ['..wwwww..', '.wgggggG.', 'wgogggogG', 'wggogoggG', 'ggggogggG', '.kkkkkkk.'], key: { w: 'sparkLight', g: 'bread', G: 'wood', k: 'woodDark', o: 'orange' } },
+  tarta: { art: ['....r....', '...rRr...', '.wwwwwww.', 'cwcwwcwcc', 'ccccccccC', 'wwwwwwwww', 'ccccccccC', '.mmmmmmm.'], key: { r: 'red', R: 'redDark', w: 'gemLight', c: 'wood', C: 'woodDark', m: 'metal' } },
   supergalleta: { art: ['s.wwwww.s', '.wgggggG.', 'wggrggggG', 'wgggbgrgG', 'wgpgggggG', 'wggggpgbG', 'wgrggbggG', '.gggggGG.', 's.GGGGG.s'], key: { s: 'spark', w: 'sparkLight', g: 'bread', G: 'wood', r: 'red', b: 'water', p: 'plum' } },
   picobanana: { art: ['..yyyyy..', '.yyYYYyy.', 'yyY.kkYyy', 'yY..kk..y', '....kk...', '....kk...', '....kk...', '....KK...'], key: { y: 'spark', Y: 'goldDark', k: 'wood', K: 'woodDark' } },
   manzanapesada: { art: ['....kl...', '.mmmkmmm.', 'mwmmmmmmM', 'mwmmmmmmM', 'mmmmmmmMM', 'mmmmmmmMM', '.mmmmMMM.', '..MM.MM..'], key: { k: 'woodDark', l: 'leafLight', m: 'metal', w: 'gemLight', M: 'metalDark' } },

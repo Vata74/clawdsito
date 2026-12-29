@@ -18,7 +18,7 @@ import { isColor, isHat } from './looks.ts'
 import { asXmas, beatBoss, beatCandy, BOSS, bossHit, cashChores, countChore, dress, findXmas, joinPresents, openDay, treeOf, unwrap, XMAS_SHOP, xmasOf } from './xmas.ts'
 import type { Found, Xmas } from './xmas.ts'
 import { asHorse, breedHorse, epicChance, EPICNESS, type Horse, HORSE, horseBoost, levelCap, newHorse, otherKind, RACE_PRIZE, type Runner, runRace, trainCost } from './horse.ts'
-import { CAREER_NAMES, pastTop, pastValue, perkOf, practice } from './careers.ts'
+import { type Career, CAREER_NAMES, pastTop, pastValue, perkOf, practice } from './careers.ts'
 import { BACK_QUEST, BACK_SHOP, backDone, COMEBACK, COMEBACK_GIFTS, type Comeback, dayOf, isBack as isReturning, newComeback, FOE_UP, foeAt, waitTimes, WISH, WISHES, wishing, type Prize as Award } from './turns.ts'
 import { ASCEND, asPets, asStray, befriendChance, contest, fuse, isFull, mightOf, newPet, newStray, PET, type Pet, petHaul, type PetKind, rollSkill, scoreOf, sendPets, type Skill, skillChance, soothe, special, type Stray, type Way } from './pets.ts'
 import { type Hand, isQuick, ROUND } from './cards.ts'
@@ -297,7 +297,7 @@ export type Company = { hard?: boolean; mate?: { attack: number; defense: number
 export const canHard = (game: Game, kind: 'cazar' | 'aventura') => game.area >= HARD[kind]
 const helpOf = (mate: Company['mate']) => (mate ? Math.round(WED.help * (mate.attack + mate.defense)) : 0)
 /** `energy`: la energía oscura que dejó; `stolen`: si en vez de dejar algo se lo llevó. */
-export type Trip = { energy?: number; stolen?: boolean; game: Game; foe: Foe; lost: number; died: boolean; coins: number; xp: number; items: Items; epic?: number; flames?: number; fuel?: number; stuff?: Stuff }
+export type Trip = { energy?: number; stolen?: boolean; game: Game; foe: Foe; lost: number; died: boolean; saved?: boolean; coins: number; xp: number; items: Items; epic?: number; flames?: number; fuel?: number; stuff?: Stuff }
 // la chance de cada caja, de la común a la extrema
 const BOX_ODDS = [0.62, 0.25, 0.09, 0.03, 0.01]
 /**
@@ -320,6 +320,8 @@ export function trip(before: Game, kind: 'cazar' | 'aventura', now: number, rand
   const lost = Math.round(Math.max(0, power - attackOf(game) - defenseOf(game) - helpOf(mate)) * (1 - boostOf(game, 'armor', now)))
   const out = rest(tally(game, kind), kind, now)
   const none = { foe, lost, died: false, coins: 0, xp: 0, items: {} as Items }
+  // el caballo de rango alto lo saca de ahí: queda con lo justo, sin premio y sin perder el nivel
+  if (lost >= game.life && (game.horse?.tier ?? 0) >= HORSE.saves) return { ...none, died: true, saved: true, game: { ...tally(out, 'rescate'), life: 1 } }
   if (lost >= game.life) {
     const level = Math.max(1, game.level - 1)
     return { ...none, died: true, game: { ...tally(out, 'caer'), level, xp: 0, life: maxLife({ ...game, level }) } }
@@ -1045,11 +1047,26 @@ export function resolveOdd(game: Game, i: number, now: number, random: () => num
   const choice: Choice | undefined = game.odd && game.odd.until > now && !game.fight ? ODDITIES[game.odd.kind].choices[i] : undefined
   if (!choice) return null
   const won = random() < choice.chance
-  const { text, coins = 0, xp = 0, epic = 0, items = {}, life = 0 } = won ? choice.good : choice.bad
+  const { text, coins = 0, xp = 0, epic = 0, life = 0, levels = 0, heart = 0, career, enchant: magic, some, ...rest } = won ? choice.good : choice.bad
+  const items: Items = Object.fromEntries((Object.entries(rest.items ?? {}) as [Item, number][]).map(([item, n]) => [item, n * (rest.perTravel ? Math.max(1, game.travels) : 1)]))
+  if (some) items[some[0]] = between([some[1], some[2]], random)
   const size = game.area ** 2
-  const lost = Math.min(game.life - 1, Math.round(-life * maxLife(game)))
-  const next = { ...tally(game, 'raro'), odd: null, coins: game.coins + coins * size, epic: game.epic + epic, items: add(game.items, items), life: game.life - lost }
-  return { game: xp ? learn(next, xp * size) : next, won, text, coins: coins * size, xp: xp * size, epic, items, lost }
+  const level = Math.max(1, game.level + levels)
+  const meals = { ...game.meals, life: Math.max(0, game.meals.life + heart) }
+  const hearts = meals.life - game.meals.life
+  const top = maxLife({ ...game, level, meals })
+  // con lo que ya tenía de más no se mete; con menos nivel o menos vida, no puede quedar por encima
+  const left = Math.max(1, Math.min(game.life + Math.round(life * maxLife(game)), levels < 0 || hearts < 0 ? Math.max(top, game.life - maxLife(game) + top) : Infinity))
+  const lost = Math.max(0, game.life - left)
+  // la pieza menos encantada de las que tiene puestas; nunca le baja el encantamiento
+  const slot = magic ? (['espada', 'armadura'] as const).filter(s => pieceOf(game, s)).sort((a, b) => game.enchant[a] - game.enchant[b])[0] : undefined
+  const enchanted = slot && game.enchant[slot] < magic! ? slot : undefined
+  const next: Game = {
+    ...tally(game, 'raro'), odd: null, coins: game.coins + coins * size, epic: game.epic + epic, items: add(game.items, items), life: left, level, meals,
+    ...(level < game.level ? { xp: 0 } : {}), ...(enchanted ? { enchant: { ...game.enchant, [enchanted]: magic! } } : {}),
+  }
+  const taught = career ? practice(next, career[0], career[1]).game : next
+  return { game: xp ? learn(taught, xp * size) : taught, won, text, coins: coins * size, xp: xp * size, epic, items, lost, levels: level - game.level, hearts, ...(career ? { career: [career[0], career[1]] as [Career, number] } : {}), ...(enchanted ? { slot: enchanted, magic: ENCHANTS[magic! - 1]![0] } : {}) }
 }
 export function buyBack(game: Game, id: unknown): Game | null {
   if (!isBack(id) || game.backs.includes(id) || game.epic < BACKS[id]!.price) return null

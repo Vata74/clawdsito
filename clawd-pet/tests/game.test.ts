@@ -1155,7 +1155,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 84
+  let build = 85
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -3057,10 +3057,18 @@ test('casarse, cazar en pareja y las pantallas nuevas', async ($, on) => {
 test('las rarezas: aparecen, se eligen y nunca dejan sin vida', () => {
   expect(drawOddity('cazar', 2, () => 0)).toBe(null)
   expect([drawOddity('cazar', 3, () => 0), drawOddity('trabajar', 5, () => 0), drawOddity('nada', 9, () => 0), drawOddity('cazar', 3, () => 0.5), isOddity('toString')]).toEqual(['horda', 'cofre', null, null, false])
-  for (const it of Object.values(ODDITIES)) expect(it.choices.length).toBe(3)
+  for (const it of Object.values(ODDITIES)) expect(it.choices.length >= 2 && it.choices.length <= 3).toBe(true)
   const met = { ...at(5), life: 20, odd: { kind: 'horda' as const, until: NOW + 1000 } }
   const [won, lost] = [play(met, 'elegir', { i: 0 }, NOW, () => 0)!, play(met, 'elegir', { i: 0 }, NOW, () => 0.99)!]
-  expect([won.won, won.coins, won.game.odd, won.game.done.raro, lost.game.life]).toEqual([true, 150 * 25, null, 1, 1])
+  expect([won.won, won.levels, won.game.level - met.level, won.game.odd, won.game.done.raro, lost.game.life]).toEqual([true, 1, 1, null, 1, 1])
+  const eyes = [0, 0.5, 0.999].map(n => play(met, 'elegir', { i: 1 }, NOW, () => n)!.game.items.ojo)
+  expect(eyes).toEqual([3, 5, 7])
+  const meet = (kind: string, i: number, luck: number, more = {}) => play({ ...at(9, { level: 30, life: 100, meals: { life: 3, force: 0 }, gear: { espada: 'rubi', armadura: 'rubi' }, enchant: { espada: 4, armadura: 2 }, ...more } as never), odd: { kind, until: NOW + 1000 } } as Game, 'elegir', { i }, NOW, () => luck)!
+  expect([meet('pocima', 0, 0.99).game.level, meet('pocima', 0, 0.99, { level: 1 }).game.level, meet('pocima', 0, 0).game.level]).toEqual([29, 1, 31])
+  expect([meet('brillo', 0, 0).hearts, meet('brillo', 0, 0.99).hearts, meet('brillo', 0, 0.99).game.meals.life, meet('brillo', 1, 0.99).game.life]).toEqual([5, -3, 0, 1])
+  expect([meet('brillo', 1, 0).game.enchant, meet('brillo', 1, 0, { enchant: { espada: 12, armadura: 11 } }).game.enchant]).toEqual([{ espada: 4, armadura: 10 }, { espada: 12, armadura: 11 }])
+  expect([meet('cofre', 0, 0).items, meet('cofre', 0, 0, { travels: 3 }).items, meet('trabada', 1, 0).items, meet('trabada', 1, 0.9).items]).toEqual([{ rubi: 10 }, { rubi: 30 }, { caja5: 1 }, {}])
+  expect(meet('trabada', 0, 0).career).toEqual(['cajero', 400])
   expect([play(met, 'elegir', { i: 7 }, NOW), play(met, 'elegir', { i: 0 }, NOW + 2000), play(at(5), 'elegir', { i: 0 }, NOW)]).toEqual([null, null, null])
   expect(asGame(JSON.parse(JSON.stringify(met))).odd).toEqual(met.odd)
 })
@@ -3113,7 +3121,7 @@ test('las pantallas de rarezas, dados, mejoras, códigos, fondos e insignias', a
   await w.clock.advance(100)
   const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
   const saw = async (text: RegExp) => expect(await bag.find({ type: 'Text', text })).toBeDefined()
-  await saw(/^Un cofre enterrado$/)
+  await saw(/^Un dragón de rubí$/)
   await bag.press({ key: 'rareza-0' })
   expect(s.game.odd).toBe(null)
   await bag.press({ key: 'cerrar-rareza' })
@@ -3435,6 +3443,13 @@ test('la cocina: cada comida pide lo suyo, suma hasta viajar y no se puede de m�
   const full = at(15, { meals: { life: 6, force: 4 }, juice: 2 })
   expect([play(full, 'viajeTiempo', {}, NOW)!.game.meals, play(full, 'viajeTiempo', { gift: 'jugos' }, NOW)!.game.meals]).toEqual([{ life: 0, force: 0 }, { life: 6, force: 4 }])
   expect(asGame({ v: 2 }).meals).toEqual({ life: 0, force: 0 })
+})
+
+test('el caballo de rango 4 salva de caer, sin premio y sin perder el nivel', () => {
+  for (const act of ['cazar', 'aventura']) for (const tier of [3, 4]) {
+    const out = play(at(9, { level: 20, xp: 5, life: 1, horse: { tier, level: 1, kind: 'dorado', tries: 0 } } as never), act, {}, NOW, () => 0.5)!
+    expect([out.died, !!out.saved, out.coins, out.game.level, out.game.xp, out.game.life > 1]).toEqual([true, tier > 3, 0, tier > 3 ? 20 : 19, tier > 3 ? 5 : 0, tier < 4])
+  }
 })
 
 test('semillas propias, cajas que no se venden y encantamientos de viajero', () => {

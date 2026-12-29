@@ -2058,13 +2058,14 @@ async function goTrip($: Dollar, kind: 'cazar' | 'aventura', together = false): 
   if (out.stolen) tell($, Object.keys(taken).length ? `${foe.name} le robó: ${listItems(taken)}.` : `${foe.name} quiso robarle y no encontró nada.`)
   const drop = listItems(items)
   const found = Object.keys(items)[0]
-  void jot($, kind === 'cazar' ? 'batalla' : 'aventura', died ? `Cayó contra ${foe.name}` : `Venció a ${foe.name}`, [
-    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), out.epic && (['+1 épica', 'cosa'] as Bit), out.energy && ([`+${out.energy} de energía oscura`, 'cosa'] as Bit), ...itemBits(taken, '−'), out.flames && ([`+${out.flames} ${out.flames === 1 ? 'llama' : 'llamas'}`, 'cosa'] as Bit), out.fuel && ([`+${out.fuel} de combustible`, 'cosa'] as Bit), ...stuffBits(out.stuff), ...itemBits(items), ...foundBits(out.found)]),
+  void jot($, kind === 'cazar' ? 'batalla' : 'aventura', out.saved ? `El caballo lo salvó de ${foe.name}` : died ? `Cayó contra ${foe.name}` : `Venció a ${foe.name}`, [
+    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(out.saved ? [['Queda 1 de vida', 'vida'] as Bit] : died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), out.epic && (['+1 épica', 'cosa'] as Bit), out.energy && ([`+${out.energy} de energía oscura`, 'cosa'] as Bit), ...itemBits(taken, '−'), out.flames && ([`+${out.flames} ${out.flames === 1 ? 'llama' : 'llamas'}`, 'cosa'] as Bit), out.fuel && ([`+${out.fuel} de combustible`, 'cosa'] as Bit), ...stuffBits(out.stuff), ...itemBits(items), ...foundBits(out.found)]),
   ])
   act($, `${kind === 'cazar' ? 'Hunt' : 'Win'}_${foe.id}`, died ? 'Dizzy' : found ? `Loot_${found}` : 'startHop', kind === 'cazar' ? 'cazando…' : 'de aventura…', () => {
-    say($, died ? 'uf, me ganó' : `+${num(coins)} monedas${drop ? ` +${drop}` : ''}${foundText(out.found)}`, died ? '#e06c5a' : '#77c3ab', 5000)
+    say($, out.saved ? '¡me salvó el caballo!' : died ? 'uf, me ganó' : `+${num(coins)} monedas${drop ? ` +${drop}` : ''}${foundText(out.found)}`, died ? '#e06c5a' : '#77c3ab', 5000)
     leveled($, out.was)
   })
+  if (out.saved) return `${nameOf()} iba a caer contra ${foe.name}, pero el caballo lo salvó. Queda 1 de vida: conviene curarse.`
   if (died) return `${nameOf()} se cruzó con ${foe.name}, que le sacó ${lost}, y no aguantó. ${out.game.level < out.was ? `Bajó a nivel ${out.game.level}.` : 'Perdió la experiencia que llevaba.'}`
   return `${nameOf()} venció a ${foe.name} y perdió ${lost} de vida. +${num(coins)} monedas, +${num(xp)} de experiencia${drop ? `, +${drop}` : ''}${stuffBits(out.stuff).map(b => `, ${b[0]}`).join('')}. Le queda ${out.game.life} de ${maxLife(out.game)} de vida.`
 }
@@ -2546,7 +2547,7 @@ async function goOdd($: Dollar, i: number) {
   const out = kind && await trade($, 'elegir', { i })
   if (!kind || !out) return
   const { label, icon } = ODDITIES[kind]
-  const bits = [coinsBit(out.coins), xpBit(out.xp), out.epic > 0 && ([`+${out.epic} épicas`, 'cosa'] as Bit), ...itemBits(out.items), out.lost > 0 && ([`−${num(out.lost)} de vida`, 'vida'] as Bit)].filter(b => b !== false) as Bit[]
+  const bits = [coinsBit(out.coins), xpBit(out.xp), out.epic > 0 && ([`+${out.epic} épicas`, 'cosa'] as Bit), ...itemBits(out.items), out.levels !== 0 && ([`${out.levels > 0 ? '+' : '−'}${Math.abs(out.levels)} ${Math.abs(out.levels) === 1 ? 'nivel' : 'niveles'}`, out.levels > 0 ? 'cosa' : 'vida'] as Bit), out.hearts !== 0 && ([`${out.hearts > 0 ? '+' : '−'}${Math.abs(out.hearts)} de vida máxima`, 'vida'] as Bit), out.career && ([`+${num(out.career[1])} de ${CAREERS[out.career[0] as keyof typeof CAREERS].label.toLowerCase()}`, 'cosa'] as Bit), out.magic && ([`${out.slot === 'espada' ? 'Espada' : 'Armadura'}: ${out.magic}`, 'cosa'] as Bit), out.lost > 0 && ([`−${num(out.lost)} de vida`, 'vida'] as Bit)].filter(b => Array.isArray(b)) as Bit[]
   oddOver = { label, text: out.text, bits, won: out.won }
   void jot($, 'aventura', `${label}: ${String(out.text).replace(/\.$/, '').toLowerCase()}`, bits, icon)
   react($, out.won ? 'startHop' : 'Dizzy')
@@ -4856,7 +4857,7 @@ export const register: Register = on => {
         <Box flexDirection="column" rowGap={1}>
           {title('Caballo', `Rango ${horse.tier}`)}
           {card(
-            row('caballo', HORSES[horse.kind].label, null, horseText(horse)),
+            row('caballo', HORSES[horse.kind].label, null, stack(dim(horseText(horse)), horse.tier >= HORSE.saves && dim('Si va a caer cazando o de aventura, lo salva'))),
             meter(`Nivel ${horse.level}`, horse.level, cap, `${horse.level}/${cap}`, '#be8433'),
             row('moneda', 'Entrenar', horse.level < cap ? buy('entrenar-caballo', trainPrice(game), () => goHorse($, 'entrenarCaballo')) : dim('Nivel máximo de su rango'), 'Sube un nivel'),
             game.area >= 4 && row('zanahoria', 'Cambiar de tipo', carrots >= HORSE.feed ? button('zanahorias', `${HORSE.feed} zanahorias`, () => goHorse($, 'zanahorias')) : dim(`${carrots}/${HORSE.feed} zanahorias`), 'Le toca otro al azar'),

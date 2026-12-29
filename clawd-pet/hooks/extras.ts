@@ -3,6 +3,7 @@
  * oleadas, el vacío y los regalos del viaje. Corre también en el servidor. No importa nada de game.ts, que lo usa a él.
  */
 import { hasRelic, RELIC } from './relics.ts'
+import { sipBoost } from './summer.ts'
 import type { Area, Foe, Items } from './world.ts'
 
 /** Guardar monedas suma experiencia al pelear: hasta `top`, con `per` por área al cuadrado. */
@@ -16,7 +17,7 @@ export const bankBoost = (game: Banked) => bankTop(game) * bankFill(game)
 /** Cada poción gasta frascos, que salen de los premios, la mano del día y la tienda épica. Tomar otra igual suma tiempo. */
 export const ALCHEMY = { area: 7, flasks: 2, daily: 1, weekly: 2 } as const
 /** Lo que cambia una poción, en partes de uno; ataque, defensa, vida y cajas mejores van en puntos. */
-export type Boost = 'coins' | 'xp' | 'drops' | 'boxes' | 'boxUp' | 'armor' | 'double' | 'work' | 'rare' | 'farm' | 'seeds' | 'luck' | 'odd' | 'attack' | 'defense' | 'life' | 'sell' | 'trip' | 'pets' | 'career' | 'wait' | 'offering' | 'voidEpic' | 'scales' | 'auto' | 'keep'
+export type Boost = 'coins' | 'xp' | 'drops' | 'boxes' | 'boxUp' | 'armor' | 'double' | 'work' | 'rare' | 'farm' | 'seeds' | 'luck' | 'odd' | 'attack' | 'defense' | 'life' | 'sell' | 'trip' | 'pets' | 'career' | 'wait' | 'offering' | 'voidEpic' | 'scales' | 'auto' | 'keep' | 'sun'
 const HOURS = 3_600_000
 /** Lo que pide además del frasco. `life` es la vida que saca al prepararla. */
 export type BrewCost = { items?: Items; coins?: number; epic?: number; potions?: number; berries?: number; life?: number; flasks?: number }
@@ -58,7 +59,7 @@ export const isBrew = (id: unknown): id is Brew => typeof id === 'string' && Obj
 /** Cuánto suman las que están en uso. */
 export function boostOf(game: { brews?: Record<string, number> }, kind: Boost, now: number): number {
   let sum = 0
-  if (now > 0) for (const id in game.brews) if (game.brews[id]! > now && isBrew(id)) sum += (BREWS[id] as Recipe).gives[kind] ?? 0
+  if (now > 0) for (const id in game.brews) if (game.brews[id]! > now) sum += isBrew(id) ? (BREWS[id] as Recipe).gives[kind] ?? 0 : sipBoost(id, kind)
   return sum
 }
 export const flasksFor = (id: Brew) => (BREWS[id].cost as BrewCost).flasks ?? 1
@@ -91,7 +92,7 @@ export const COOL_SHOP = [
   { id: 'frasco', label: 'Frasco', icon: 'frasco', price: 15, about: 'Para la alquimia' },
   { id: 'bayas', label: '3 bayas épicas', icon: 'cereza', price: 20, about: 'Para el caballo' },
   { id: 'mascota1', label: 'Mascota de rango 1', icon: 'gato', price: 30, about: 'Cualquiera de las comunes' },
-  { id: 'cria', label: 'Establo libre', icon: 'caballo', price: 60, about: 'Se puede criar el caballo ya mismo' },
+  { id: 'cria', label: 'Establo libre', icon: 'caballo', price: 60, about: 'Se puede criar y correr con el caballo ya mismo' },
   { id: 'onda', label: '5 de onda', icon: 'cafe', price: 90, about: 'Una inversión' },
   { id: 'silbato', label: 'Silbato', icon: 'huella', price: 120, about: 'Todas las mascotas vuelven del paseo' },
   { id: 'mascota5', label: 'Mascota de rango 5', icon: 'perro', price: 175, about: 'Cualquiera de las comunes' },
@@ -104,7 +105,8 @@ export const coolBoost = (game: { cool: number }) => Math.min(0.2, game.cool / 1
 /** La misión épica: oleadas cada vez más duras. Con un caballo de rango alto no terminan en la 15. */
 export type Waves = { n: number; coins: number; xp: number; text: string }
 export const WAVES = { most: 15, long: 100, tier: 9, coins: 15, xp: 10 } as const
-export const lastWave = (tier: number) => (tier >= WAVES.tier ? WAVES.long : WAVES.most)
+/** El superespecial llega a la última con cualquier rango. */
+export const lastWave = (tier: number, kind = '') => (tier >= WAVES.tier || kind === 'superespecial' ? WAVES.long : WAVES.most)
 /** Cuánto más fuerte que un monstruo del área es el de la oleada `n`. */
 export const waveForce = (n: number) => 0.65 + 0.02 * Math.min(n, WAVES.most) + 0.01 * Math.max(0, n - WAVES.most)
 export const wavePrize = (n: number, area: number) => ({ coins: WAVES.coins * area ** 2 * Math.min(n, WAVES.most), xp: WAVES.xp * area ** 2 * Math.min(n, WAVES.most) })

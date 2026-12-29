@@ -1,14 +1,17 @@
 import { scenerySvg, sceneryOf } from './scenery.ts'
 import { BACKS, BADGES, DANCES as NUMBERS, isBack, isDance, ownsBadge } from './flair.ts'
 import { FEAST_SHOP, feastOf, partyNow } from './feasts.ts'
+import { canSip, inCocos, MEGA_BOX, type Sun, summerOf } from './beach.ts'
+import { BEACH, type Color, COLORS, GOAL_NAMES, TURTLE, isSummer, PERKS, SIP_NAMES, type SipId, sipKey, SIPS, sunAt, SUNS, sunsOf, sunsReady, SURF, SURFBOARDS, teamDue, TEAM_PRIZE, teamOf, type Trick, trickChance, STUNTS, turtleReady, wavePay } from './summer.ts'
 import { isOddity, ODDITIES } from './odd.ts'
-import { BOON, buyFeast, PROVOKE, WORLD, type Boon, type Provoked } from './game.ts'
+import { BOON, buyFeast, feastPrice, PROVOKE, WORLD, type Boon, type Provoked } from './game.ts'
 import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
 import { ABYSS, CANDY, isAbyssal, leastIn, dungeonOf, mostIn } from './dragons.ts'
 import { bonusEvery, canGive, DEEP, depthOf, type Gift, GIFTS, isUnsealed, JUMP, needsOf, VOIDS } from './abyss.ts'
 import { answersOf, type BoardMove, catWay, dogWay, isSolo, movesOf, PET_RULES, petPhase, RIDDLES, RULES as SOLO_RULES, SOLO, STEPS } from './boards.ts'
 import { boardSvg, boardText, goalOfBoard } from './boardart.ts'
+import { BALL_STEP, flight, type Throw } from './ball.ts'
 import { FOOD_NAMES, type FoodId, FOODS } from './kitchen.ts'
 import { ALL_BOXES, type BoxId } from './world.ts'
 import { canCook } from './game.ts'
@@ -848,7 +851,7 @@ let lastTap = { at: 0, count: 0 }
 let lastBeat = 0 // when Clawd last reacted to a tool call coming back
 let shownMood: Mood = 'idle'
 /** One thing Clawd does: a clip, held `until`, played once, or walked to `to`. */
-type Step = { clip: string; until?: number; to?: number; speed?: number }
+type Step = { clip: string; until?: number; to?: number; speed?: number; hits?: true }
 let step: Step = { clip: 'stand', until: 0 }
 let stepAt = 0
 let plan: Step[] = []
@@ -1086,7 +1089,7 @@ function nextSteps(mood: Mood, now: number): Step[] {
       return [hold('Meditating', 8000, now)]
     case 'alarm': {
       // to the right edge, where Blast Radius asks, and point at it until it is answered
-      const go = Math.abs(maxX() - x) >= 3 && !pet.still ? [{ clip: or('run', 'walk'), to: maxX(), speed: walkSpeed(knows('run') ? 0.9 : 0.4) }] : []
+      const go = Math.abs(maxX() - x) >= 3 && !pet.still ? [{ clip: or('run', 'walk'), to: maxX(), speed: walkSpeed(knows('run') ? 0.9 : 0.6) }] : []
       return [...go, once(fresh([['point', 3], ['wave', 2], ['Jumping', 1]]))]
     }
     case 'ask':
@@ -1128,9 +1131,74 @@ function stepDone(now: number): boolean {
   return now - stepAt >= clipMs(step.clip)
 }
 
+// --- the ball: a click on the lane drops one, and Clawd runs after it and kicks it a few times ---
+type Ball = Throw & { from: number; to: number; rest: number; still: number; kicks: number; over: number }
+let ball: Ball | null = null
+let ballDrawn = 0
+let throws = 0
+const KICKS = 4
+const BALL_LEFT_MS = 4_000 // how long it lies there once Clawd is done with it
+/** Where the ball can go: the lane Clawd strolls in. Nowhere, where Clawd stands still. */
+function ballLane(): [number, number] | null {
+  if (desktop) return [1, (rangeRight ?? 0) + Math.ceil((CW * (hudRows.length > 0 ? DESKTOP_HUD_SCALE : DESKTOP_SCALE)) / DESKTOP_CELL_PX) - 1]
+  return band ? [band.laneLeft, band.cols - 1] : null
+}
+/** Clawd's own columns, from the left of its frame. */
+function bodySpan(): [number, number] {
+  if (!desktop) return hdOn() ? [picLeft(drawingSize()), picLeft(drawingSize()) + 2 * drawingSize()] : [0, drawingSize()]
+  const k = (hudRows.length > 0 ? DESKTOP_HUD_SCALE : DESKTOP_SCALE) / DESKTOP_CELL_PX
+  return [BODY_LEFT * k, (BODY_LEFT + 24) * k]
+}
+function launch(now: number, how: Omit<Throw, 'n'>, kicks: number) {
+  const lane = ballLane()
+  if (!lane || lane[1] - lane[0] < 4) return
+  const thrown = { ...how, n: ++throws }
+  const path = flight(thrown, ...lane)
+  ball = { ...thrown, from: lane[0], to: lane[1], rest: path.at(-1)!.x, still: now + path.length * BALL_STEP, kicks, over: 0 }
+}
+/** To the ball's side, wait for it to lie still, and kick it. */
+function chase(now: number): Step[] {
+  const { rest, still } = ball!
+  const [left, right] = bodySpan()
+  const beside = [rest - right - 0.6, rest - left + 0.6].filter(to => to >= minX && to <= maxX())
+  const to = beside.sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0] ?? Math.max(minX, Math.min(maxX(), rest - right))
+  return [{ clip: or('run', 'walk'), to, speed: walkSpeed(knows('run') ? 0.9 : 0.6) }, hold('stand', Math.max(0, still - now), now), { clip: 'startHop', hits: true }]
+}
+function kickBall(now: number) {
+  if (!ball || ball.over) return
+  const [left, right] = bodySpan()
+  const way = ball.rest >= x + (left + right) / 2 ? 1 : -1
+  facing = way
+  if (ball.kicks + 1 >= KICKS) ball = { ...ball, kicks: KICKS, over: now + BALL_LEFT_MS }
+  else launch(now, { x: ball.rest, h: 0, vx: way * (7 + 9 * Math.random()), vy: 2.6 + 1.2 * Math.random() }, ball.kicks + 1)
+  if (ball.over) plan = [once(fresh([['excitedPick', 2], ['danceOnce', 2], ['Jumping', 1]]))]
+}
+/** What the layer that draws the ball is told. */
+function ballProps(pixels: boolean) {
+  ballDrawn = ball?.n ?? 0
+  return { pixels, ...(ball ? { ball: { n: ball.n, x: ball.x, h: ball.h, vx: ball.vx, vy: ball.vy }, from: ball.from, to: ball.to } : {}) }
+}
+/** Drops a ball at a column of the lane; false where there is no room for one. */
+function throwBall($: Dollar, at: number): boolean {
+  const now = clockNow()
+  const lane = ballLane()
+  if (!lane || at < lane[0] - 1 || lane[1] - lane[0] < 4) return false
+  lastActive = now
+  settle(now) // awake first: a change of mood starts Clawd's plans over
+  launch(now, { x: Math.max(lane[0], Math.min(lane[1], at)), h: 1, vx: 4 * (Math.random() - 0.5), vy: 0 }, 0)
+  if (!ball) return false
+  if (pet.still) ball.over = ball.still + BALL_LEFT_MS
+  else { plan = []; step = { clip: 'stand', until: 0 } }
+  addLove(1)
+  $.ui.invalidate('ui.render')
+  kick($)
+  return true
+}
+
 /** Advances Clawd by one tick; true when the clip on screen changed. */
 function settle(now: number): boolean {
   if (shot && now >= shot.until) shot = shot.next ? { clip: shot.next, until: now + clipMs(shot.next), job: shot.job } : null
+  if (ball?.over && now >= ball.over) ball = null
   const mood = moodNow(now)
   if (mood !== shownMood && WORK_MOODS.has(mood) && WORK_MOODS.has(shownMood)) {
     // one tool to the next: Clawd carries on with what it is doing, the next move fits the new job
@@ -1145,7 +1213,7 @@ function settle(now: number): boolean {
     enterMood(mood, from, now)
   }
   if (!shot && stepDone(now)) {
-    if (plan.length === 0) plan = nextSteps(mood, now)
+    if (plan.length === 0) plan = ball && !ball.over ? chase(now) : nextSteps(mood, now)
     step = plan.shift()!
     stepAt = now
     // about to walk the other way: face it, and glance that way first
@@ -1155,6 +1223,7 @@ function settle(now: number): boolean {
       plan.unshift(step)
       step = once('glance')
     }
+    if (step.hits) kickBall(now)
   }
   if (!shot && step.to !== undefined) {
     const dir = Math.sign(step.to - x)
@@ -1661,6 +1730,10 @@ function tick($: Dollar) {
     return
   }
   const changed = settle(now)
+  if ((ball?.n ?? 0) !== ballDrawn && (desktop || band)) {
+    $.ui.invalidate('ui.render')
+    return
+  }
   if (desktop && (changed || Math.round(x) !== desktop.at || captionText() !== desktop.caption)) {
     $.ui.invalidate('ui.render')
     return
@@ -1818,7 +1891,7 @@ const COMMANDS = [
   ['recoger', 'Clawd junta fruta (desde el área 3)'], ['minar', 'Clawd busca monedas y rubíes (desde el área 5)'], ['cultivar', 'Clawd planta una semilla (desde el área 4)'],
   ['entrenar', 'Una pregunta por experiencia (cada 15 minutos)'], ['calabozo', 'El dragón del área: vencerlo abre la que sigue'],
   ['diario', 'El premio de cada día'], ['semanal', 'El premio de cada semana'], ['esperas', 'Qué puede hacer Clawd ahora y cuánto falta para el resto'],
-  ['perfil', 'Nivel, vida, ataque, defensa y equipo de Clawd'], ['menu', 'Abre el menú de Clawd en el panel'], ['jugar', 'Abre el menú de Clawd en el panel'],
+  ['pelota', 'Tirarle una pelota a Clawd'], ['perfil', 'Nivel, vida, ataque, defensa y equipo de Clawd'], ['menu', 'Abre el menú de Clawd en el panel'], ['jugar', 'Abre el menú de Clawd en el panel'],
   ['cuenta', 'Entra con Google para jugar con amigos y seguir la misma partida en otra computadora; /cuenta salir la desvincula'],
   ['amigos', 'Tus amigos; /amigos APODO para agregar uno (la primera vez, es tu propio apodo); /amigos salir'],
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
@@ -1939,6 +2012,8 @@ async function trade($: Dollar, act: string, args: Record<string, unknown> = {})
   }
   if (out?.failed) tell($, 'Falló: en este vacío a veces se pierde lo que llevaba.')
   if (out?.floated) tell($, `Sin gravedad, se le fue de la mochila: ${countOf(out.floated[0], out.floated[1], num(out.floated[1]))}.`)
+  if (out?.sun?.baba) tell($, `¡Una baba de verano! +5 cocos y un ${SIPS[out.sun.baba as SipId].label.toLowerCase()} gratis.`)
+  if (out?.sun?.mega) tell($, '¡Encontró una palmera MEGA!')
   if (out?.berry) tell($, 'Encontró una baya épica, para el caballo.')
   if (playError && act !== 'respuesta') tell($, playError)
   if (out?.event && isEvent(out.event)) {
@@ -2001,6 +2076,15 @@ const foundBits = (found?: Found): Bit[] => !found ? [] : [
   ...(found.gift === null ? [] : [[`+1 ${PRESENTS[found.gift]!.toLowerCase()}`, 'cosa'] as Bit]),
   [`+${found.copos} ${found.copos === 1 ? 'copo' : 'copos'}`, 'xp'],
 ]
+/** What a feast added: its tokens, and in summer palms and slime. */
+const partyBits = (out: Done): Bit[] => {
+  const token = partyNow(clockNow())?.token
+  const sun = out.sun as Sun | undefined
+  return [
+    ...(out.tokens && token ? [[`+${out.tokens} ${token[out.tokens === 1 ? 0 : 1]}`, 'xp'] as Bit] : []), ...(sun?.palmas ? [[`+${sun.palmas} ${sun.palmas === 1 ? 'palmera' : 'palmeras'}`, 'cosa'] as Bit] : []),
+    ...(sun?.mega ? [['+1 palmera MEGA', 'cosa'] as Bit] : []), ...(sun?.baba ? [['Baba de verano: +5 cocos', 'cosa'] as Bit] : []), ...(sun?.healed ? [['Lo curaron los anteojos', 'vida'] as Bit] : []),
+  ]
+}
 const foundText = (found?: Found) => found && found.gift !== null ? ` +1 ${PRESENTS[found.gift]!.toLowerCase()}` : ''
 const giftBit = (what: GiftKind, n: number, sign: string): Bit => [`${sign}${giftText(what, n)}`, what === 'monedas' ? 'monedas' : 'cosa']
 
@@ -2118,7 +2202,7 @@ async function goWork($: Dollar, job: Job): Promise<string> {
     return playError || (game.fight || game.board ? busy() : tierOf(job, reachOf(game)) < 0 ? `${label} se abre en el área ${tiers[0]}. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `${nameOf()} está descansando. Puede volver a trabajar en ${clockText(wait)}.` : FULL)
   }
   const got = listItems(haul.items) || `${num(haul.coins)} monedas`
-  void jot($, 'trabajo', label, [haul.lots && ['Cinco veces más', 'xp'], coinsBit(haul.coins ?? 0), ...itemBits(haul.items ?? {}), ...foundBits(haul.found)], haul.best)
+  void jot($, 'trabajo', label, [haul.lots && ['Cinco veces más', 'xp'], coinsBit(haul.coins ?? 0), ...itemBits(haul.items ?? {}), ...foundBits(haul.found), ...partyBits(haul)], haul.best)
   act($, clip, `Loot_${haul.best}`, doing, () => say($, `+${got}${foundText(haul.found)}`, '#77c3ab', 6000))
   return `${nameOf()} trajo ${got}.${haul.lots ? ' El módulo obrero lo hizo valer por cinco.' : ''}`
 }
@@ -2130,7 +2214,7 @@ async function goFarm($: Dollar, seed?: Item): Promise<string> {
     const wait = waitOf(game, 'cultivar', clockNow())
     return playError || (game.fight || game.board ? busy() : game.area < 4 ? `La huerta se abre en el área 4. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `La tierra descansa. Se puede plantar en ${clockText(wait)}.` : `Hace falta una semilla. En la tienda sale ${num(SEED)} monedas.`)
   }
-  void jot($, 'trabajo', 'Cosechar', [...itemBits(crop.items), xpBit(crop.xp ?? 0), ...foundBits(crop.found)], crop.best)
+  void jot($, 'trabajo', 'Cosechar', [...itemBits(crop.items), xpBit(crop.xp ?? 0), ...foundBits(crop.found), ...partyBits(crop)], crop.best)
   act($, 'Planting', `Loot_${crop.best}`, 'en la huerta…', () => {
     say($, `+${listItems(crop.items)}${foundText(crop.found)}`, '#77c3ab', 6000)
     leveled($, crop.was)
@@ -2428,11 +2512,11 @@ function eventsMoved($: Dollar, before: Crew | null, old: Seen, level: number) {
   for (const x of crew!.eventsOver) {
     if (x.id <= (isMeet(x.kind) ? old.meet : old.event)) continue
     const { label, icon } = EVENTS[x.kind]
-    const bits = [coinsBit(x.coins), ...itemBits(x.items), x.levels > 0 && (['+1 nivel', 'xp'] as Bit), x.epic > 0 && ([`+${x.epic} épicas`, 'cosa'] as Bit)]
+    const bits = [coinsBit(x.coins), ...itemBits(x.items), x.levels > 0 && (['+1 nivel', 'xp'] as Bit), x.epic > 0 && ([`+${x.epic} épicas`, 'cosa'] as Bit), x.cocos > 0 && ([`+${x.cocos} cocos`, 'xp'] as Bit), x.beach > 0 && ([`10% más de todo por ${x.beach} horas`, 'cosa'] as Bit)]
     const got = bits.filter(b => b !== false).map(b => (b as Bit)[0]).join(', ')
     const many = x.people > 1 ? `, entre ${x.people}` : ''
-    const good = x.won || x.coins > 0
-    const text = x.kind === 'arena' || x.kind === 'granArena' ? `${label}${many}: salió ${x.place}º` : x.won ? `${label}${many}` : `${label}${many}: se escapó`
+    const good = x.won || x.coins > 0 || x.cocos > 0
+    const text = x.kind === 'arena' || x.kind === 'granArena' || x.kind === 'pelota' ? `${label}${many}: salió ${x.place}º` : x.won ? `${label}${many}` : `${label}${many}: se escapó`
     void jot($, 'evento', text, bits, icon, `evento-${x.id}`)
     tell($, good ? `${text}: ${got}.` : `${text}. Con más amigos es más fácil.`)
     act($, good ? or('confettiCine', 'startHop') : 'Dizzy', undefined, 'en un evento…', () => { say($, good ? got : 'uf, se escapó', good ? '#77c3ab' : '#e06c5a', 5000); leveled($, level) })
@@ -2554,6 +2638,31 @@ async function goOdd($: Dollar, i: number) {
   leveled($, out.was)
   kick($)
 }
+/** The wave Clawd is on: the last thing the sea said, until it surfs again. */
+let seaSaid = ''
+async function goSurf($: Dollar, trick: Trick | null) {
+  await syncClock($)
+  const out = await trade($, trick ? 'ola' : 'surfear', trick ? { trick } : {})
+  if (!out) return
+  if (!trick) { seaSaid = ''; kick($); return }
+  const bits: (Bit | false)[] = [out.cocos > 0 && [`+${out.cocos} cocos`, 'xp'], coinsBit(out.coins), out.wave && ['+1 palmera', 'cosa'], out.mega && ['+1 palmera MEGA', 'cosa']]
+  seaSaid = !out.wave ? 'Se cayó. Lo que ganó en las olas anteriores se queda.' : `${out.over ? '¡Pasó las tres olas!' : 'Pasó la ola.'} +${out.cocos} cocos y ${num(out.coins)} monedas${out.mega ? ', y una palmera MEGA' : ''}.`
+  void jot($, 'premio', !out.wave ? 'Surf: se cayó' : out.over ? 'Surf: pasó las tres olas' : 'Surf: pasó una ola', bits, 'ola')
+  react($, !out.wave ? 'Dizzy' : out.over ? or('confettiCine', 'startHop') : 'startHop')
+  say($, !out.wave ? '¡glub!' : `+${out.cocos} cocos`, out.wave ? '#77c3ab' : '#e06c5a', 4000)
+  kick($)
+}
+/** Any other thing of the summer: what it was, and what it left. */
+async function goBeach($: Dollar, act: string, args: Record<string, unknown>, text: string, picture: string, bits: (out: Done) => (Bit | false)[] = () => []) {
+  await syncClock($)
+  const out = await trade($, act, args)
+  if (!out) return
+  void jot($, 'premio', text, bits(out), picture)
+  if (out.joined) tell($, `Esta semana juega para el equipo ${out.joined}: ${PERKS[out.joined as Color]}.`)
+  react($, act === 'tortuga' || out.won ? or('confettiCine', 'startHop') : 'startHop')
+  if (act === 'colores') tell($, out.won ? `¡Ganó tu equipo! +${out.megas} palmeras MEGA, ${out.epic} épicas y la insignia Rey de la playa.` : `Esta vez no ganó tu equipo. +${out.megas} palmera MEGA y ${out.epic} épicas.`)
+  kick($)
+}
 async function goFeast($: Dollar, id: string, label: string) {
   if (!(await trade($, 'fiesta', { id }))) return
   void jot($, 'premio', label, [], 'regalo')
@@ -2594,7 +2703,7 @@ async function goBreed($: Dollar, other: number) {
   if (!out) return
   const text = out.won ? `El caballo subió al rango ${game.horse!.tier}` : out.up ? `El caballo ganó ${out.up} de epicidad` : 'La cría no salió'
   void jot($, 'caballo', `${text}, con el de ${friendOf(other)}`, [], '')
-  tell($, `${out.won || out.up ? `¡${text}!` : `${text}. La próxima está más cerca.`}${out.won && out.up ? ` Además, +${out.up} de epicidad.` : ''}${out.berries > 0 ? ` Trajo ${out.berries} bayas épicas.` : ''}`)
+  tell($, `${out.won || out.up ? `¡${text}!` : `${text}. La próxima está más cerca.`}${out.won && out.up ? ` Además, +${out.up} de epicidad.` : ''}${out.berries > 0 ? ` Trajo ${out.berries} bayas épicas.` : ''}${out.kept ? ' Conservó su tipo con una ficha.' : ` Ahora es ${HORSES[game.horse!.kind].label.toLowerCase()}.`}`)
   if (out.ship) {
     void jot($, 'nivel', 'Encontró la nave', [], 'nave')
     tell($, '¡La cría trajo una nave! Ya puede ir a la GALAXIA: está en Retos.')
@@ -2602,6 +2711,7 @@ async function goBreed($: Dollar, other: number) {
   react($, out.won || out.up || out.ship ? or('confettiCine', 'startHop') : 'Dizzy')
   kick($)
 }
+let cupKind: (typeof CUP_KINDS)[number] = 'Progreso' // which achievements are open
 let traveling = false
 let travelGift: TravelGift = 'cajas'
 let supreme: Supreme | '' = '' // what the supreme travel takes along; empty is the common one
@@ -3359,7 +3469,7 @@ async function command($: Dollar, raw: string): Promise<string> {
   }
   if (verb === 'run') {
     pet.still = false
-    plan = [{ clip: or('run', 'walk'), to: x < (minX + maxX()) / 2 ? maxX() : minX, speed: walkSpeed(knows('run') ? 0.9 : 0.4) }, once('startHop')]
+    plan = [{ clip: or('run', 'walk'), to: x < (minX + maxX()) / 2 ? maxX() : minX, speed: walkSpeed(knows('run') ? 0.9 : 0.6) }, once('startHop')]
     step = { clip: 'stand', until: 0 }
     say($, '¡zum!')
     return `${nameOf()} está corriendo.`
@@ -3546,6 +3656,11 @@ export const register: Register = on => {
     const now = clockNow()
     return { text: TIMED.filter(([, , area]) => area <= game.area).map(([what, label]) => `${waitOf(game, what, now) > 0 ? `⏳ ${label}: ${clockText(waitOf(game, what, now))}` : `✅ ${label}`}`).join('\n') }
   })
+  on('command.run', { command: 'pelota' }, async $ => {
+    await syncClock($)
+    const lane = ballLane()
+    return { text: lane && throwBall($, lane[0] + Math.random() * (lane[1] - lane[0])) ? '¡Ahí va!' : 'Acá Clawd no tiene lugar para correr.' }
+  })
   on('command.run', { command: 'perfil' }, async $ => {
     await loadGame($)
     const { sword, armor } = profile()
@@ -3675,8 +3790,8 @@ export const register: Register = on => {
     if (e.element !== 'touch') return next(e)
     await syncClock($)
     const at = (e.data as { x?: number } | null)?.x ?? -1
-    const body = Math.round(x)
-    if (at < body - 1 || at > body + drawingSize()) return {}
+    const [left, right] = desktop ? bodySpan() : [-1, drawingSize()]
+    if (at < Math.floor(Math.round(x) + left) || at > Math.round(x) + right) { throwBall($, at); return {} }
     const now = clockNow()
     lastTap = now - lastTap.at < 1500 ? { at: now, count: lastTap.count + 1 } : { at: now, count: 1 }
     lastActive = now
@@ -3809,7 +3924,7 @@ export const register: Register = on => {
       // where Clawd strolls. Clawd floats in the lane (absolute), drawn larger than the lane is tall
       // and centred on it, so neither its size nor its walk moves the text or grows the band.
       // A new clip, a step along or a new caption is a redraw.
-      const { Box, Text, Svg, Button } = $.ui.resolve(e)
+      const { Box, Text, Svg, Button, Client } = $.ui.resolve(e) as any
       const scale = hudRows.length > 0 ? DESKTOP_HUD_SCALE : DESKTOP_SCALE
       const petPx = Math.round(CW * scale)
       const petCells = Math.ceil(petPx / DESKTOP_CELL_PX)
@@ -3835,6 +3950,9 @@ export const register: Register = on => {
           {/* the frame stands on the lane's bottom and rises above it: spilling below would give the card something to scroll */}
           <Box position="absolute" top={0} bottom={0} left={Math.round(x)} alignItems="flex-end" justifyContent="center" overflow="visible">
             <Svg key={`pet-${playing}-${playingAt}`} source={anew(svg(playing, facing < 0), playingAt)} alt={`${nameOf()}: ${caption}`} width={petPx} height={Math.round(SVG_ROWS * scale)} />
+          </Box>
+          <Box position="absolute" top={0} bottom={0} left={0} alignItems="flex-end">
+            <Client key="touch" module="./touch.tsx" width={rangeRight + petCells} height={laneTall > 40 ? 3 : 2} props={ballProps(true)} />
           </Box>
         </Box>
       )
@@ -3977,7 +4095,7 @@ export const register: Register = on => {
             </Box>
           )}
           <Box position="absolute" top={0} left={0}>
-            <Client key="touch" module="./touch.tsx" width={cols} height={rows} />
+            <Client key="touch" module="./touch.tsx" width={cols} height={rows} props={ballProps(false)} />
           </Box>
           <Box position="absolute" bottom={0} left={1}>
             {block}
@@ -4010,7 +4128,7 @@ export const register: Register = on => {
     await syncClock($)
     const now = clockNow()
     if (bagTab === 'amigos') crewSeenAt = now // also when what is drawn is the same
-    const waits = TIMED.map(([what]) => waitOf(game, what, now)).filter(ms => ms > 0)
+    const waits = [...TIMED.map(([what]) => waitOf(game, what, now)), waitOf(game, 'surf', now)].filter(ms => ms > 0)
     const soon = Math.min(...waits)
     /** The desktop's clocks run by themselves: there the menu is drawn again when the first of them is due. */
     const drawWhenDue = (until: number) => {
@@ -4483,10 +4601,11 @@ export const register: Register = on => {
           {canHard(game, 'cazar') && line(button('modo-normal', 'Normal', () => { hardOn = false; redraw() }, !hardOn), button('modo-dificil', 'Difícil', () => { hardOn = true; redraw() }, hardOn), dim(`El doble de premio${canHard(game, 'aventura') ? '' : `. La aventura, desde el área ${HARD.aventura}`}`))}
           {game.galaxy?.run && callCard(row('nave', 'Calabozo en curso', button('ir-galaxia', 'Seguir', () => { bagTab = 'galaxia'; redraw() }, true), `GALAXIA, calabozo ${game.galaxy.run.level}`))}
           {game.waves && callCard(row('caballo', 'Misión épica en curso', button('ir-retos', 'Seguir', () => { bagTab = 'retos'; redraw() }, true), `Oleada ${game.waves.n}`))}
+          {sipping().length > 0 && dim(sipping().map(([label, left]) => `${label}: ${clock(left)}`).join('. '))}
           {active.length > 0 && dim(active.map(id => id === 'pTiempo' ? BREWS[id].label : `${BREWS[id].label}: ${clock(game.brews[id]! - now)}`).join('. '))}
           {outing('cazar', 'Cazar', 'Cazar', hunting)}
           {outing('aventura', 'Aventura', 'Aventurarse', venture)}
-          {depthOf(game.here) === 4 ? dim('Sin gravedad no se puede trabajar ni plantar.') : title('Trabajar', jobWait > 0 ? `Descansa ${clock(jobWait)}` : 'Uno cada 5 minutos')}
+          {depthOf(game.here) === 4 ? dim('Sin gravedad no se puede trabajar ni plantar.') : title('Trabajar', jobWait > 0 ? `Descansa ${clock(jobWait)}` : isSummer(party) ? 'En verano, con la mitad de espera' : 'Uno cada 5 minutos')}
           {depthOf(game.here) !== 4 && card(
             ...JOB_NAMES.filter(job => tierOf(job, reachOf(game)) >= 0).map(job => row(JOB_ICONS[job], JOBS[job].label, jobWait > 0 ? null : button(job, JOBS[job].label, () => goWork($, job)))),
             ...(['sempapa', 'semzanahoria', 'sempan'] as const).filter(seed => game.area >= 4 && game.items[seed]).map(seed => row(seed, `${nameOfItem(seed)} (${num(game.items[seed]!)})`, action('cultivar', `cultivar-${seed}`, 'Plantar', () => goFarm($, seed)), 'Da de 5 a 7, y casi siempre vuelve')),
@@ -4871,6 +4990,7 @@ export const register: Register = on => {
           {card(
             row('cereza', 'Epicidad', <Text weight="semibold">{`${horse.epic ?? 0}/${EPICNESS.top}`}</Text>, `Tenés ${num(game.berries)} ${game.berries === 1 ? 'baya épica' : 'bayas épicas'}: ${Math.round(100 * epicChance(horse, game.berries))}% de chance de que suba al criar. Si sube, gasta la mitad`),
             dim('Mejora todo lo que da el caballo. Las bayas salen al criar, al recoger fruta y, a veces, peleando.'),
+            row('ficha', `Fichas de caballo (${num(game.passes)})`, game.epic >= HORSE.pass ? button('ficha-caballo', `${HORSE.pass} épicas`, async () => { if (await trade($, 'fichaCaballo')) kick($) }) : dim(`${HORSE.pass} épicas`), game.passes ? `La próxima cría gasta una y sigue ${HORSES[horse.kind].label.toLowerCase()}` : 'Sin ficha, al criar cambia de tipo al azar. A veces sale uno especial'),
             odds && dim(`Con el caballo de un amigo, de rango ${horse.tier} o más, sube al ${horse.tier + 1}: ${Math.round(odds[0] * 100)}% de chance. Va ${horse.tries} de ${odds[1]}; en el último sale seguro.`),
             ...mates.map(p => row(friendFace(p.id, 30), p.nick, waitOf(game, 'criar', now) > 0 ? null : button(`criar-${p.id}`, 'Criar', () => goBreed($, p.id)), `Rango ${p.horse}`)),
             mates.length === 0 && dim(crew ? 'Todavía ningún amigo tiene un caballo así.' : 'Entrá con tu cuenta en Amigos para criar.'),
@@ -5236,7 +5356,7 @@ export const register: Register = on => {
       const levels = CAREER_NAMES.reduce((sum, id) => sum + Math.min(CAREER_TOP, careerOf(game, id).level), 0)
       return (
         <Box flexDirection="column" rowGap={1}>
-          {title('Misión épica', horse ? `Hasta la oleada ${lastWave(horse.tier)}` : '')}
+          {title('Misión épica', horse ? `Hasta la oleada ${lastWave(horse.tier, horse.kind)}` : '')}
           {game.area < WAVES_AREA || !horse ? card(row('caballo', 'Oleadas de monstruos', null, `Hace falta ${[game.area < WAVES_AREA && `el área ${WAVES_AREA}`, !horse && 'un caballo'].filter(Boolean).join(' y ')}`)) : card(
             row('caballo', waves ? `Oleada ${waves.n} superada` : 'Oleadas de monstruos', waves || wavesWait ? !waves && dim(`En ${clock(wavesWait)}`) : button('oleada', 'Empezar', () => goWave($), true), waves ? waves.text : 'Cada una es más dura y paga más. No se puede tomar pociones en el medio'),
             waves && lifeMeter('Vida'),
@@ -5569,9 +5689,9 @@ export const register: Register = on => {
           {card(mine.length
             ? line(...mine.map(id => button(`titulo-${id}`, CUPS[id]!.title, () => trade($, 'titulo', { id: game.title === id ? '' : id }), game.title === id)))
             : dim('Cada logro completo deja un título, que tus amigos ven en tu ficha.'))}
-          {CUP_KINDS.map(kind => (
+          {line(...CUP_KINDS.map(kind => { const n = Object.keys(CUPS).filter(id => CUPS[id]!.kind === kind && stepsDone(game, id) > (game.won[id] ?? 0)).length; return button(`logros-${kind.toLowerCase()}`, n ? `${kind} (${n})` : kind, () => { cupKind = kind; redraw() }, cupKind === kind) }))}
+          {CUP_KINDS.filter(kind => kind === cupKind).map(kind => (
             <Box flexDirection="column" rowGap="sm">
-              {title(kind)}
               {card(...Object.keys(CUPS).filter(id => CUPS[id]!.kind === kind).map(id => {
                 const { label, icon: picture, steps, title: name } = CUPS[id]!
                 const to = stepsDone(game, id)
@@ -5721,22 +5841,97 @@ export const register: Register = on => {
       card(...WISHES.map(w => row(w.icon, w.label, game.wishes ? button(`deseo-${w.id}`, 'Pedir', () => goWish($, w.id)) : null, `${String(Math.round(1000 * w.chance) / 10).replace('.', ',')}% de chance`))),
     )
     const party = partyNow(now)
+    const relicRow = () => { const id = party && feastRelic(party.id); return id && card(row(id, RELICS[id].label, hasRelic(game, id) ? good('Armado') : <Text weight="semibold">{`${partsOf(game, id)}/${RELICS[id].parts.length}`}</Text>, `${RELICS[id].gives}. ${summer ? 'Las piezas salen al pasar las tres olas y con los tragos de colores' : `Las piezas salen peleando, trabajando y cambiando ${party!.token[1]}`}`)) }
+    const feastShop = () => {
+      const feast = feastOf(game, party!)
+      const many = party!.token[1]
+      return stack2(title('Cambiar'), card(...FEAST_SHOP.filter(it => !(summer && it.pet)).map(it => row(it.badge ? party!.icon : it.pet ? party!.pet : it.icon, it.pet ? PETS[party!.pet].label : it.label, (it.badge && game.parties.includes(party!.id)) || (feast.got[it.id] ?? 0) >= it.most ? good('✓ Listo') : buyFeast(game, it.id, now) ? button(`fiesta-${it.id}`, `${feastPrice(game, it.price, now)} ${many}`, () => goFeast($, it.id, it.pet ? PETS[party!.pet].label : it.label)) : dim(`${feastPrice(game, it.price, now)} ${many}`), it.pet ? `${infoOf(party!.pet).gift}: ${infoOf(party!.pet).gives}` : it.most > 1 ? `${feast.got[it.id] ?? 0} de ${it.most}` : 'Una sola vez'))))
+    }
+    const summer = summerOf(game, now)
+    /** Drinks in use, and how long each has left. */
+    const sipping = (): [string, number][] => [...SIP_NAMES.map(id => [SIPS[id].label, (game.brews[sipKey(id)] ?? 0) - now] as [string, number]), ['Fiesta de playa', (game.brews['sol-playa'] ?? 0) - now] as [string, number]].filter(([, left]) => left > 0)
+    const teamCard = () => {
+      const due = teamDue(game.summer, now)
+      if (!due || !crew) return null
+      const won = crew.topTeam === due.team
+      return callCard(row(`trago${due.team}`, won ? '¡Ganó tu equipo!' : 'Torneo de colores', button('cobrar-colores', 'Cobrar', () => goBeach($, 'colores', {}, won ? 'Ganó el torneo de colores' : 'Torneo de colores', `trago${due.team}`, out => [[`+${out.megas} MEGA`, 'cosa'], [`+${out.epic} épicas`, 'cosa']]), true), `El de la semana pasada, con el equipo ${due.team}`))
+    }
+    const summerPage = () => {
+      const { s, cocos } = summer!
+      const mine = teamOf(s, now)
+      const c = sunsOf(s, now)
+      const ready = sunsReady(s, now)
+      const price = (n: number) => inCocos(game, n, now)
+      const tasks = (span: 'd' | 'w') => Object.entries(SUNS).filter(([, it]) => it.span === span).map(([id, it]) => row('mision', it.text,
+        c.paid.includes(id) ? good('✓ Cobrada') : <Text weight="semibold">{`${sunAt(c, id)}/${it.n}`}</Text>, `${it.cocos * (mine === 'amarillo' ? 2 : 1)} cocos${it.megas ? ' y una palmera MEGA' : ''}`))
+      const friends = !!crew?.players.some(p => p.friend && p.id !== crew!.me)
+      return stack2(
+        title('El verano', `Termina en ${clock(party!.ends - now)}`),
+        card(
+          row('coco', `Cocos (${num(cocos)})`, null, 'Salen jugando, y más surfeando'),
+          row('palmera', `Palmeras (${num(s.palmas)})`, null, 'Talando y pescando'),
+          row('palmeramega', `Palmeras MEGA (${num(s.megas)})`, s.megas >= MEGA_BOX.megas ? button('caja-verano', 'Cambiar', () => goBeach($, 'cajaVerano', {}, 'Cambió palmeras MEGA', 'caja4', () => itemBits({ caja4: 1 }))) : null, `Por pasar las tres olas. ${MEGA_BOX.megas} se cambian por una caja extrema`),
+        ),
+        title('Surf', 'Tres olas, cada 3 horas'),
+        s.surf ? callCard(
+          row('ola', `Ola ${s.surf.round + 1} de ${SURF.rounds}`, null, 'Lo más arriesgado paga más'),
+          ...s.surf.ways.map(id => { const pay = wavePay(id, s.surf!.round, game.area); return row('', STUNTS[id].label, button(`ola-${id}`, `${Math.round(100 * trickChance(s, id))}%`, () => goSurf($, id)), `${pay.cocos * (mine === 'verde' ? 2 : 1)} cocos y ${num(pay.coins)} monedas`) }),
+        ) : card(row('ola', 'Salir a surfear', action('surf', 'surfear', 'Surfear', () => goSurf($, null), true), 'Si se cae, conserva lo de las olas que pasó')),
+        seaSaid !== '' && dim(seaSaid),
+        ready.length > 0 && callCard(row('mision', ready.length === 1 ? 'Una tarea lista' : `${ready.length} tareas listas`, button('cobrar-verano', 'Cobrar', () => goBeach($, 'tareasVerano', {}, 'Tareas del verano', 'mision', out => [[`+${out.cocos} cocos`, 'xp'], out.megas > 0 && [`+${out.megas} MEGA`, 'cosa']]), true))),
+        title('Tareas de hoy'),
+        card(...tasks('d')),
+        title('Tareas de la semana'),
+        card(...tasks('w')),
+        title('Tragos', sipping().length ? '' : 'Tomar otro igual suma tiempo'),
+        sipping().length > 0 && dim(sipping().map(([label, left]) => `${label}: ${clock(left)}`).join('. ')),
+        card(...SIP_NAMES.map(id => {
+          const it = SIPS[id] as { label: string; icon: string; about: string; cocos: number; epic?: number; items?: Record<string, number> }
+          const more = [...Object.entries(it.items ?? {}).map(([item, n]) => countOf(item as Item, n)), it.epic && `${it.epic} épica`].filter(Boolean).join(' y ')
+          const text = `${price(it.cocos)} ${price(it.cocos) === 1 ? 'coco' : 'cocos'}`
+          return row(it.icon, it.label, canSip(game, id, now) ? button(`trago-${id}`, text, () => goBeach($, 'trago', { id }, it.label, it.icon)) : dim(text), `${it.about}${more ? `. Lleva ${more}` : ''}`)
+        })),
+        title('Torneo de colores', mine ? `Equipo ${mine}` : 'Cada semana'),
+        teamCard(),
+        card(
+          dim(mine ? `Gana el equipo que menos se cae surfeando. Esta semana ${PERKS[mine as Color]}.` : 'El primer trago de color de la semana elige tu equipo. Gana el que menos se cae surfeando.'),
+          ...(crew ? COLORS.map(id => { const t = crew!.tides[id]; const all = (t?.olas ?? 0) + (t?.caidas ?? 0); return row(`trago${id}`, `Equipo ${id}`, all ? <Text weight="semibold">{`${Math.round((100 * t!.olas) / all)}% de olas`}</Text> : dim('Sin olas'), `${PERKS[id][0]!.toUpperCase()}${PERKS[id].slice(1)}`) }) : [dim('Se juega con cuenta, entre todos los amigos.')]),
+          dim(`El que gana se lleva ${TEAM_PRIZE.won.megas} palmeras MEGA, ${TEAM_PRIZE.won.epic} épicas y una insignia.`),
+        ),
+        title('Tablas', 'Ayudan a no caerse'),
+        card(...Object.entries(SURFBOARDS).map(([id, it]) => row(it.icon, it.label, s.tables.includes(id) ? good('✓ Tuya') : s.palmas >= it.palmas && s.megas >= it.megas ? button(`tabla-${id}`, 'Fabricar', () => goBeach($, 'tabla', { id }, it.label, it.icon)) : null,
+          `+${Math.round(100 * it.plus)}% ${it.trick ? `en «${STUNTS[it.trick].label}»` : 'en todas las olas'}${s.tables.includes(id) ? '' : `. ${it.palmas} palmeras${it.megas ? ` y ${it.megas} MEGA` : ''}`}`))),
+        title('La tortuga', s.turtle ? 'Ya es tuya' : 'Por completar todo'),
+        card(
+          row('tortuga', PETS.tortuga.label, s.turtle ? good('✓ Listo') : turtleReady(s) ? button('tortuga', 'Adoptar', () => goBeach($, 'tortuga', {}, 'Adoptó una tortuga', 'tortuga'), true) : null, `${infoOf('tortuga').gift}: ${infoOf('tortuga').gives}`),
+          ...(s.turtle ? [] : GOAL_NAMES.map(id => { const { n, text } = TURTLE[id]; return row('', text, s.made[id] >= n ? good('✓ Listo') : <Text weight="semibold">{`${num(s.made[id])}/${n}`}</Text>) })),
+        ),
+        account && title('Fiesta de playa', 'Con amigos'),
+        account && card(row('sombrilla', 'Armar una fiesta', friends && cocos >= price(BEACH.cocos) && s.palmas >= BEACH.palmas ? button('fiesta-playa', 'Armar', () => goBeach($, 'provocar', { kind: 'playa' }, 'Armó una fiesta de playa', 'sombrilla')) : dim(`${price(BEACH.cocos)} cocos y ${BEACH.palmas} palmeras`), `10% más de todo para los que vayan: ${BEACH.hours[0]} horas solo, ${BEACH.hours.at(-1)} si son cuatro`)),
+        relicRow(),
+        feastShop(),
+        wishCards(),
+      )
+    }
     const feastCard = () => {
       if (!party) return game.wishes || wishing(now) ? callCard(row('estrella', 'Deseos', button('ver-fiesta', 'Entrar', () => { bagTab = 'fiesta'; redraw() }, true), game.wishes ? `Tenés ${num(game.wishes)} para pedir` : 'Vienen con el premio diario')) : null
       const { n } = feastOf(game, party)
+      if (summer) {
+        const news = [summer.s.surf ? `Ola ${summer.s.surf.round + 1} de ${SURF.rounds}` : waitOf(game, 'surf', now) === 0 && 'Se puede surfear', sunsReady(summer.s, now).length > 0 && 'tareas para cobrar', turtleReady(summer.s) && 'la tortuga te espera'].filter(Boolean).join(', ')
+        return callCard(row(party.icon, party.label, button('ver-fiesta', 'Entrar', () => { bagTab = 'fiesta'; redraw() }, true), news || `${num(n)} cocos`))
+      }
       return callCard(row(party.icon, party.label, button('ver-fiesta', 'Entrar', () => { bagTab = 'fiesta'; redraw() }, true), `${num(n)} ${party.token[n === 1 ? 0 : 1]}`))
     }
     const feastPage = () => {
-      if (!party) return stack2(wishCards(), title('Fiestas'), dim('Ahora no hay ninguna. Son Los enamorados en febrero, El aniversario en marzo, Pascua, La amistad en julio, Festival del caballo en agosto, La primavera en septiembre, Noche de brujas en octubre y Navidad.'))
+      if (!party) return stack2(teamCard(), wishCards(), title('Fiestas'), dim('Ahora no hay ninguna. Son El verano en enero, Los enamorados en febrero, El aniversario en marzo, Pascua, La amistad en julio, Festival del caballo en agosto, La primavera en septiembre, Noche de brujas en octubre y Navidad.'))
       const feast = feastOf(game, party)
-      const many = party.token[1]
+      if (summer) return summerPage()
       return stack2(
         wishCards(),
         title(party.label, `Termina en ${clock(party.ends - now)}`),
         card(row(party.icon, `Tenés ${num(feast.n)} ${party.token[feast.n === 1 ? 0 : 1]}`, null, 'Aparecen al cazar, aventurarse, trabajar, cultivar, entrenar y cobrar misiones')),
-        (() => { const id = feastRelic(party.id); return id && card(row(id, RELICS[id].label, hasRelic(game, id) ? good('Armado') : <Text weight="semibold">{`${partsOf(game, id)}/${RELICS[id].parts.length}`}</Text>, `${RELICS[id].gives}. Las piezas salen peleando, trabajando y cambiando ${many}`)) })(),
-        title('Cambiar'),
-        card(...FEAST_SHOP.map(it => row(it.badge ? party.icon : it.pet ? party.pet : it.icon, it.pet ? PETS[party.pet].label : it.label, (it.badge && game.parties.includes(party.id)) || (feast.got[it.id] ?? 0) >= it.most ? good('✓ Listo') : buyFeast(game, it.id, now) ? button(`fiesta-${it.id}`, `${it.price} ${many}`, () => goFeast($, it.id, it.pet ? PETS[party.pet].label : it.label)) : dim(`${it.price} ${many}`), it.pet ? `${infoOf(party.pet).gift}: ${infoOf(party.pet).gives}` : it.most > 1 ? `${feast.got[it.id] ?? 0} de ${it.most}` : 'Una sola vez'))),
+        relicRow(),
+        feastShop(),
       )
     }
     const xmasCard = () => {

@@ -4,6 +4,7 @@
  */
 import type { Item, Items } from './world.ts'
 import { BOXES } from './world.ts'
+import { beachHours } from './summer.ts'
 
 export type EventKind = keyof typeof EVENTS
 /** `from`: con qué jugada aparece y con qué chance; `job`, si hace falta un trabajo en especial. */
@@ -17,6 +18,8 @@ export const EVENTS = {
   minijefe: { label: 'Minijefe', join: 'Pelear', icon: 'minijefe', from: {}, job: '' },
   granArena: { label: 'Arena grande', join: 'Anotarme', icon: 'copa', from: {}, job: '' },
   granJefe: { label: 'Jefe grande', join: 'Anotarme', icon: 'minijefe', from: {}, job: '' },
+  pelota: { label: 'Pelota de playa', join: 'Jugar', icon: 'pelota', from: { ola: 0.1 }, job: '' },
+  playa: { label: 'Fiesta de playa', join: 'Ir', icon: 'sombrilla', from: {}, job: '' },
   arena: { label: 'Arena', join: 'Entrar', icon: 'copa', from: {}, job: '' },
 } as const
 /** Lo que hay que escribirle al dios: la misma frase para todos los del evento. */
@@ -62,7 +65,7 @@ export function placeIn(id: number, players: readonly number[], luckOf: (who: nu
   const all = [...players, ...Array.from({ length: Math.max(0, ARENA.least - players.length) }, (_, i) => 1e9 + i)]
   return 1 + all.map(who => ({ who, luck: luckOf(who) })).sort((a, b) => b.luck - a.luck || a.who - b.who).findIndex(p => p.who === id)
 }
-export type Prize = { won: boolean; coins: number; items: Items; levels: number; epic?: number }
+export type Prize = { won: boolean; coins: number; items: Items; levels: number; epic?: number; cocos?: number; surf?: true; beach?: number }
 /** Lo que se lleva cada uno. `luck` es el mismo número para todos los del evento. */
 export function eventPrize(kind: EventKind, people: number, area: number, luck: number, place = 1): Prize {
   const n = Math.max(1, Math.min(EVENT.most, people))
@@ -79,6 +82,8 @@ export function eventPrize(kind: EventKind, people: number, area: number, luck: 
     case 'arena': return got((ARENA.prize[place - 1] ?? 20) * area ** 3 * (1 + 0.1 * (n - 1)), { galletita: ARENA.cookies[place - 1] ?? 5 }, 0, place === 1)
     case 'granArena': return { ...got((MEET_PRIZE.coins[place - 1] ?? 300) * area ** 3, { galletita: 2 * (ARENA.cookies[place - 1] ?? 5) }, 0, place === 1), epic: MEET_PRIZE.epic[place - 1] ?? 1 }
     case 'granJefe': return luck < meetChance(n) ? { ...got(500 * area ** 3, { escama: 2 + n }), epic: 2 } : got(0, {}, 0, false)
+    case 'pelota': return { ...got(0, { [place === 1 ? 'caja3' : 'caja1']: 1 }, 0, place === 1), cocos: place === 1 ? 40 : 20, ...(place === 1 ? { surf: true as const } : {}) }
+    case 'playa': return { ...got(0), beach: beachHours(n) }
     case 'jefe': return luck < bossChance(n) ? got(100 * area ** 3, {}, 1) : got(0, {}, 0, false)
   }
 }

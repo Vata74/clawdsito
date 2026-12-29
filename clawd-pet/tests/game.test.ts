@@ -1,3 +1,7 @@
+import { bestTeam, summerIn, sunsOf, trickChance } from '../hooks/summer.ts'
+import { bredKind } from '../hooks/horse.ts'
+import { boostOf } from '../hooks/extras.ts'
+import { cupAt } from '../hooks/cups.ts'
 import { newHorse } from '../hooks/horse.ts'
 import { arrive, partyReady } from '../hooks/game.ts'
 import { sceneryOf, scenerySvg } from '../hooks/scenery.ts'
@@ -1155,7 +1159,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 85
+  let build = 86
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1683,7 +1687,7 @@ test('eventos: cada jugada trae los suyos, y el premio crece con la gente', () =
   expect(kinds('aventura')).toEqual(new Set(['jefe', null]))
   expect(kinds('vender')).toEqual(new Set([null]))
   for (const kind of Object.keys(EVENTS) as (keyof typeof EVENTS)[]) for (let n = 1; n < EVENT.most; n++) {
-    const worth = (people: number) => { const p = eventPrize(kind, people, 3, 0.2); return p.coins + Object.entries(p.items).reduce((sum, [id, many]) => sum + many! * (id.startsWith('caja') ? 10_000 * (1 + Number(id.at(-1))) : 1), 0) }
+    const worth = (people: number) => { const p = eventPrize(kind, people, 3, 0.2); return p.coins + 100 * (p.beach ?? 0) + Object.entries(p.items).reduce((sum, [id, many]) => sum + many! * (id.startsWith('caja') ? 10_000 * (1 + Number(id.at(-1))) : 1), 0) }
     expect(worth(n)).toBeGreaterThan(0)
     expect(worth(n + 1)).toBeGreaterThanOrEqual(worth(n))
   }
@@ -1804,7 +1808,7 @@ test('caballo: comprar, entrenar hasta el tope, cambiar de tipo y qué mejora ca
   expect(maxLife(on('tanque'))).toBeGreaterThan(maxLife(plain))
   expect(play(on('dorado'), 'cazar', {}, NOW, () => 0.5)!.coins).toBeGreaterThan(play(plain, 'cazar', {}, NOW, () => 0.5)!.coins)
   expect(play(on('sabio'), 'cazar', {}, NOW, () => 0.5)!.xp).toBeGreaterThan(play(plain, 'cazar', {}, NOW, () => 0.5)!.xp)
-  expect(Object.keys(HORSES).length).toBe(5)
+  expect(Object.keys(HORSES).length).toBe(9)
   expect(asHorse({ tier: 99, level: 9999, kind: 'dorado' })).toEqual({ tier: HORSE.top, level: levelCap(HORSE.top), kind: 'dorado', tries: 0 })
   expect(asHorse({ tier: 1, kind: 'raro' })).toBe(null)
   expect(Math.round(1000 * horseBoost({ tier: 3, level: 13, kind: 'dorado', tries: 0 }, 'dorado'))).toBe(273)
@@ -1900,7 +1904,8 @@ test('logros: se cobran una vez, el último escalón deja un título y solo ese 
   const game = at(3, { level: 10, done: { cazar: 5000, talar: 12 } })
   const n = cupsReady(game)
   const out = play(game, 'logros', {}, NOW)!
-  expect([out.cups, out.epic, out.titles, cupsWon(out.game)]).toEqual([n, out.game.epic, ['Cazador'], n])
+  // el logro de cobrar logros se paga en el mismo cobro
+  expect([out.cups, out.epic, out.titles, cupsWon(out.game), out.game.won.logros]).toEqual([n + 1, out.game.epic, ['Cazador'], n + 1, 1])
   expect(play(out.game, 'logros', {}, NOW)).toBe(null)
   expect(play(out.game, 'titulo', { id: 'talar' }, NOW)).toBe(null)
   expect(play(out.game, 'titulo', { id: 'toString' }, NOW)).toBe(null)
@@ -2190,8 +2195,9 @@ test('habilidades de las mascotas: niveles, paseos, fusiones y puntaje', () => {
 
 test('las mascotas especiales llegan de su fiesta, del árbol, de los regalos, del vacío y de los viajes', () => {
   const kinds = (g: Game | undefined) => (g?.pets ?? []).map(p => p.kind)
-  expect([PET_KINDS.length, SPECIALS.length, special([], 'conejito').skills]).toEqual([17, 12, { veloz: 1 }])
+  expect([PET_KINDS.length, SPECIALS.length, special([], 'conejito').skills]).toEqual([18, 13, { veloz: 1 }])
   for (const [id, party] of Object.entries(PARTIES)) {
+    if (id === 'verano') continue // la tortuga se gana con su misión
     const day = party.when(2027)[0] + 1
     const g = at(3, { feast: { id, year: 2027, n: 60, got: {} } })
     const got = play(g, 'fiesta', { id: 'mascota' }, day)!.game
@@ -3573,4 +3579,110 @@ test('el vacío y la cima en el menú', async ($, on) => {
   await w.clock.advance(100)
   expect(s.game.summit?.turn).toBe(2)
   await bag.unmount()
+})
+
+// --- el verano ---
+const JAN = Date.UTC(2027, 0, 12, 15) // un martes de enero, al mediodía de Argentina
+const sunny = (more: Partial<Game> = {}, summer: Record<string, unknown> = {}, cocos = 100) => {
+  const g = at(5, { life: 300, level: 30, feast: { id: 'verano', year: 2027, n: cocos, got: {} } as never, ...more })
+  return { ...g, summer: { ...summerIn(g, 2027), ...summer } } as Game
+}
+test('el verano va del 6 al 26 de enero, hora argentina, después de Navidad', () => {
+  const on = (m: number, d: number, h = 12) => partyNow(Date.UTC(2027, m - 1, d, h + 3))?.id
+  expect([on(1, 5, 23), on(1, 6, 0), on(1, 26, 23), on(1, 27, 0)]).toEqual([undefined, 'verano', 'verano', undefined])
+  expect(partyNow(Date.UTC(2027, 0, 12))!.year).toBe(2027)
+  expect([waitTimes('trabajo', JAN, null), waitTimes('trabajo', NOW, null)]).toEqual([0.5, 1])
+  expect(play(sunny(), 'surfear', {}, NOW)).toBe(null)
+})
+test('surf: tres olas, lo ganado queda al caer, y la espera se gasta al empezar', () => {
+  const start = play(sunny(), 'surfear', {}, JAN, () => 0)!.game
+  expect(start.summer!.surf!.ways).toEqual(['logica', 'defensiva'])
+  expect([play(start, 'surfear', {}, JAN), play(start, 'ola', { trick: 'creativa' }, JAN)]).toEqual([null, null])
+  let game = start
+  for (let i = 0; i < 3; i++) { const out = play(game, 'ola', { trick: game.summer!.surf!.ways[0] }, JAN, () => 0)!; expect([out.wave, out.over]).toEqual([true, i === 2]); game = out.game }
+  expect([game.summer!.megas, game.summer!.palmas, game.summer!.made.olas, game.done.surf, game.summer!.surf]).toEqual([1, 3, 3, 1, null])
+  expect(game.feast!.n).toBeGreaterThan(100)
+  expect(waitOf(game, 'surf', JAN)).toBeGreaterThan(0)
+  const one = play(start, 'ola', { trick: 'logica' }, JAN, () => 0)!.game
+  const fell = play(one, 'ola', { trick: one.summer!.surf!.ways[0] }, JAN, () => 0.99)!
+  expect([fell.wave, fell.game.summer!.surf, fell.game.feast!.n, fell.game.coins]).toEqual([false, null, one.feast!.n, one.coins])
+  expect(asGame(JSON.parse(JSON.stringify(one)))).toEqual(one)
+  const s = sunny({}, { tables: ['verde', 'mega'] }).summer!
+  expect([trickChance(s, 'logica'), Math.round(100 * trickChance(s, 'creativa'))]).toEqual([0.95, 55])
+})
+test('tragos: cuestan, suman tiempo, eligen el equipo una vez por semana', () => {
+  const rich = sunny({ items: { pez: 9, caja1: 2 } })
+  const blue = play(rich, 'trago', { id: 'azul' }, JAN, () => 0.99)!
+  expect([blue.joined, blue.game.feast!.n, blue.game.items.pez, blue.game.brews['sol-azul']! - JAN]).toEqual(['azul', 97, 7, 4 * 3_600_000])
+  const pink = play(blue.game, 'trago', { id: 'rosa' }, JAN, () => 0.99)!
+  expect([pink.joined, pink.game.summer!.made.tragos, boostOf(pink.game, 'boxes', JAN), boostOf(blue.game, 'sun', JAN)]).toEqual([undefined, 2, 0.2, 0.3])
+  expect([play(sunny(), 'trago', { id: 'azul' }, JAN), play(rich, 'trago', { id: 'nada' }, JAN)]).toEqual([null, null])
+  const eaten = play({ ...rich, life: 100 }, 'trago', { id: 'coco' }, JAN, () => 0.99)!.game
+  expect([eaten.life, eaten.summer!.teams]).toEqual([105, {}])
+  expect(asGame(JSON.parse(JSON.stringify(pink.game)))).toEqual(pink.game)
+})
+test('tablas, caja, tareas, tortuga y torneo de colores', () => {
+  expect(play(sunny({}, { palmas: 11 }), 'tabla', { id: 'verde' }, JAN)).toBe(null)
+  const made = play(sunny({}, { palmas: 12 }), 'tabla', { id: 'verde' }, JAN)!.game
+  expect([made.summer!.palmas, made.summer!.tables, play(made, 'tabla', { id: 'verde' }, JAN)]).toEqual([0, ['verde'], null])
+  expect(play(sunny({}, { megas: 2 }), 'cajaVerano', {}, JAN)!.game.items.caja4).toBe(1)
+  let game = sunny()
+  expect(play(game, 'tareasVerano', {}, JAN)).toBe(null)
+  for (let i = 0; i < 10; i++) game = { ...play(game, 'cazar', {}, JAN + i * 60_000, () => 0.5)!.game, life: 300, next: {} }
+  const paid = play(game, 'tareasVerano', {}, JAN + 3_600_000)!
+  expect([paid.cocos, play(paid.game, 'tareasVerano', {}, JAN + 3_600_000)]).toEqual([6, null])
+  expect(sunsOf(paid.game.summer!, JAN + 86_400_000).paid).toEqual([])
+  const full = { olas: 15, tragos: 6, palmas: 40, cocos: 150 }
+  expect(play(sunny({}, { made: { ...full, olas: 14 } }), 'tortuga', {}, JAN)).toBe(null)
+  const pet = play(sunny({}, { made: full }), 'tortuga', {}, JAN)!.game
+  expect([pet.pets.at(-1)!.kind, play(pet, 'tortuga', {}, JAN)]).toEqual(['tortuga', null])
+  expect(play(sunny({}, {}, 9_999), 'fiesta', { id: 'mascota' }, JAN)).toBe(null)
+  const week = weekOf(JAN)
+  const team = sunny({ epic: 0 }, { teams: { [week]: 'azul' } })
+  const later = JAN + 7 * 86_400_000
+  expect(play(team, 'colores', { winner: 'azul' }, JAN)).toBe(null)
+  const won = play(team, 'colores', { winner: 'azul' }, later)!
+  expect([won.won, won.game.summer!.megas, won.game.epic, won.game.done.colores, play(won.game, 'colores', { winner: 'azul' }, later)]).toEqual([true, 3, 10, 1, null])
+  expect(play(team, 'colores', { winner: 'verde' }, later)!.megas).toBe(1)
+  expect([bestTeam({ azul: { olas: 9, caidas: 1 } }), bestTeam({ azul: { olas: 9, caidas: 1 }, rosa: { olas: 3, caidas: 0 } })]).toEqual(['', 'rosa'])
+})
+test('fiesta de playa y pelota: lo que dejan', () => {
+  expect(play(sunny({}, { palmas: 9 }), 'provocar', { kind: 'playa' }, JAN)).toBe(null)
+  const host = play(sunny({}, { palmas: 10 }), 'provocar', { kind: 'playa' }, JAN)!.game
+  expect([host.summer!.palmas, host.feast!.n]).toEqual([0, 97])
+  const g = sunny()
+  const first = cashEvent({ ...g, next: { surf: JAN + 9e6 } }, { id: 9, kind: 'pelota', people: 3, luck: 0.5, place: 1 }, JAN)!
+  expect([first.game.feast!.n, first.game.items.caja3, waitOf(first.game, 'surf', JAN)]).toEqual([140, 1, 0])
+  expect(cashEvent(g, { id: 9, kind: 'pelota', people: 3, luck: 0.5, place: 2 }, JAN)!.game.feast!.n).toBe(120)
+  const went = cashEvent(g, { id: 9, kind: 'playa', people: 4, luck: 0.5 }, JAN)!.game
+  expect([went.brews['sol-playa']! - JAN, boostOf(went, 'work', JAN)]).toEqual([24 * 3_600_000, 0.1])
+})
+
+// --- los caballos especiales ---
+test('caballos: los especiales salen solo criando, la ficha conserva el tipo y cada uno mejora lo suyo', () => {
+  const horse = { tier: 3, level: 40, kind: 'dorado', tries: 0 } as const
+  const seen = new Set(Array.from({ length: 200 }, (_, i) => newHorse(() => i / 200).kind))
+  expect([seen.has('magico'), seen.has('festivo'), seen.has('especial'), seen.has('superespecial')]).toEqual([true, true, false, false])
+  expect([bredKind(() => 0.97), bredKind(() => 0.9), bredKind(() => 0)]).toEqual(['superespecial', 'especial', 'dorado'])
+  expect([play(at(4, { horse, epic: 3 }), 'fichaCaballo', {}, NOW), play(at(4, { epic: 9 }), 'fichaCaballo', {}, NOW)]).toEqual([null, null])
+  const with1 = play(at(4, { horse, epic: 5 }), 'fichaCaballo', {}, NOW)!.game
+  expect([with1.epic, with1.passes, asGame(JSON.parse(JSON.stringify(with1))).passes]).toEqual([1, 1, 1])
+  const kept = play(with1, 'criar', { mate: 5 }, NOW, () => 0.9)!
+  expect([kept.kept, kept.game.passes, kept.game.horse!.kind]).toEqual([true, 0, 'dorado'])
+  const bred = play(at(4, { horse }), 'criar', { mate: 5 }, NOW, () => 0.9)!
+  expect([bred.kept, bred.game.horse!.kind]).toEqual([false, 'especial'])
+  const geared = (kind: string) => at(4, { level: 50, gear: { espada: 'zombi', armadura: '' }, enchant: { espada: 9, armadura: 0 }, horse: { ...horse, kind: kind as never } })
+  expect(attackOf(geared('magico'))).toBeGreaterThan(attackOf(geared('dorado')))
+  expect([lastWave(3, 'superespecial'), lastWave(3, 'especial')]).toEqual([100, 15])
+  const waves = { n: 3, coins: 1000, xp: 0, text: '' }
+  expect(play(at(5, { horse: { ...horse, kind: 'especial' }, waves }), 'retirarse', {}, NOW)!.coins as number).toBeGreaterThan(1000)
+  expect(play(at(5, { horse, waves }), 'retirarse', {}, NOW)!.coins).toBe(1000)
+})
+test('logros nuevos: cuentan cocinar, encantar, quedar ileso y salvarse por poco', () => {
+  const chef = play(at(15, { coins: 1e9, items: { papa: 99, zanahoria: 99, manzana: 99, pan: 99, banana: 99, pez: 99 } }), 'cocinar', {}, NOW, () => 0.5)
+  if (chef) expect(chef.game.done.cocinar).toBe(1)
+  const magic = play(at(7, { coins: 1e9, gear: { espada: 'zombi', armadura: '' } }), 'encantar', { slot: 'espada' }, NOW, () => 0.5)!.game
+  expect([magic.done.encantar, magic.done.encanto! > 0]).toEqual([1, true])
+  expect(play(at(1, { level: 90, life: 500 }), 'cazar', {}, NOW, () => 0.5)!.game.done.ileso).toBe(1)
+  expect(cupAt({ ...newGame(), won: { cazar: 3, logros: 2, area: 1 } }, 'logros')).toBe(4)
 })

@@ -22,6 +22,8 @@ export const BADGES: Record<string, Badge> = {
   caballos: { label: 'Jinete', icon: 'herradura', how: 'En el festival del caballo', has: feast('caballos') },
   pascua: { label: 'De Pascua', icon: 'huevo', how: 'En la fiesta de Pascua', has: feast('pascua') },
   amistad: { label: 'Buen amigo', icon: 'mate', how: 'En la fiesta de la amistad', has: feast('amistad') },
+  verano: { label: 'Veraneante', icon: 'coco', how: 'En el verano', has: feast('verano') },
+  reyplaya: { label: 'Rey de la playa', icon: 'tablamega', how: 'Ganar el torneo de colores del verano', has: count('colores', 1) },
   primavera: { label: 'Florecido', icon: 'florcita', how: 'En la fiesta de la primavera', has: feast('primavera') },
   brujas: { label: 'Embrujado', icon: 'calabaza', how: 'En la noche de brujas', has: feast('brujas') },
 }

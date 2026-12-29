@@ -15,9 +15,10 @@ import { type Abyss, asAbyss, DEEP, depthOf, energyOf, extraTravel, FADE, isUnse
 import { asBoard, type Board, type BoardMove, isSolo, newBoard, stepBoard } from './boards.ts'
 import { asSummit, face, type Feat, newSummit, type Summit, SUMMIT } from './summit.ts'
 import { isColor, isHat } from './looks.ts'
+import { asSummer, isSummer, type Summer, summerIn } from './summer.ts'
 import { asXmas, beatBoss, beatCandy, BOSS, bossHit, cashChores, countChore, dress, findXmas, joinPresents, openDay, treeOf, unwrap, XMAS_SHOP, xmasOf } from './xmas.ts'
 import type { Found, Xmas } from './xmas.ts'
-import { asHorse, breedHorse, epicChance, EPICNESS, type Horse, HORSE, horseBoost, levelCap, newHorse, otherKind, RACE_PRIZE, type Runner, runRace, trainCost } from './horse.ts'
+import { asHorse, bredKind, breedHorse, epicChance, EPICNESS, type Horse, HORSE, horseBoost, levelCap, newHorse, otherKind, RACE_PRIZE, type Runner, runRace, trainCost } from './horse.ts'
 import { type Career, CAREER_NAMES, pastTop, pastValue, perkOf, practice } from './careers.ts'
 import { BACK_QUEST, BACK_SHOP, backDone, COMEBACK, COMEBACK_GIFTS, type Comeback, dayOf, isBack as isReturning, newComeback, FOE_UP, foeAt, waitTimes, WISH, WISHES, wishing, type Prize as Award } from './turns.ts'
 import { ASCEND, asPets, asStray, befriendChance, contest, fuse, isFull, mightOf, newPet, newStray, PET, type Pet, petHaul, type PetKind, rollSkill, scoreOf, sendPets, type Skill, skillChance, soothe, special, type Stray, type Way } from './pets.ts'
@@ -38,7 +39,7 @@ const HOUR = 60 * MIN
 export const WAITS = {
   cazar: MIN, aventura: HOUR, trabajo: 5 * MIN, cultivar: 10 * MIN, entrenar: 15 * MIN,
   caja: 3 * HOUR, calabozo: 12 * HOUR, diario: 24 * HOUR - 10 * MIN, semanal: 7 * 24 * HOUR, mision: 3 * HOUR,
-  criar: 12 * HOUR, carrera: 2 * HOUR, minijefe: 12 * HOUR, arena: 24 * HOUR - 10 * MIN, galleta: 2 * HOUR, apuesta: 20_000,
+  surf: 3 * HOUR, criar: 12 * HOUR, carrera: 2 * HOUR, minijefe: 12 * HOUR, arena: 24 * HOUR - 10 * MIN, galleta: 2 * HOUR, apuesta: 20_000,
   epica: 12 * HOUR, torneo: 12 * HOUR, asalto: 2 * HOUR, trueque: 3 * HOUR, santevil: HOUR, eterno: 2 * HOUR, modulo: 2 * HOUR, galaxia: 3 * HOUR, mano: 24 * HOUR - 10 * MIN,
 } as const
 export type Wait = keyof typeof WAITS
@@ -81,6 +82,8 @@ export type Game = {
   /** La rareza por resolver, los códigos ya usados, el cepillo y hasta cuándo dura cada mejora para todos: esas las pone el servidor. */
   odd: { kind: Oddity; until: number } | null; codes: number[]; brush: boolean; world: Record<string, number>
   /** Las bayas épicas, los deseos por pedir, la última jugada y la semana de bienvenida de quien volvió. */
+  /** Fichas de caballo: cada una conserva el tipo en una cría. */
+  passes: number
   berries: number; wishes: number; last: number; comeback: Comeback | null
   /** Las cartas ya gastadas en la baraja, la baraja, la mano del día en curso, las cartas redondas y hasta cuándo dura la usada. */
   spent: Record<string, number>; deck: number[]; hand: Hand | null; rounds: number; round: number
@@ -94,6 +97,8 @@ export type Game = {
   meals: Meals
   /** El tablero del dragón 11 a 15 en curso. */
   board: Board | null
+  /** Lo del verano: palmeras, tablas, el surf en curso, el equipo y las tareas. Los cocos van en `feast`. */
+  summer: Summer | null
 }
 export type Start = { life: number; attack: number; defense: number }
 /** Un trueque que vale hasta `until`. */
@@ -103,7 +108,7 @@ export const newGame = (): Game => ({
   enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0, horse: null,
   jobs: {}, epic: 0, won: {}, title: '', mega: 0, table: null, pets: [], stray: null, guild: { week: 0, met: 0 }, cards: {}, parts: {}, travels: 0,
   rings: 0, lotto: asLotto(null), offer: null, bank: null, brews: {}, cool: 0, waves: null, eternal: null, galaxy: null, voids: 0, ascended: false, shared: 0, meet: 0,
-  badge: '', backs: [], back: '', dances: [], dance: '', parties: [], feast: null, odd: null, codes: [], brush: false, world: {}, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null, board: null, meals: { life: 0, force: 0 },
+  badge: '', backs: [], back: '', dances: [], dance: '', parties: [], feast: null, summer: null, odd: null, codes: [], brush: false, world: {}, passes: 0, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null, board: null, meals: { life: 0, force: 0 },
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -146,12 +151,12 @@ export function asGame(raw: unknown): Game {
     feast: g.feast && Object.hasOwn(PARTIES, String(g.feast.id)) ? { id: String(g.feast.id), year: count(g.feast.year), n: count(g.feast.n), got: counts(g.feast.got) } : null,
     flasks: g.flasks === undefined ? ALCHEMY.flasks : count(g.flasks), marks: counts(g.marks),
     odd: g.odd && isOddity(g.odd.kind) && count(g.odd.until) ? { kind: g.odd.kind, until: count(g.odd.until) } : null,
-    codes: Array.isArray(g.codes) ? g.codes.filter((n: unknown) => count(n)) : [], brush: g.brush === true, world: counts(g.world), berries: count(g.berries), wishes: count(g.wishes), last: count(g.last),
+    codes: Array.isArray(g.codes) ? g.codes.filter((n: unknown) => count(n)) : [], brush: g.brush === true, world: counts(g.world), passes: count(g.passes), berries: count(g.berries), wishes: count(g.wishes), last: count(g.last),
     comeback: count(g.comeback?.until) ? { until: count(g.comeback.until), day: count(g.comeback.day), got: count(g.comeback.got), coins: count(g.comeback.coins), all: count(g.comeback.all), bought: counts(g.comeback.bought), paid: g.comeback.paid === true } : null,
     deeds: count(g.deeds?.week) ? { week: count(g.deeds.week), from: counts(g.deeds.from), paid: Array.isArray(g.deeds.paid) ? g.deeds.paid.filter((id: unknown) => typeof id === 'string') : [] } : null,
     swag: count(g.swag?.month) ? { month: count(g.swag.month), n: count(g.swag.n) } : null,
     start: g.start && typeof g.start === 'object' ? { life: count(g.start.life), attack: count(g.start.attack), defense: count(g.start.defense) } : null,
-    abyss: asAbyss(g.abyss, count(g.done?.calabozo15)), summit: asSummit(g.summit), board: asBoard(g.board), meals: asMeals(g.meals),
+    abyss: asAbyss(g.abyss, count(g.done?.calabozo15)), summit: asSummit(g.summit), board: asBoard(g.board), summer: asSummer(g.summer), meals: asMeals(g.meals),
     spent: counts(g.spent), deck: deckOf(g.deck, 52), rounds: count(g.rounds), round: count(g.round),
     hand: g.hand && deckOf(g.hand.cards, 53).length >= 2 && deckOf(g.hand.cards, 53).length < 5 ? { cards: deckOf(g.hand.cards, 53), gone: deckOf(g.hand.gone, 53) } : null,
   }
@@ -192,7 +197,7 @@ export const pieceOf = (game: Game, slot: Slot): Piece | null => GEAR[slot].find
 /** Las pociones que suman ataque, defensa o vida se miran al momento de la última jugada, que se anota antes de cada una. */
 /** En el vacío el nivel suma hasta un techo, y en el cuarto el caballo no ayuda. */
 const levelHere = (game: Game) => Math.min(game.level, DEEP[depthOf(game.here) - 1]?.aura ?? game.level)
-const stat = (game: Game, slot: Slot) => Math.round((1 + (depthOf(game.here) === 4 ? 0 : horseBoost(game.horse, slot === 'espada' ? 'fuerte' : 'defensor'))) * (levelHere(game) + JUICE.stat * game.juice + game.meals.force + (game.start?.[slot === 'espada' ? 'attack' : 'defense'] ?? 0) + brewed(game.galaxy)[slot] + boostOf(game, slot === 'espada' ? 'attack' : 'defense', game.last) + (pieceOf(game, slot)?.stat ?? 0)) * (1 + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0) / 100))
+const stat = (game: Game, slot: Slot) => Math.round((1 + (depthOf(game.here) === 4 ? 0 : horseBoost(game.horse, slot === 'espada' ? 'fuerte' : 'defensor'))) * (levelHere(game) + JUICE.stat * game.juice + game.meals.force + (game.start?.[slot === 'espada' ? 'attack' : 'defense'] ?? 0) + brewed(game.galaxy)[slot] + boostOf(game, slot === 'espada' ? 'attack' : 'defense', game.last) + (pieceOf(game, slot)?.stat ?? 0)) * (1 + ((ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0) * (1 + horseBoost(game.horse, 'magico'))) / 100))
 export const attackOf = (game: Game) => stat(game, 'espada')
 export const defenseOf = (game: Game) => stat(game, 'armadura')
 export const maxLife = (game: { level: number; horse?: Horse | null; galaxy?: Galaxy | null; brews?: Record<string, number>; last?: number; start?: Start | null; meals?: Meals }) => (game.start?.life ?? 0) + (game.meals?.life ?? 0) + Math.round((100 + 5 * (game.level - 1)) * (1 + horseBoost(game.horse, 'tanque'))) + brewed(game.galaxy).life + boostOf(game, 'life', game.last ?? 0)
@@ -658,12 +663,16 @@ export const cashSpace = (game: Game, id: number, state: Space, won: boolean, no
   id <= game.duo || !game.galaxy ? null : endSpace({ ...game, duo: id }, state, won, now)
 export type PastEvent = { id: number; kind: EventKind; people: number; luck: number; place?: number }
 /** Cobra un evento que terminó, una sola vez. */
-export function cashEvent(game: Game, past: PastEvent): ({ game: Game } & Prize) | null {
+export function cashEvent(game: Game, past: PastEvent, now = 0): ({ game: Game } & Prize) | null {
   const mark = isMeet(past.kind) ? 'meet' : 'event'
   if (past.id <= game[mark]) return null
   const prize = eventPrize(past.kind, past.people, game.area, past.luck, past.place)
   const paid = { ...game, [mark]: past.id, coins: game.coins + prize.coins, epic: game.epic + (prize.epic ?? 0), items: add(game.items, prize.items) }
-  return { ...prize, game: tally(prize.levels ? learn(paid, needOf(game.level)) : paid, 'evento') }
+  const sunned = addCocos({
+    ...paid, ...(prize.surf ? { next: { ...paid.next, surf: 0 } } : {}),
+    ...(prize.beach ? { brews: { ...paid.brews, 'sol-playa': Math.max(now, paid.brews['sol-playa'] ?? 0) + prize.beach * HOUR } } : {}),
+  }, prize.cocos ?? 0, now)
+  return { ...prize, game: tally(prize.levels ? learn(sunned, needOf(game.level)) : sunned, 'evento') }
 }
 /** Convocar un minijefe o la arena gasta su espera; el premio llega con el evento. */
 export const callEvent = (game: Game, kind: Called, now: number): Game | null => (waitOf(game, kind, now) > 0 || game.fight ? null : rest(tally(game, kind), kind, now))
@@ -682,19 +691,22 @@ export function trainHorse(game: Game): Game | null {
   return paid && tally({ ...paid, horse: { ...horse!, level: horse!.level + 1 } }, 'caballoNivel')
 }
 /** Con zanahorias cambia de tipo. */
+export const buyPass = (game: Game): Game | null => (game.horse && game.epic >= HORSE.pass ? { ...game, epic: game.epic - HORSE.pass, passes: game.passes + 1 } : null)
 export const feedHorse = (game: Game, random: () => number): Game | null =>
   game.horse && has(game, { zanahoria: HORSE.feed }) ? { ...game, horse: otherKind(game.horse, random), items: add(game.items, { zanahoria: -HORSE.feed }) } : null
 /** `mate`: el rango del caballo del amigo, que tiene que ser igual o mejor. Lo pone el servidor. */
-export function breed(game: Game, mate: number, now: number, random: () => number): { game: Game; won: boolean; up: number; berries: number; ship: boolean } | null {
+export function breed(game: Game, mate: number, now: number, random: () => number): { game: Game; won: boolean; up: number; berries: number; ship: boolean; kept: boolean } | null {
   if (!game.horse || mate < game.horse.tier || waitOf(game, 'criar', now) > 0) return null
   // en el rango más alto se cría solo por la epicidad
   const out = breedHorse(game.horse, random) ?? { horse: game.horse, won: false }
   const had = game.horse.epic ?? 0
   const up = random() < epicChance(game.horse, game.berries) ? Math.min(EPICNESS.top - had, between([1, 3], random)) : 0
   const got = up ? -Math.ceil(game.berries / 2) : between([2, 3], random)
-  const horse = up ? { ...out.horse, epic: had + up } : out.horse
+  // como en Epic RPG, criar cambia el tipo al azar, salvo que gaste una ficha
+  const kept = game.passes > 0
+  const horse = { ...out.horse, ...(up ? { epic: had + up } : {}), kind: kept ? game.horse.kind : bredKind(random) }
   const ship = !game.galaxy && random() < shipChance(game.travels)
-  return { won: out.won, up, berries: got, ship, game: rest(tally({ ...game, horse, galaxy: ship ? newGalaxy() : game.galaxy, berries: game.berries + got }, out.won ? 'rango' : 'cria'), 'criar', now) }
+  return { won: out.won, up, berries: got, ship, kept, game: rest(tally({ ...game, horse, passes: game.passes - (kept ? 1 : 0), galaxy: ship ? newGalaxy() : game.galaxy, berries: game.berries + got }, out.won ? 'rango' : 'cria'), 'criar', now) }
 }
 export function race(game: Game, rivals: readonly Runner[], now: number, random: () => number): { game: Game; order: Runner[]; place: number; coins: number } | null {
   if (!game.horse || game.fight || waitOf(game, 'carrera', now) > 0) return null
@@ -845,7 +857,7 @@ export function buyCool(game: Game, id: unknown, now: number, random: () => numb
   if (!it || (game.swag?.n ?? 0) < it.price) return null
   const paid: Game = { ...game, swag: { ...game.swag!, n: game.swag!.n - it.price } }
   if (it.id === 'entrenar') return waitOf(game, 'entrenar', now) > 0 ? { ...paid, next: { ...game.next, entrenar: 0 } } : null
-  if (it.id === 'cria') return game.horse && waitOf(game, 'criar', now) > 0 ? { ...paid, next: { ...game.next, criar: 0 } } : null
+  if (it.id === 'cria') return game.horse && (waitOf(game, 'criar', now) > 0 || waitOf(game, 'carrera', now) > 0) ? { ...paid, next: { ...game.next, criar: 0, carrera: 0 } } : null
   if (it.id === 'silbato') return whistle(paid, now)
   if (it.id === 'frasco') return { ...paid, flasks: game.flasks + 1 }
   if (it.id === 'bayas') return { ...paid, berries: game.berries + 3 }
@@ -870,7 +882,7 @@ export function buyRing(game: Game, id: unknown, now: number, random: () => numb
   if (!it || game.rings < it.price) return null
   const paid = { ...game, rings: game.rings - it.price }
   if (it.id === 'pociones') return { game: { ...paid, potions: game.potions + 5 } }
-  if (it.id === 'cria') return game.horse && waitOf(game, 'criar', now) > 0 ? { game: { ...paid, next: { ...game.next, criar: 0 } } } : null
+  if (it.id === 'cria') return game.horse && (waitOf(game, 'criar', now) > 0 || waitOf(game, 'carrera', now) > 0) ? { game: { ...paid, next: { ...game.next, criar: 0, carrera: 0 } } } : null
   if (it.id === 'frasco') return { game: { ...paid, flasks: game.flasks + 1 } }
   if (it.id === 'silbato') { const after = whistle(paid, now); return after && { game: after } }
   if (it.id === 'cepillo') return game.brush ? null : { game: { ...paid, brush: true } }
@@ -1027,6 +1039,8 @@ export const EPIC_SHOP = [
 export const PROVOKE = { arbol: 6, megalodon: 6, lluvia: 12, caja: 14 } as const
 export type Provoked = keyof typeof PROVOKE
 export const isProvoked = (kind: unknown): kind is Provoked => typeof kind === 'string' && Object.hasOwn(PROVOKE, kind)
+/** La fiesta de playa se paga con lo del verano; ver beach.ts. */
+export const isBeachParty = (kind: unknown): kind is 'playa' => kind === 'playa'
 export const provoke = (game: Game, kind: Provoked): Game | null => (game.epic >= PROVOKE[kind] ? { ...game, epic: game.epic - PROVOKE[kind] } : null)
 
 // --- mejoras para todos los que juegan: las paga uno, y el servidor las anota ---
@@ -1076,6 +1090,14 @@ export function buyDance(game: Game, id: unknown): Game | null {
   if (!isDance(id) || game.dances.includes(id) || game.epic < DANCES[id]!.price) return null
   return { ...game, epic: game.epic - DANCES[id]!.price, dances: [...game.dances, id], dance: id }
 }
+/** Suma o gasta cocos; lo que se junta cuenta para la misión de la tortuga. */
+export function addCocos(game: Game, n: number, now: number): Game {
+  const party = partyNow(now)
+  if (!party || !isSummer(party) || !n) return game
+  const feast = feastOf(game, party)
+  const s = summerIn(game, party.year)
+  return { ...game, feast: { ...feast, n: Math.max(0, feast.n + n) }, summer: { ...s, made: { ...s.made, cocos: s.made.cocos + Math.max(0, n) } } }
+}
 /** Las fichas que trae una jugada mientras dura una fiesta. */
 export function partying(game: Game, act: string, now: number, random: () => number): { game: Game; tokens: number } | null {
   const party = Object.hasOwn(FINDS, act) ? partyNow(now) : null
@@ -1084,18 +1106,23 @@ export function partying(game: Game, act: string, now: number, random: () => num
   const feast = feastOf(game, party)
   // el artefacto de cada fiesta trae el doble de sus fichas
   const relic = feastRelic(party.id)
-  const tokens = relic && hasRelic(game, relic) ? 2 * n : n
+  const tokens = Math.floor((relic && hasRelic(game, relic) ? 2 * n : n) * (1 + (isSummer(party) ? boostOf(game, 'sun', now) + random() : 0)))
+  if (isSummer(party)) return { tokens, game: addCocos(game, tokens, now) }
   return { tokens, game: { ...game, feast: { ...feast, n: feast.n + tokens } } }
 }
+export const feastPrice = (game: Game, price: number, now: number) => (isSummer(partyNow(now)) && game.summer?.teams[weekOf(now)] === 'rosa' ? Math.ceil(0.7 * price) : price)
 export function buyFeast(game: Game, id: unknown, now: number): Game | null {
   const party = partyNow(now)
   const it = FEAST_SHOP.find(x => x.id === id)
   if (!party || !it) return null
   const feast = feastOf(game, party)
-  if (feast.n < it.price || (feast.got[it.id] ?? 0) >= it.most || (it.badge && game.parties.includes(party.id))) return null
+  // la tortuga se gana con su misión; el equipo rosa paga menos
+  if (isSummer(party) && it.pet) return null
+  const price = feastPrice(game, it.price, now)
+  if (feast.n < price || (feast.got[it.id] ?? 0) >= it.most || (it.badge && game.parties.includes(party.id))) return null
   return {
     ...(it.pet ? gainPet(game, party.pet) : game), epic: game.epic + (it.epic ?? 0), items: add(game.items, it.items ?? {}), ...(it.badge ? { parties: [...game.parties, party.id], badge: party.id } : {}),
-    feast: { ...feast, n: feast.n - it.price, got: { ...feast.got, [it.id]: (feast.got[it.id] ?? 0) + 1 } },
+    feast: { ...feast, n: feast.n - price, got: { ...feast.got, [it.id]: (feast.got[it.id] ?? 0) + 1 } },
   }
 }
 /** El premio de un código, una vez cada uno. */

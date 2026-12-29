@@ -1,5 +1,6 @@
 /** Las jugadas de las áreas altas: banco, alquimia, ultraentrenamiento, misión épica, vacío y ascender. Corre también en el servidor. */
 import { CAREER_NAMES, CAREER_TOP, careerOf, practice } from './careers.ts'
+import { horseBoost } from './horse.ts'
 import { ALCHEMY, BANK, boostOf, BREWS, type Brew, type BrewCost, flasksFor, lastWave, ULTRA, type UltraMove, waveForce, wavePrize } from './extras.ts'
 import { addItems, attackOf, defenseOf, type Game, has, learn, maxLife, needOf, rested, tally, endSpace, soloSpace, spaceExtra, spaceHere, spaceReady, trainXp, travelXp, waitOf } from './game.ts'
 import { type Blow, blow, beast, ETERNAL, eternalLife, eternalOf, forge, MILESTONE, openCost, type Slot2 } from './eternity.ts'
@@ -135,13 +136,14 @@ export function wave(game: Game, now: number, random: () => number): { game: Gam
   if (lost >= game.life) return { ...payWaves({ ...begun, life: 1, waves: run }, 0.5), end: 'pierde', lost, n }
   const prize = wavePrize(n, game.area)
   const next = { ...begun, life: game.life - lost, waves: { n, coins: run.coins + prize.coins, xp: run.xp + prize.xp, text: `Oleada ${n}: perdió ${lost} de vida.` } }
-  if (n >= lastWave(game.horse.tier)) return { ...payWaves(next, 1), end: 'gana', lost, n }
+  if (n >= lastWave(game.horse.tier, game.horse.kind)) return { ...payWaves(next, 1), end: 'gana', lost, n }
   return { game: next, end: 'sigue', lost, coins: prize.coins, xp: prize.xp, n }
 }
 /** Se retira con lo que juntó. */
 export function payWaves(game: Game, part = 1): { game: Game; coins: number; xp: number } {
   const { n, coins, xp } = game.waves!
-  const [money, wisdom] = [Math.round(coins * part), Math.round(xp * part * travelXp(game))]
+  const times = part * (1 + horseBoost(game.horse, 'especial') + horseBoost(game.horse, 'superespecial'))
+  const [money, wisdom] = [Math.round(coins * times), Math.round(xp * times * travelXp(game))]
   const paid = learn({ ...game, waves: null, coins: game.coins + money }, wisdom)
   return { coins: money, xp: wisdom, game: { ...paid, done: { ...paid.done, oleada: Math.max(paid.done.oleada ?? 0, n) } } }
 }

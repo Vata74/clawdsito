@@ -32,16 +32,17 @@ test('the caption says what Claude is doing', async ($, on) => {
   expect(await caption($)).toContain('corriendo List files')
 })
 
-test('a click on Clawd pats it; one beside it does nothing', async ($, on) => {
+test('a click on Clawd pats it; one beside it throws the ball', async ($, on) => {
   engine(on)
   const ui = await $.ui.mount(BAND)
-  // Clawd stands right of the caption: a click far right of it does nothing
-  const at = Number((await ui.findAll({ type: 'Box' })).find(b => b.props.position === 'absolute' && (b.children as { type?: string }[] | undefined)?.[0]?.type === 'Image')?.props.left)
+  // Clawd stands right of the caption: a click far right of it pats nobody
+  const left = async (band: typeof ui) => Number((await band.findAll({ type: 'Box' })).find(b => b.props.position === 'absolute' && (b.children as { type?: string }[] | undefined)?.[0]?.type === 'Image')?.props.left)
+  const at = await left(ui)
   await ui.pointer({ type: 'down', x: at + 40, y: 0, button: 'left' } as never)
   await ui.unmount()
   expect(await caption($)).not.toMatch(/jeje~/)
   const again = await $.ui.mount(BAND)
-  await again.pointer({ type: 'down', x: at + 2, y: 0, button: 'left' } as never)
+  await again.pointer({ type: 'down', x: (await left(again)) + 2, y: 0, button: 'left' } as never)
   await again.unmount()
   expect(await caption($)).toMatch(/jeje~/)
 })

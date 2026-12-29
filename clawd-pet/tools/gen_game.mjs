@@ -286,6 +286,25 @@ const ICONS = {
   herramientas: { art: ['.mm......mm.', 'mm......mmmm', 'mm..m..mmmm.', 'mmmmm..kmm..', '.mmmmmkk....', '....mkk.....', '....kkmm....', '...kk.mmm...', '..kk...mmmm.', '.kk....mm.mm', 'kk.....mm.mm', 'k.......mmm.'], key: { m: 'metal', k: 'wood' } },
   iman: { art: ['..rrrrrrr..', '.rrrrrrrrR.', 'rrrrrrrrrRR', 'rrrR...rrRR', 'rrR.....rRR', 'rrR.....rRR', 'rrR.....rRR', 'rrR.....rRR', 'wwm.....wmm', 'wwm.....wmm'], key: { r: 'red', R: 'redDark', w: 'gemLight', m: 'metal' } },
 }
+// el verano
+const DRINK = ['.....r.y.', '....r.yyy', 'lllrllly.', 'lwgggggl.', 'lgggggGl.', '.lgggGl..', '..lgGl...', '...ll....', '...ll....', '.llllll..']
+const drink = (w, g, G) => ({ art: DRINK, key: { r: 'red', y: 'spark', l: 'fishLight', w, g, G } })
+const BOARD = ['...w...', '..wgw..', '.wglgw.', '.wglgG.', 'wgglggG', 'wgglggG', 'wllllgG', 'wgglggG', 'wgglggG', '.wglgG.', '.wglgG.', '..GGG..']
+const board = (w, g, G, l) => ({ art: BOARD, key: { w, g, G, l } })
+Object.assign(ICONS, {
+  tortuga: { art: ['...ggggg....', '..gGgggGg...', '.ggGGGGgg.ll', '.gGgggggGllll', 'gGGgggGGGlell', '.GGGGGGGG.lll', '.lll...lll...', '.ll.....ll...'], key: { g: 'leaf', G: 'leafDark', l: 'leafLight', e: 'eye' } },
+  coco: { art: ['..kkkkk..', '.kbbbbbk.', 'kbwwwwwbk', 'kwwsssswk', 'kwssssswk', 'kbwwwwwbk', 'kbbbbbbkk', '.kkbbbkk.', '..kkkkk..'], key: { k: 'woodDark', b: 'wood', w: 'gemLight', s: 'waterLight' } },
+  palmera: { art: ['.gg.ggg..', 'gGggGGgg.', 'g.gGgg.gg', '.gGkgGg.g', '.g.kk.g..', '....kw...', '....kw...', '...kww...', '...kw....', '.yyyyyyy.'], key: { g: 'leafLight', G: 'leaf', k: 'woodDark', w: 'wood', y: 'sparkLight' } },
+  palmeramega: { art: ['.gg.ggg..', 'gGggGGgg.', 'g.gGgg.gg', '.gGkgGg.g', '.g.kk.g..', '....kw...', '....kw...', '...kww...', '...kw....', '.yyyyyyy.'], key: { g: 'spark', G: 'goldDark', k: 'plumDark', w: 'plum', y: 'plumLight' } },
+  anteojos: { art: ['k.........k', 'kk.......kk', 'kkkkkkkkkkk', 'kbwbbkbwbbk', 'kbbbbkbbbbk', '.kbbk.kbbk.', '..kk...kk..'], key: { k: 'coalDark', b: 'plum', w: 'plumLight' } },
+  ola: { art: ['....wwww...', '..wwbbbww..', '.wbbbwwbbw.', '.wbbw..wbw.', 'wbbbw...w..', 'wbbbbw.....', 'bbbbbbww..w', 'bBbbbbbbwwb', 'BBBbbbBBbbb', 'BBBBBBBBBBB'], key: { w: 'gemLight', b: 'water', B: 'waterDark' } },
+  pelota: { art: ['..rrww..', '.rrrwwb.', 'yrrrwbbb', 'yyrrwbbb', 'yyywwbbB', 'yywwrrBB', '.wwwrrr.', '..wwrr..'], key: { r: 'red', w: 'gemLight', b: 'water', B: 'waterDark', y: 'spark' } },
+  sombrilla: { art: ['....k....', '..rrwrr..', '.rrwwwrr.', 'rrrwwwrrr', 'r.rwkwr.r', '....k....', '....k....', '....k....', 'yyyykyyyy', '.yyyyyyy.'], key: { r: 'red', w: 'gemLight', k: 'woodDark', y: 'sparkLight' } },
+  tragoazul: drink('waterLight', 'water', 'waterDark'), tragoverde: drink('sparkLight', 'leafLight', 'leaf'), tragorosa: drink('gemLight', 'octoLight', 'octo'), tragoamarillo: drink('sparkLight', 'spark', 'orange'),
+  tablaazul: board('waterLight', 'water', 'waterDark', 'gemLight'), tablaverde: board('leafLight', 'leaf', 'leafDark', 'gemLight'), tablarosa: board('gemLight', 'octoLight', 'octo', 'redLight'),
+  tablaamarilla: board('sparkLight', 'spark', 'orange', 'red'), tablamega: board('gemLight', 'plumLight', 'plum', 'spark'),
+})
+Object.assign(ICONS, { ficha: { art: ['..yyyyy..', '.yYYYYYy.', 'yYmmYmmYy', 'yYmYYYmYy', 'yYmYYYmYy', 'yYmmYmmYy', 'yYYmmmYYy', '.yYYYYYy.', '..yyyyy..'], key: { y: 'goldDark', Y: 'spark', m: 'metalDark' } } })
 // las mascotas especiales
 Object.assign(ICONS, {
   pezrosa: { art: ['....ppp...', '...pppPP..', 'p.wppppPp.', 'pppppppepp', 'PpppPpppp.', 'P.PpPPpP..', '....PPP...'], key: { p: 'redLight', P: 'octo', w: 'octoLight', e: 'eye' } },

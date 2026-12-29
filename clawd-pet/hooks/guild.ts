@@ -11,7 +11,7 @@ export const goalsMet = (points: number, members: number) => GOALS.filter((_, i)
 export const RINGS = [2, 4, 6] as const
 export const RING_SHOP = [
   { id: 'pociones', label: '5 pociones', icon: 'pocion', price: 3, about: 'Llenan la vida' },
-  { id: 'cria', label: 'Establo libre', icon: 'caballo', price: 8, about: 'Se puede criar el caballo ya mismo' },
+  { id: 'cria', label: 'Establo libre', icon: 'caballo', price: 8, about: 'Se puede criar y correr con el caballo ya mismo' },
   { id: 'frasco', label: 'Frasco', icon: 'frasco', price: 10, about: 'Para la alquimia' },
   { id: 'caja2', label: 'Caja muy rara', icon: 'caja2', price: 12, about: 'Sin límite de nivel ni espera' },
   { id: 'carta', label: 'Carta nueva', icon: 'carta', price: 15, about: 'Una que falte, de un área abierta' },

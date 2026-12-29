@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { flight } from '../hooks/ball.ts'
 import type { Register } from 'claude-code'
 
 type Engine = import('claude-code/testing').Engine
@@ -425,4 +426,30 @@ test('back from the background (the agents view), Clawd is a picture again withi
   expect(await ui.find({ type: 'Image' })).toBeTruthy()
   expect(blits.filter(b => b.cells).length).toBe(0)
   await ui.unmount()
+})
+
+test('la pelota: cae donde se toca, Clawd la corre, la patea y al final se va', async ($, on) => {
+  const { clock } = world(on)
+  on('ui.message', async () => ({}) as never)
+  await boot($)
+  const ui = await $.ui.mount(band(120, 'desktop'))
+  const layer = async () => (await ui.find({ key: 'touch' } as never))!.props.props as { ball?: { n: number; x: number }; from: number; to: number }
+  expect((await layer()).ball).toBe(undefined)
+  await ui.pointer({ type: 'down', x: 30, y: 0, button: 'left' } as never)
+  const seen = new Set<number>()
+  let gone = false
+  for (let i = 0; i < 900 && !gone; i++) {
+    await clock.advance(100)
+    const { ball, from, to } = await layer()
+    if (ball) { seen.add(ball.n); expect(ball.x >= from && ball.x <= to).toBe(true) } else gone = true
+  }
+  expect([seen.size, gone]).toEqual([4, true])
+})
+
+test('el vuelo de la pelota no se sale del carril y termina quieta', () => {
+  for (let i = 0; i < 200; i++) {
+    const path = flight({ n: 1, x: 3 + (i % 30), h: i % 2, vx: (i % 41) - 20, vy: (i % 5) }, 2, 36)
+    expect(path.every(p => p.x >= 2 && p.x <= 36 && p.h >= 0 && p.h <= 1)).toBe(true)
+    expect([path.length < 150, path.at(-1)!.h]).toEqual([true, 0])
+  }
 })

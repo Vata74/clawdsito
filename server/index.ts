@@ -13,7 +13,9 @@ import { cashSpace, nextSpace, spaceExtra, spaceHere, spaceReady } from '../claw
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
 import { drawEvent, EVENT, isCalled, isMeet, MEETS, nextMeet, phraseOf, placeIn, saidRight, type EventKind } from '../clawd-pet/hooks/events.ts'
 import { betCap, GIANT, rollGiant, rollOff } from '../clawd-pet/hooks/bets.ts'
-import { asGame, BOON, cashCode, isBoon, isProvoked, payBoon, racerOf, cashBoss, cashGuild, cashLotto, fortify, hitBoss, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, learn, isGift, newGame, num, payTask, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
+import { partyNow } from '../clawd-pet/hooks/feasts.ts'
+import { bestTeam, COLORS, isSummer, type Tides, teamDue, teamOf } from '../clawd-pet/hooks/summer.ts'
+import { asGame, BOON, cashCode, isBeachParty, isBoon, isProvoked, payBoon, racerOf, cashBoss, cashGuild, cashLotto, fortify, hitBoss, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, learn, isGift, newGame, num, payTask, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
 import { deedOf, type GuildView, goalsMet, GUILD, guildLevel, raidLoss, sigilGain, TASK, TASKS, tasksOf, weekOf } from '../clawd-pet/hooks/guild.ts'
 import { WED } from '../clawd-pet/hooks/extras.ts'
 import { likeOf, play, stakeGiant, winGiant } from '../clawd-pet/hooks/play.ts'
@@ -100,8 +102,14 @@ const worldNow = async () => Object.fromEntries((ok(await db.from('boons').selec
 /** Lo que se juntó entre todos para cada vacío; solo lo lee quien ya llegó a la cima. */
 async function poolNow(): Promise<Pool> {
   const pool: Pool = {}
-  for (const { area, what, n } of ok(await db.from('void_pool').select('area,what,n')) as { area: number; what: string; n: number }[]) (pool[area] ??= {})[what] = n
+  for (const { area, what, n } of ok(await db.from('void_pool').select('area,what,n').gt('area', 0)) as { area: number; what: string; n: number }[]) (pool[area] ??= {})[what] = n
   return pool
+}
+/** Las olas y las caídas de cada equipo en la semana del verano. Van en la misma tabla que los vacíos, con la semana en negativo. */
+async function tidesOf(week: number): Promise<Tides> {
+  const rows = ok(await db.from('void_pool').select('what,n').eq('area', -week)) as { what: string; n: number }[]
+  const n = (what: string) => count(rows.find(r => r.what === what)?.n, 1e9)
+  return Object.fromEntries(COLORS.map(id => [id, { olas: n(`${id}-olas`), caidas: n(`${id}-caidas`) }]))
 }
 type Dice = { id: number; host: number; guest: number; bet: number; status: string; rolls: { host: number[]; guest: number[] } | null; created_at: string }
 const openDice = async (id: number) => ok(await db.from('dice').select('*').or(inDuel(id)).eq('status', 'espera').gt('created_at', new Date(Date.now() - 3_600_000).toISOString()).order('id', { ascending: false }).limit(1).maybeSingle()) as Dice | null
@@ -242,7 +250,7 @@ async function setMeet(now: number) {
 /** Cada tanto una jugada trae un evento, si esa persona tiene amigos y no trajo otro hace poco. */
 async function happen(me: Me, act: string, args: any): Promise<EventKind | null> {
   const called = act === 'convocar' && isCalled(args?.kind) ? args.kind : null
-  const wanted = act === 'provocar' && isProvoked(args?.kind) ? args.kind : called
+  const wanted = act === 'provocar' && (isProvoked(args?.kind) || isBeachParty(args?.kind)) ? args.kind : called
   const kind = me.player && (wanted ?? drawEvent(act, args?.job))
   if (!me.player || !kind) return null
   const { id, group_id } = me.player
@@ -334,7 +342,7 @@ async function settle(me: Me) {
     const now = Date.now()
     for (const x of fights as any[]) game = isSpace(x.state) ? (cashSpace(game, x.id, x.state, x.status === 'gana', now)?.game ?? game) : cashDuo(game, x.id, x.status === 'gana', now, luck(x.id, id))?.game ?? game
     for (const x of parties as Group[]) game = cashParty(game, pastParty(x, id), now, luck(x.id, id))?.game ?? game
-    for (const x of events as Happening[]) game = cashEvent(game, pastEvent(x, id))?.game ?? game
+    for (const x of events as Happening[]) game = cashEvent(game, pastEvent(x, id), now)?.game ?? game
     for (const b of bosses) game = cashBoss(game, pastBoss(b, id), now)?.game ?? game
     if (draw) game = cashLotto(game, draw, id) ?? game
     game = cashDuels(game, (duels as Duel[]).map(d => pastDuel(d, id))) ?? game
@@ -398,7 +406,7 @@ async function view(me: Me, body: any = {}) {
   const last = ended![0] as Fight | undefined
   const role = f && roleOf(f, id)
   return {
-    ...shown(me), ...guilds, giant, voids, lottery, boss: bossView(boss, id, now),
+    ...shown(me), ...guilds, giant, voids, tides: isSummer(partyNow(now)) ? await tidesOf(weekOf(now)) : {}, topTeam: teamDue(me.game.summer, now) ? bestTeam(await tidesOf(weekOf(now) - 1)) : '', lottery, boss: bossView(boss, id, now),
     bossOver: bossOver.map(b => ({ id: b.id, n: b.n, ...cashBoss({ ...newGame(), area: me.game.area }, pastBoss(b, id), now), game: undefined })), me: id, nick, group: { name: 'Amigos' },
     asks: bonds.filter(b => !b.accepted).map(b => ({ id: otherIn(b), nick: (asking as any[]).find(p => p.id === otherIn(b))?.nick ?? '', mine: b.asked_by === id })),
     players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, friend: friends.has(p.id), nick: p.nick, wed: p.id === id ? '' : wedIn(p.id), doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
@@ -413,7 +421,7 @@ async function view(me: Me, body: any = {}) {
     duels: (duels as Duel[]).map(d => pastDuel(d, id)),
     gifts, dice: dice && diceView(dice, id), dices: (dices as Dice[]).map(d => diceView(d, id)),
     events: (events as Happening[]).filter(x => !isMeet(x.kind) || me.game.area >= MEETS[x.kind]).map(x => ({ id: x.id, kind: x.kind, host: x.host ?? 0, people: x.players.length, joined: x.players.includes(id), left: Math.max(0, Date.parse(x.ends_at) - now) })),
-    eventsOver: (eventsOver as Happening[]).slice(-3).map(x => ({ ...pastEvent(x, id), ...cashEvent({ ...me.game, event: 0, meet: 0 }, pastEvent(x, id)), game: undefined })),
+    eventsOver: (eventsOver as Happening[]).slice(-3).map(x => ({ ...pastEvent(x, id), ...cashEvent({ ...me.game, event: 0, meet: 0 }, pastEvent(x, id), now), game: undefined })),
     fight: f && role && (me.space || !isSpace(f.state)) ? {
       id: f.id, status: f.status, role, mine: f.host === id, other: role === 'ataca' ? f.defender : f.attacker,
       round: f.state.round, life: f.state.life, text: f.state.text, ...(isSpace(f.state) ? { charge: 0, shielded: false, space: { ...f.state, picks: {} } } : { charge: f.state.charge, shielded: f.state.shielded }),
@@ -536,12 +544,16 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     if (body.act === 'provocar' && !(await bondsOf(me.player!.id)).some(b => b.accepted)) refuse('Primero agregá a un amigo: los eventos son para compartir.')
     if (body.act === 'criar') args.mate = (await friendOf(me, args.other)).game.horse?.tier ?? 0
     if (body.act === 'carrera') args.rivals = await rivalsOf(me, game => game.horse)
+    delete args.winner
+    if (body.act === 'colores') args.winner = bestTeam(await tidesOf(weekOf(Date.now()) - 1))
     if (body.act === 'torneo') args.rivals = await rivalsOf(me, racerOf)
     const out = await change(me, game => play(game, String(body.act), args, Date.now()))
     if (spouse && out && !out.died) {
       const part = (n: number) => Math.round(n * WED.share)
       await change(spouse, game => ({ game: { ...learn({ ...game, coins: game.coins + part(out.coins) }, part(out.xp)), shared: game.shared + part(out.coins) } }))
     }
+    const team = out && body.act === 'ola' ? teamOf(me.game.summer, Date.now()) : ''
+    if (team) ok(await db.rpc('clawd_give', { k: -weekOf(Date.now()), thing: `${team}-${out!.wave ? 'olas' : 'caidas'}`, plus: 1 }))
     const event = out && !out.died ? await happen(me, likeOf(String(body.act)), body.args) : null
     return { ...shown(me), out: out && { ...out, game: undefined, ...(event ? { event } : {}) } }
   },

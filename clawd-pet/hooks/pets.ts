@@ -21,6 +21,7 @@ type Kind = { label: string; one: string; gift?: string; gives?: string; from?: 
 export const PETS = {
   gato: { label: 'Gato', one: 'un gato' }, perro: { label: 'Perro', one: 'un perro' }, conejo: { label: 'Conejo', one: 'un conejo' },
   loro: { label: 'Loro', one: 'un loro' }, dragoncito: { label: 'Dragoncito', one: 'un dragoncito' },
+  tortuga: { label: 'Tortuga', one: 'una tortuga', gift: 'Buceadora', gives: 'a veces vuelve con un rubí', from: 'La misión del verano, en enero' },
   pezrosa: { label: 'Pez rosa', one: 'un pez rosa', gift: 'Pescadora', gives: 'trae el triple de peces', from: 'Los enamorados, en febrero' },
   hamster: { label: 'Hámster', one: 'un hámster', gift: 'Potenciadora', gives: 'todas suelen aprender dos niveles de una', from: 'El aniversario, en marzo' },
   conejito: { label: 'Conejo dorado', one: 'un conejo dorado', gift: 'Rapidísima', gives: 'el doble de lo que ahorra Veloz', from: 'Pascua' },
@@ -138,6 +139,7 @@ export function petHaul(p: Pet, area: number, pets: readonly Pet[], random: () =
     else if (p.kind === 'pinguino') put('pezepico', (0.8 * worth * more) / priceOf('pezepico'))
     else put(item, n * (p.kind === 'pezrosa' ? 3 : 1))
   }
+  if (p.kind === 'tortuga' && random() < 0.15) put('rubi', 1)
   if (p.kind === 'poni' && random() < 0.6) put('semilla', int(1, 3, random) * more)
   if (p.kind === 'murcielago' && random() < 0.5) put(one(TROPHIES.filter(item => areaOf(item) <= area)), int(1, 1 + Math.floor(p.tier / 3), random) * more)
   if (random() < 0.1 * (1 + 0.2 * (p.skills.olfato ?? 0))) put(`caja${Math.min(4, Math.floor((p.tier - 1) / 2))}` as Item, 1)

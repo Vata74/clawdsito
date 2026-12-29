@@ -12,9 +12,16 @@ export const HORSES = {
   fuerte: { label: 'Fuerte', gives: 'ataque', scale: 0.5 },
   defensor: { label: 'Defensor', gives: 'defensa', scale: 0.5 },
   tanque: { label: 'Tanque', gives: 'vida', scale: 0.5 },
+  magico: { label: 'Mágico', gives: 'lo que suman los encantamientos', scale: 0.5 },
+  festivo: { label: 'Festivo', gives: 'chance de eventos al azar', scale: 1 },
+  especial: { label: 'Especial', gives: 'monedas y experiencia en la misión épica', scale: 0.5 },
+  superespecial: { label: 'Superespecial', gives: 'monedas y experiencia en la misión épica', scale: 0.5 },
 } as const
 const KINDS = Object.keys(HORSES) as HorseKind[]
-export const HORSE = { price: 500, top: 10, feed: 5, saves: 4 } as const
+/** Los dos especiales no salen al comprar ni con zanahorias: solo criando, y menos seguido. */
+const RARE: readonly HorseKind[] = ['especial', 'superespecial']
+export const RARE_ODDS = { especial: 0.08, superespecial: 0.04 } as const
+export const HORSE = { price: 500, top: 10, feed: 5, saves: 4, pass: 4 } as const
 /** La chance de subir a cada rango, desde el segundo, y en qué intento sale seguro. */
 export const BREED = [[1, 1], [0.6, 3], [0.3, 5], [0.15, 8], [0.1, 12], [0.06, 18], [0.04, 25], [0.03, 35], [0.02, 50]] as const
 /** Como en Epic RPG: cada punto mejora 0,5% lo que da el caballo, y cada 5 puntos, 4% lo que suma su rango. Pasados los 50 cuesta mucho más. */
@@ -31,9 +38,14 @@ export function asHorse(raw: any, more = 0): Horse | null {
 export const horseBoost = (horse: Horse | null | undefined, kind: HorseKind) => (horse?.kind === kind ? (horse.level * (1.5 + 0.2 * horse.tier * (1 + 0.04 * Math.floor((horse.epic ?? 0) / 5))) * (1 + 0.005 * (horse.epic ?? 0)) * HORSES[kind].scale) / 100 : 0)
 export const horseText = (horse: Horse) => `+${(100 * horseBoost(horse, horse.kind)).toFixed(1).replace('.', ',').replace(',0', '')}% de ${HORSES[horse.kind].gives}`
 export const trainCost = (horse: Horse) => 300 * horse.level ** 3
-const kindFor = (random: () => number, not?: HorseKind) => { const all = KINDS.filter(k => k !== not); return all[Math.min(all.length - 1, Math.floor(random() * all.length))]! }
+const kindFor = (random: () => number, not?: HorseKind) => { const all = KINDS.filter(k => k !== not && !RARE.includes(k)); return all[Math.min(all.length - 1, Math.floor(random() * all.length))]! }
 export const newHorse = (random: () => number): Horse => ({ tier: 1, level: 1, kind: kindFor(random), tries: 0 })
 export const otherKind = (horse: Horse, random: () => number): Horse => ({ ...horse, kind: kindFor(random, horse.kind) })
+/** El tipo con el que sale de una cría, si no se usó una ficha. */
+export function bredKind(random: () => number): HorseKind {
+  const luck = 1 - random()
+  return luck <= RARE_ODDS.superespecial ? 'superespecial' : luck <= RARE_ODDS.superespecial + RARE_ODDS.especial ? 'especial' : kindFor(random)
+}
 /** La cría: si sale, sube de rango y conserva el nivel; si no, la próxima está más cerca. */
 export function breedHorse(horse: Horse, random: () => number): { horse: Horse; won: boolean } | null {
   const odds = BREED[horse.tier - 1]

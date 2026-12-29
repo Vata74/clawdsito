@@ -31,6 +31,7 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/amigos APODO` | Elige tu apodo la primera vez; después, agrega a un amigo |
 | `/grupo APODO` | Invita a un amigo a pelear juntos con el dragón |
 | `/evento` | Suma a Clawd al evento de un amigo |
+| `/pelota` | Tirarle una pelota a Clawd. También sirve tocar el lugar por donde camina |
 | `/caballo` | El caballo: entrenarlo, criarlo y correr |
 | `/oficios` | En qué se está haciendo bueno Clawd |
 | `/logros` | Los logros, que pagan monedas épicas y dejan títulos |
@@ -47,7 +48,7 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/eternidad` | Los dragones eternos y su equipo, después de vencer dos veces en la cima |
 | `/mejoras` | Mejoras que paga uno y aprovechan todos, el monstruo del día y el oficio de la semana |
 | `/codigo CLAWD` | Cobra un código de regalo |
-| `/fiesta` | La fiesta del momento (enamorados, aniversario, Pascua, amistad, caballo, primavera o brujas) y los deseos |
+| `/fiesta` | La fiesta del momento (verano, enamorados, aniversario, Pascua, amistad, caballo, primavera o brujas) y los deseos |
 | `/coleccion` | El álbum de cartas, la baraja y los artefactos |
 | `/mano` | La mano de cartas de cada día y las cartas redondas |
 | `/estilo` | La tienda que se paga con la onda, una vez por mes |

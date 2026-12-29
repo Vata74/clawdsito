@@ -1,4 +1,5 @@
 /** El grupo de amigos: lo que se le pide al servidor y lo que contesta. El código del servidor está en /server. */
+import { COLORS, isColorSip, type Tides } from './summer.ts'
 import type { DuoMove, Role } from './duo.ts'
 import { asSpace, type Space } from './galaxy.ts'
 import { BADGES, isBack, isDance } from './flair.ts'
@@ -33,7 +34,7 @@ export type PartyView = {
 export type DiceView = { id: number; mine: boolean; other: number; bet: number; own: number[]; theirs: number[] }
 /** Uno que está pasando, y uno que ya pasó con lo que dejó. */
 export type OpenEvent = { id: number; kind: EventKind; host: number; people: number; joined: boolean; left: number }
-export type EndedEvent = { id: number; kind: EventKind; people: number; won: boolean; coins: number; levels: number; place: number; epic: number; items: Record<string, number> }
+export type EndedEvent = { id: number; kind: EventKind; people: number; won: boolean; coins: number; levels: number; place: number; epic: number; items: Record<string, number>; cocos: number; beach: number }
 export type Crew = { me: number; nick: string; name: string; players: Friend[]; asks: { id: number; nick: string; mine: boolean }[]; fight: DuoFight | null
   ended: { id: number; won: boolean; other: number; text: string; coins: number; space: { level: number; capsules: number; gold: number; epic: number; pearls: number } | null } | null
   party: PartyView | null; lobbies: PartyView[]; parties: (PastParty & { coins: number })[]
@@ -43,6 +44,8 @@ export type Crew = { me: number; nick: string; name: string; players: Friend[]; 
   guild: GuildView | null; guildAsks: { id: number; name: string }[]
   /** Lo juntado entre todos para abrir cada vacío. */
   voids: Pool
+  /** Las olas y caídas de cada equipo esta semana, y el que ganó la pasada. */
+  tides: Tides; topTeam: string
   giant: number; lottery: LotteryView | null; boss: BossView | null; bossOver: { id: number; n: number; copos: number; coins: number }[]
 }
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0)
@@ -81,13 +84,14 @@ export function asCrew(raw: any): Crew | null {
       rivals: list(raw.guild.rivals).map((p: any) => ({ name: text(p?.name, 20), points: count(p?.points), mine: p?.mine === true })),
     } : null,
     guildAsks: list(raw.guildAsks).map((p: any) => ({ id: count(p?.id), name: text(p?.name, 20) })),
+    tides: Object.fromEntries(COLORS.map(id => [id, { olas: count(raw.tides?.[id]?.olas), caidas: count(raw.tides?.[id]?.caidas) }])), topTeam: isColorSip(raw.topTeam) ? raw.topTeam : '',
     voids: Object.fromEntries(Object.entries(raw.voids && typeof raw.voids === 'object' ? raw.voids : {}).map(([k, had]: [string, any]) => [k, Object.fromEntries(['veces', ...Object.keys(GIFTS)].map(what => [what, count(had?.[what])]))])),
     giant: count(raw.giant), lottery: raw.lottery ? { pot: count(raw.lottery.pot), people: count(raw.lottery.people), last: raw.lottery.last ? { round: count(raw.lottery.last.round), pot: count(raw.lottery.last.pot), people: count(raw.lottery.last.people), nick: text(raw.lottery.last.nick, 20), mine: raw.lottery.last.mine === true } : null } : null,
     boss: count(raw.boss?.max) ? { n: count(raw.boss.n), hp: count(raw.boss.hp), max: count(raw.boss.max), mine: count(raw.boss.mine), people: count(raw.boss.people), back: count(raw.boss.back) } : null,
     bossOver: list(raw.bossOver).map((p: any) => ({ id: count(p?.id), n: count(p?.n), copos: count(p?.copos), coins: count(p?.coins) })),
     events: list(raw.events).filter((p: any) => isEvent(p?.kind)).map((p: any) => ({ id: count(p.id), kind: p.kind, host: count(p.host), people: count(p.people), joined: p.joined === true, left: count(p.left) })),
     eventsOver: list(raw.eventsOver).filter((p: any) => isEvent(p?.kind)).map((p: any) => ({
-      id: count(p.id), kind: p.kind, people: count(p.people), won: p.won === true, coins: count(p.coins), levels: count(p.levels), place: count(p.place), epic: count(p.epic),
+      id: count(p.id), kind: p.kind, people: count(p.people), won: p.won === true, coins: count(p.coins), levels: count(p.levels), place: count(p.place), epic: count(p.epic), cocos: count(p.cocos), beach: count(p.beach),
       items: Object.fromEntries(ITEMS.filter(item => count(p.items?.[item])).map(item => [item, count(p.items[item])])),
     })),
     fight: f && ['espera', 'pelea', 'gana', 'pierde'].includes(f.status) && ['ataca', 'defiende'].includes(f.role) ? {

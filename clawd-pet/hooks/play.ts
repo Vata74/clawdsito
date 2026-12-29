@@ -4,10 +4,13 @@
  */
 import {
   buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
-  buyRing, buyTickets, freeTicket, chored, claimChores, meetMerchant, takeOffer, timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly,
+  maxLife, buyRing, buyTickets, freeTicket, chored, claimChores, meetMerchant, takeOffer, timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, buyPass, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly,
 } from './game.ts'
-import { buyBack, buyDance, buyFeast, isProvoked, partying, provoke, resolveOdd } from './game.ts'
+import { buyTable, cashSuns, cashTeam, megaBox, paddle, rideWave, sip, sunny, takeTurtle, throwParty } from './beach.ts'
+import { isColorSip, isSummer } from './summer.ts'
+import { buyBack, buyDance, buyFeast, isBeachParty, isProvoked, partying, provoke, resolveOdd } from './game.ts'
 import { ownsBadge } from './flair.ts'
+import { horseBoost } from './horse.ts'
 import { drawOddity, ODD_MS } from './odd.ts'
 import type { Company, Game, Job } from './game.ts'
 import { canHard } from './game.ts'
@@ -35,7 +38,7 @@ import { autoRound, dealNow, forgeNow, startRound, turnNow } from './hands.ts'
 import { cashCups, ownsTitle } from './cups.ts'
 import { dyeCost, HAT_LIST, isColor, isHat, ownsHat, SKIN } from './looks.ts'
 import { isFood } from './kitchen.ts'
-import { ALL_BOXES, areaOf, BOOSTS, BOXES, GEAR, ITEMS, PARTS, priceOf } from './world.ts'
+import { ALL_BOXES, areaOf, BOOSTS, BOXES, ENCHANTS, GEAR, ITEMS, PARTS, priceOf } from './world.ts'
 import type { BoxId, Item, Items, Move, Slot } from './world.ts'
 
 export type Done = { game: Game } & Record<string, any>
@@ -86,7 +89,7 @@ function visited(done: Done | null, act: string, now: number, random: () => numb
 /** Una rareza puede aparecer si no hay otra sin resolver. */
 function startled(done: Done | null, act: string, now: number, random: () => number): Done | null {
   if (!done || done.died || done.game.fight || (done.game.odd && done.game.odd.until > now)) return done
-  const kind = drawOddity(act, done.game.area, random, 1 + boostOf(done.game, 'odd', now))
+  const kind = drawOddity(act, done.game.area, random, 1 + boostOf(done.game, 'odd', now) + horseBoost(done.game.horse, 'festivo'))
   return kind ? { ...done, oddity: kind, game: { ...done.game, odd: { kind, until: now + ODD_MS } } } : done
 }
 /** La experiencia de oficio que deja cada jugada. */
@@ -216,6 +219,7 @@ const ACTS: Record<string, Act> = {
   respuesta: (game, _, now) => (Math.abs(now - game.heard) < TURN_GAP ? null : { game: { ...learn(game, turnXp(game)), heard: now } }),
   caballo: (game, _, __, random) => some(buyHorse(game, random)),
   entrenarCaballo: game => some(trainHorse(game)),
+  fichaCaballo: game => some(buyPass(game)),
   zanahorias: (game, _, __, random) => some(feedHorse(game, random)),
   criar: (game, { mate }, now, random) => breed(game, amount(mate), now, random),
   carrera: (game, { rivals }, now, random) => race(game, Array.isArray(rivals) ? rivals : [], now, random),
@@ -291,7 +295,15 @@ const ACTS: Record<string, Act> = {
     const { table, back, text } = playTable(game.table, stand === true, random)
     return back === null ? { game: { ...game, table } } : { ...settled({ ...game, table: null }, table.bet, back, text), table }
   },
-  provocar: (game, { kind }) => (isProvoked(kind) ? some(provoke(game, kind)) : null),
+  provocar: (game, { kind }, now) => some(isBeachParty(kind) ? throwParty(game, now) : isProvoked(kind) ? provoke(game, kind) : null),
+  surfear: (game, _, now, random) => paddle(game, now, random),
+  ola: (game, { trick }, now, random) => rideWave(game, trick, now, random),
+  trago: (game, { id }, now) => sip(game, id, now),
+  tabla: (game, { id }, now) => some(buyTable(game, id, now)),
+  cajaVerano: (game, _, now) => some(megaBox(game, now)),
+  tortuga: (game, _, now) => some(takeTurtle(game, now)),
+  tareasVerano: (game, _, now) => cashSuns(game, now),
+  colores: (game, { winner }, now) => cashTeam(game, winner, now),
   elegir: (game, { i }, now, random) => (typeof i === 'number' ? resolveOdd(game, i, now, random) : null),
   insignia: (game, { id }) => (id === '' || ownsBadge(game, id) ? { game: { ...game, badge: id as string } } : null),
   comprarFondo: (game, { id }) => some(buyBack(game, id)),
@@ -332,9 +344,12 @@ function chancesOf(before: Game, done: Done, act: string, args: Record<string, u
   const fighting = act === 'cazar' || act === 'cazarJuntos' ? 'cazar' : act === 'aventura' ? 'aventura' : ''
   const party = partyNow(now)
   const relic = party && feastRelic(party.id)
-  if (relic && fighting) out.push([relic, 0, fighting === 'cazar' ? 0.02 : 0.1])
-  if (relic && act === 'trabajar') out.push([relic, 1, 0.05])
-  if (relic && act === 'fiesta') out.push([relic, 2, 0.35])
+  const sunset = isSummer(party)
+  if (relic && sunset && act === 'ola' && done.over && done.wave) out.push([relic, 0, 0.35])
+  if (relic && sunset && act === 'trago' && isColorSip(args.id)) out.push([relic, 1, 0.35])
+  if (relic && !sunset && fighting) out.push([relic, 0, fighting === 'cazar' ? 0.02 : 0.1])
+  if (relic && !sunset && act === 'trabajar') out.push([relic, 1, 0.05])
+  if (relic && !sunset && act === 'fiesta') out.push([relic, 2, 0.35])
   if (fighting && (here === 3 || here === 5)) out.push(fighting === 'cazar' ? ['galera', 0, 0.03] : ['galera', 1, 0.12])
   if (fighting === 'aventura' && here >= 11 && here <= 15) out.push(['maestra', 1, 0.06])
   if (fighting === 'aventura' && here > 15) out.push(['bolsillo', 4, 0.06])
@@ -381,9 +396,24 @@ export function play(before: Game, act: string, args: Record<string, unknown>, n
   if ((game.summit && !CLIMBING.has(act)) || (game.board && !BOARDING.has(act)) || BANNED[depthOf(game.here)]?.includes(act)) return null
   // lo que viene después cuenta igual, sea solo o en pareja
   const as = likeOf(act)
-  const out = startled(visited(gather(foraged(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), as, args), as, now, random), as, args, now), act, args, random), as, args, random), as, now, random), as, now, random)
+  const out = startled(visited(gather(foraged(schooled(game, basked(decorate(toward(ACTS[act]!(game, args, now, random), as, args), as, now, random), as, args, now, random), as, args, now), act, args, random), as, args, random), as, now, random), as, now, random)
   const all = relicked(game, returned(vibing(out, act, args), as, now), act, args, now, random)
-  return all && wear(game, all, act, args, random)
+  return all && noted(wear(game, all, act, args, random), as, args, now)
+}
+/** Cuenta para los logros lo que ninguna jugada contaba. */
+function noted(done: Done | null, act: string, args: Record<string, unknown>, now: number): Done | null {
+  if (!done || done.died) return done
+  let { game } = done
+  const most = (what: string, n: number) => { if (n > (game.done[what] ?? 0)) game = { ...game, done: { ...game.done, [what]: n } } }
+  if (act === 'cocinar' || act === 'alquimia' || act === 'encantar') game = tally(game, act)
+  if (act === 'alquimia') most('coctel', Object.keys(game.brews).filter(id => isBrew(id) && game.brews[id]! > now).length)
+  if (act === 'encantar') most('encanto', Math.max(...(['espada', 'armadura'] as const).map(slot => ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0)))
+  if (act === 'abrir' && (args.box === 'caja5' || args.box === 'caja6')) game = tally(game, 'cajaAlta')
+  if (act === 'cazar' || act === 'aventura') {
+    if (done.lost === 0) game = tally(game, 'ileso')
+    if (game.life > 0 && game.life < 0.1 * maxLife(game)) game = tally(game, 'pelito')
+  }
+  return game === done.game ? done : { ...done, game }
 }
 /** Lo que da onda además de entrenar: lo que se cuenta con orgullo. */
 function vibing(done: Done | null, act: string, args: Record<string, unknown>): Done | null {
@@ -401,6 +431,11 @@ function returned(done: Done | null, act: string, now: number): Done | null {
 function foraged(done: Done | null, act: string, args: Record<string, unknown>, random: () => number): Done | null {
   const chance = !done || done.died ? 0 : act === 'trabajar' && args.job === 'recoger' ? 0.08 : act === 'cazar' ? 0.003 : act === 'aventura' ? 0.03 : 0
   return done && chance && done.game.horse && random() < chance ? { ...done, berry: 1, game: { ...done.game, berries: done.game.berries + 1 } } : done
+}
+/** En verano: palmeras, babas, los anteojos y las tareas. */
+function basked(done: Done | null, act: string, args: Record<string, unknown>, now: number, random: () => number): Done | null {
+  const more = done && !done.died && (act !== 'contestar' || done.won) ? sunny(done.game, act, args, now, random) : null
+  return more ? { ...done, ...more } : done
 }
 export const likeOf = (act: string) => (act === 'cazarJuntos' ? 'cazar' : act)
 /** Lo que la jugada le suma a la misión; `mission` avisa que con esta quedó lista. */

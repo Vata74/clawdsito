@@ -1,3 +1,7 @@
+import { buyCool, cashBack, horseTop, payTask, supremeScore } from '../hooks/game.ts'
+import { COOL_SHOP, SUPREME } from '../hooks/extras.ts'
+import { pastTop, pastValue } from '../hooks/careers.ts'
+import { deedOf, tasksOf } from '../hooks/guild.ts'
 import { BARTERS, barterAt, newParts, partKey, partsOf, type RelicId, RELICS } from '../hooks/relics.ts'
 import { dealHand, forgeCard, handPrize, HANDS, JOKER, judge, looseBy, pokerText, RANKS, rankOf, rarityOf, ROUND, shareOf, SUITS, turnHand } from '../hooks/cards.ts'
 import { EXTRAS } from '../hooks/finds.ts'
@@ -329,7 +333,7 @@ test('el calabozo: llave, turnos, premio y derrota', async () => {
   expect(strike({ ...inside, life: 999, fight: { ...second.game.fight!, hp: 1 } }, 'mordida', () => 0.01)!.end).toBe('gana')
 })
 
-test('cada calabozo se puede con lo que recomienda y cuesta sin el nivel', async () => {
+for (const part of [0, 1, 2]) test(`cada calabozo se puede con lo que recomienda y cuesta sin el nivel: ${part + 1} de 3`, async () => {
   const rate = (i: number, level: number) => {
     let wins = 0
     for (let n = 0; n < 2000; n++) {
@@ -345,7 +349,7 @@ test('cada calabozo se puede con lo que recomienda y cuesta sin el nivel', async
     }
     return wins / 2000
   }
-  const table = DUNGEONS.map((d, i) => [rate(i, d.level), rate(i, Math.max(1, d.level - 4))])
+  const table = DUNGEONS.flatMap((d, i) => (i % 3 === part ? [[rate(i, d.level), rate(i, Math.max(1, d.level - 4))]] : []))
   for (const [now] of table) expect(now!).toBeGreaterThan(0.4)
   for (const [now, early] of table) expect(now! + 0.05).toBeGreaterThan(early!)
 })
@@ -659,6 +663,7 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
       if (body.what === 'asaltar') { const hit = raid(s.game, s.now(), s.random)!; s.game = hit.game; s.guild.points += hit.points; extra = { points: hit.points } }
       if (body.what === 'cobrar') { const got = cashGuild(s.game, weekOf(s.now()), goalsMet(s.guild.points, 2), 700)!; s.game = got.game; extra = { coins: got.coins, epic: got.epic, rings: got.rings } }
       if (body.what === 'reforzar') { s.game = fortify(s.game, s.now())!; s.guild.sigil += 7; extra = { gain: 7 } }
+      if (body.what === 'tarea') { s.game = payTask(s.game, body.task, s.now())!; extra = { rings: 5 } }
       if (body.what === 'irse') s.guild = null
     }
     if (body.op === 'santevil') { const hit = hitBoss(s.game, s.now(), s.random); if (!hit) return say(409, { error: 'Todavía no podés pegarle de nuevo.' }); s.game = hit.game; s.boss = { ...s.boss, hp: s.boss.hp - hit.damage, mine: s.boss.mine + hit.damage }; extra = { damage: hit.damage, beaten: false } }
@@ -1140,7 +1145,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 76
+  let build = 77
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1861,7 +1866,7 @@ test('el caballo en el menú, y llamar a un minijefe', async ($, on) => {
 const upTo = (level: number) => Array.from({ length: level }, (_, i) => careerNeed(i)).reduce((a, b) => a + b, 0)
 
 test('oficios: cada jugada suma al suyo, los niveles 5, 25, 50 y 100 pagan, y cada uno mejora lo que dice', () => {
-  expect([careerOf({ jobs: {} }, 'mercader').level, careerOf({ jobs: { mercader: upTo(7) } }, 'mercader').level, careerOf({ jobs: { mercader: 1e9 } }, 'mercader').level]).toEqual([0, 7, 100])
+  expect([careerOf({ jobs: {} }, 'mercader').level, careerOf({ jobs: { mercader: upTo(7) } }, 'mercader').level, careerOf({ jobs: { mercader: upTo(130) } }, 'mercader').level, careerOf({ jobs: { mercader: 1e12 } }, 'mercader').level]).toEqual([0, 7, 130, 999])
   const jump = practice({ jobs: {}, epic: 0 }, 'cajero', upTo(26))
   expect([jump.game.epic, jump.rose!.level]).toEqual([7, 26])
   const rich = at(4, { coins: 1e9, level: 60, life: 400, items: { tronco: 5000, pez: 100, caja1: 1 }, gear: { espada: 'basica', armadura: '' } })
@@ -2019,7 +2024,7 @@ test('quien vuelve tiene una semana de premios, y los deseos se piden de a uno',
   const DAY = 86_400_000
   expect(play(at(3, { last: now - 9 * DAY }), 'cazar', {}, now)!.game.comeback).toBe(null)
   let g = play(at(3, { last: now - 11 * DAY, life: 5_000 }), 'cazar', {}, now)!.game
-  expect(g.comeback).toEqual({ until: now + 7 * DAY, day: 0, got: 0 })
+  expect(g.comeback).toEqual({ until: now + 7 * DAY, day: 0, got: 0, coins: 1, all: 1, bought: {}, paid: false })
   expect(waitOf(play({ ...g, next: {} }, 'cazar', {}, now)!.game, 'cazar', now)).toBe(WAITS.cazar * 2 / 3)
   for (let i = 0; i < 7; i++) { const got = play(g, 'bienvenida', {}, now + i * DAY)!; expect(play(got.game, 'bienvenida', {}, now + i * DAY + 1)).toBe(null); g = got.game }
   expect([g.epic, g.items.caja4, g.items.caja3]).toEqual([9, 1, 4])
@@ -2549,7 +2554,7 @@ test('gremio: el sigilo cuida los puntos y los anillos compran', () => {
   const strong = fortify(at(3), NOW)!
   expect([strong.rings, fortify(strong, NOW), raid(strong, NOW, () => 0)]).toEqual([1, null, null])
   expect(cashGuild(at(3), weekOf(NOW), 3, 0)!.rings).toBe(12)
-  const rich = at(2, { rings: 99, horse: { tier: 1, level: 1, kind: 'tanque', tries: 0 }, next: { criar: NOW + 3_600_000 } })
+  const rich = at(2, { rings: 99, horse: { tier: 1, level: 1, kind: 'tanque', tries: 0 }, next: { criar: NOW + 3_600_000 }, pets: [{ id: 1, kind: 'gato', tier: 1, skills: {}, back: NOW + 9e5 }] })
   for (const { id, price } of RING_SHOP) { const got = buyRing(rich, id, NOW, () => 0)!; expect([id, got.game.rings]).toEqual([id, 99 - price]); expect(buyRing({ ...rich, rings: price - 1 }, id, NOW, () => 0)).toBe(null) }
   const all = SETS.slice(0, 2).flat()
   const got = buyRing({ ...rich, cards: Object.fromEntries(all.filter(id => id !== all[0]).map(id => [id, 1])) }, 'carta', NOW, () => 0.9)!
@@ -3131,5 +3136,107 @@ test('las pantallas de rarezas, dados, mejoras, códigos, fondos e insignias', a
   await saw(/te desafía a los dados/)
   await bag.press({ key: 'dados-tirar' })
   await saw(/^Ganaste 500 monedas$/)
+  await bag.unmount()
+})
+
+// --- 0.77 ---
+const jobsAt = (level: number) => Object.fromEntries(CAREER_NAMES.map(id => [id, Array.from({ length: level }, (_, i) => careerNeed(i)).reduce((a, b) => a + b, 0)]))
+test('oficios pasado el 100: algo más al trabajar, escamas al vender, encantar gratis y un caballo más alto', () => {
+  const old = at(15, { jobs: jobsAt(100), coins: 1e9, items: { chip: 1_000 }, gear: { espada: 'divina', armadura: '' } } as never)
+  const wise = { ...old, jobs: jobsAt(110) }
+  expect([pastTop(old, 'mercader'), pastTop(wise, 'mercader'), pastValue(wise, 'mercader')]).toEqual([0, 10, 0.3])
+  const luck = () => 0.35
+  expect([play(old, 'trabajar', { job: 'recoger' }, NOW, luck)!.game.items.rubi, play(wise, 'trabajar', { job: 'recoger' }, NOW, luck)!.game.items.rubi]).toEqual([undefined, 2]) // además le salió el doble
+  expect(play(old, 'vender', { item: 'chip', n: 1_000 }, NOW, luck)!.scales).toBe(undefined)
+  const sold = play(wise, 'vender', { item: 'chip', n: 1_000 }, NOW, luck)!
+  expect([sold.scales, sold.game.items.escama]).toEqual([Math.floor((0.3 * 1_000 * priceOf('chip')) / priceOf('escama') + 0.35), sold.scales])
+  expect(play(wise, 'vender', { item: 'chip', n: 1 }, NOW, () => 0)!.scales).toBe(undefined)
+  const free = play(wise, 'encantar', { slot: 'espada', way: 0 }, NOW, () => 0)!
+  expect([free.back, free.game.coins - wise.coins]).toEqual([15_000, 15_000])
+  expect(play(old, 'encantar', { slot: 'espada', way: 0 }, NOW, () => 0)!.game.coins).toBe(old.coins - 15_000)
+  const horse = { tier: 1, level: 20, kind: 'tanque', tries: 0 } as const
+  expect([play({ ...old, horse }, 'entrenarCaballo', {}, NOW), play({ ...wise, horse }, 'entrenarCaballo', {}, NOW)!.game.horse!.level, horseTop({ ...wise, horse })]).toEqual([null, 21, 30])
+  expect(asGame(JSON.parse(JSON.stringify({ ...wise, horse: { ...horse, level: 28 } }))).horse!.level).toBe(28)
+})
+test('viaje supremo: el puntaje sale de lo que deja, y lo que elige dura hasta el próximo', () => {
+  const rich = at(15, { level: 90, done: { calabozo15: 1 }, items: { escama: 400, rubi: 50, chip: 3 } } as never)
+  expect(supremeScore(rich)).toBe(292)
+  expect([play(rich, 'viajeTiempo', { supreme: 'mascota3' }, NOW), play(rich, 'viajeTiempo', { supreme: 'toString' }, NOW), play({ ...rich, done: {} }, 'viajeTiempo', { supreme: 'vida60' }, NOW)]).toEqual([null, null, null])
+  const go = (supreme: string, more = {}) => play({ ...rich, ...more }, 'viajeTiempo', { supreme }, NOW, () => 0.5)!.game
+  const strong = go('ataque120')
+  expect([attackOf(strong) - attackOf({ ...strong, start: null }), strong.travels, strong.done.supremo, strong.items]).toEqual([120, 1, 1, {}])
+  const hardy = go('vida60')
+  expect([hardy.life, maxLife(hardy)]).toEqual([160, 160])
+  expect(asGame(JSON.parse(JSON.stringify(hardy))).start).toEqual({ life: 60, attack: 0, defense: 0 })
+  expect(play({ ...hardy, area: 11 }, 'viajeTiempo', {}, NOW, () => 0.5)!.game.start).toBe(null)
+  const loaded = { items: { escama: 5_000 } }
+  expect([go('area5', loaded).area, go('area5', loaded).here, go('mascotaLista', loaded).pets.length, Object.keys(go('mascotaLista', loaded).pets[0]!.skills).length, go('trofeos', loaded).items, go('cajas10', loaded).items]).toEqual([5, 5, 1, 1, { piel: 35, ojo: 35, cuerno: 35, pelo: 35, chip: 35 }, { caja4: 10 }])
+  for (const supreme of Object.keys(SUPREME)) expect([supreme, !!go(supreme, loaded)]).toEqual([supreme, true])
+})
+test('equipo de viajero: aparece con los viajes, y ordenado por fuerza', () => {
+  for (const slot of ['espada', 'armadura'] as const) expect(GEAR[slot].map(p => p.stat)).toEqual([...GEAR[slot].map(p => p.stat)].sort((a, b) => a - b))
+  const items = { epico: 1, banana: 1 }
+  expect([play(at(1, { items }), 'fabricar', { slot: 'espada', id: 'banana' }, NOW), play(at(1, { items, travels: 1 }), 'fabricar', { slot: 'espada', id: 'banana' }, NOW)!.game.gear.espada]).toEqual([null, 'banana'])
+  expect([unlocksOf(3, 0).gear.some(g => g.piece.travels), unlocksOf(3, 1).gear.some(g => g.piece.travels)]).toEqual([false, true])
+})
+test('tienda de estilo: la onda paga una vez por mes, y agranda la casa', () => {
+  const one = play(at(12, { cool: 200 }), 'cazar', {}, NOW, () => 0.99)!.game
+  expect([one.swag!.n, play({ ...one, next: {} }, 'cazar', {}, NOW + 1, () => 0.99)!.game.swag!.n, play({ ...one, next: {} }, 'cazar', {}, NOW + 32 * 86_400_000, () => 0.99)!.game.swag!.n]).toEqual([200, 200, 400])
+  expect(play(at(3), 'cazar', {}, NOW)!.game.swag).toBe(null)
+  const month = one.swag!.month
+  const rich = at(12, { cool: 10, swag: { month, n: 5_000 }, horse: { tier: 1, level: 1, kind: 'tanque', tries: 0 }, next: { criar: NOW + 9e6, entrenar: NOW + 9e5 }, pets: [{ id: 1, kind: 'gato', tier: 1, skills: {}, back: NOW + 9e5 }] } as never)
+  for (const { id, price } of COOL_SHOP) expect([id, buyCool(rich, id, NOW, () => 0)?.swag?.n, buyCool({ ...rich, swag: { month, n: price - 1 } }, id, NOW, () => 0)]).toEqual([id, 5_000 - price, null])
+  expect([buyCool(rich, 'capsula', NOW, () => 0)!.travels, buyCool(rich, 'mascota10', NOW, () => 0)!.pets[1]!.skills, buyCool({ ...rich, next: {} }, 'cria', NOW, () => 0)]).toEqual([1, { luchadora: 1 }, null])
+  expect([roomOf({ travels: 0 }), roomOf({ travels: 14, cool: 100 }), roomOf({ travels: 14, cool: 4_000 })]).toEqual([6, 26, 44])
+})
+test('la semana de quien vuelve: moneditas, tienda, misión y dragones sin llave', () => {
+  const back = { until: NOW + 5 * 86_400_000, day: 0, got: 3, coins: 500, all: 60, bought: {}, paid: false }
+  const game = at(3, { life: 5_000, comeback: back } as never)
+  expect([play(game, 'trabajar', { job: 'talar' }, NOW, () => 0.5)!.smol, play(game, 'aventura', {}, NOW, () => 0.99)!.game.comeback!.coins, play(at(3), 'trabajar', { job: 'talar' }, NOW, () => 0.5)!.smol]).toEqual([2, 505, undefined])
+  expect([!!enter(game, NOW), enter({ ...game, comeback: null }, NOW), enter({ ...game, key: true }, NOW)!.key, enter({ ...game, comeback: null, key: true }, NOW)!.key]).toEqual([true, null, true, false])
+  expect(cashBack(game, NOW)).toBe(null)
+  let g = game
+  for (let i = 0; i < 10; i++) g = play(g, 'comprarVuelta', { id: 'monedas' }, NOW)!.game
+  expect(g.coins - game.coins).toBe(9_000)
+  const paid = play(g, 'misionVuelta', {}, NOW)!.game
+  expect([paid.items.caja4, paid.epic - g.epic, paid.rings, play(paid, 'misionVuelta', {}, NOW)]).toEqual([2, 25, 10, null])
+  for (let i = 0; i < 3; i++) g = play(g, 'comprarVuelta', { id: 'sorpresa' }, NOW, () => 0)!.game
+  expect([g.epic - game.epic, play(g, 'comprarVuelta', { id: 'sorpresa' }, NOW), play(g, 'comprarVuelta', { id: 'monedas' }, NOW + 6 * 86_400_000)]).toEqual([75, null, null])
+})
+test('tareas del gremio: tres distintas por semana, cuenta lo de la semana y se cobran una vez', () => {
+  for (let week = 0; week < 40; week++) for (const guild of [1, 2, 9]) expect(new Set(tasksOf(guild, week)).size).toBe(3)
+  const g = play(at(3, { done: { cazar: 50 }, life: 5_000 } as never), 'cazar', {}, NOW, () => 0.99)!.game
+  expect([g.deeds!.week, deedOf(g, 'cazar', NOW), deedOf(g, 'cazar', NOW + 8 * 86_400_000)]).toEqual([weekOf(NOW), 1, 0])
+  const later = play({ ...g, next: {} }, 'cazar', {}, NOW + 8 * 86_400_000, () => 0.99)!.game
+  expect(deedOf(later, 'cazar', NOW + 8 * 86_400_000)).toBe(1)
+  const paid = payTask(g, 'cazar', NOW)!
+  expect([paid.rings - g.rings, payTask(paid, 'cazar', NOW), payTask(paid, 'abrir', NOW)!.rings - g.rings]).toEqual([5, null, 10])
+})
+test('las pantallas de la 0.77', async ($, on) => {
+  const w = world(on)
+  const now = Date.now()
+  const s = server(on, w, at(15, { level: 95, travels: 3, cool: 150, life: 400, coins: 5_000_000, done: { calabozo15: 1, cazar: 9 }, deeds: { week: weekOf(w.clock.now() + 3_600_000), from: {}, paid: [] }, jobs: jobsAt(105), items: { escama: 300 }, swag: { month: 1, n: 0 }, last: now, comeback: { until: now + 1e12, day: 0, got: 0, coins: 80, all: 80, bought: {}, paid: false } } as never))
+  s.guild = { id: 4, name: 'Los pinza', owner: true, points: 10, total: 5_000, sigil: 0, invited: [], rivals: [], members: [{ id: 1, nick: 'Ana', points: 10 }], tasks: [{ id: 'cazar', n: 120, goal: 100 }, { id: 'abrir', n: 1, goal: 8 }] }
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await bag.press({ key: 'ver-vuelta' })
+  await bag.press({ key: 'vuelta-caja3' })
+  expect([s.game.items.caja3, s.game.comeback!.bought.caja3]).toEqual([1, 1])
+  await say($, 'estilo')
+  expect(s.game.swag!.n).toBe(150)
+  await bag.press({ key: 'estilo-mascota1' })
+  expect([s.game.pets.length, s.game.swag!.n]).toEqual([1, 120])
+  await say($, 'oficios')
+  expect(await bag.find({ type: 'Text', text: /5 niveles más arriba/ })).toBeDefined()
+  await say($, 'gremio')
+  await bag.press({ key: 'tarea-cazar' })
+  expect([s.game.rings, await bag.find({ key: 'tarea-cazar' }), await bag.find({ key: 'tarea-abrir' })]).toEqual([5, undefined, undefined])
+  await say($, 'jugar')
+  await bag.press({ key: 'viaje' })
+  await bag.press({ key: 'viaje-supremo' })
+  await bag.press({ key: 'supremo-ataque120' })
+  await bag.press({ key: 'viaje-si' })
+  expect([s.game.travels, s.game.start]).toEqual([4, { life: 0, attack: 120, defense: 0 }])
   await bag.unmount()
 })

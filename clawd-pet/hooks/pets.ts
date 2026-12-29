@@ -63,15 +63,18 @@ const skillsIn = (p: any): Pet['skills'] => {
   return Object.fromEntries(SKILL_NAMES.filter(id => n0(raw[id])).map(id => [id, Math.min(MARKS.length, n0(raw[id]))]))
 }
 export const asPets = (raw: unknown): Pet[] => (Array.isArray(raw) ? raw : []).filter(p => isKind(p?.kind) && n0(p.id))
-  .map(p => ({ id: n0(p.id), kind: p.kind, tier: tierIn(p.tier), skills: grown(tierIn(p.tier), skillsIn(p)), back: n0(p.back), ...(isWay(p.way) ? { way: p.way } : {}), ...(p.up === true ? { up: true as const } : {}), ...(p.best === true ? { best: true as const } : {}) })).slice(0, 80)
+  .map(p => ({ id: n0(p.id), kind: p.kind, tier: tierIn(p.tier), skills: grown(tierIn(p.tier), skillsIn(p)), back: n0(p.back), ...(isWay(p.way) ? { way: p.way } : {}), ...(p.up === true ? { up: true as const } : {}), ...(p.best === true ? { best: true as const } : {}) })).slice(0, 120)
 export const asStray = (s: any): Stray | null => (isKind(s?.kind) ? { kind: s.kind, tier: tierIn(s.tier), love: Math.min(100, n0(s.love)), food: Math.min(100, n0(s.food)), left: Math.min(5, n0(s.left)) } : null)
 const int = (from: number, to: number, random: () => number) => from + Math.floor(random() * (to - from + 1))
 const has = (pets: readonly Pet[], kind: PetKind) => pets.some(p => p.kind === kind)
 const bestAt = (pets: readonly Pet[], skill: Skill) => Math.max(0, ...pets.map(p => p.skills[skill] ?? 0))
 
 /** El lugar: seis y uno más por viaje en el tiempo. Las especiales no ocupan. */
-export const roomOf = (game: { travels: number }) => Math.min(PET.most, PET.room + game.travels)
-export const isFull = (game: { travels: number; pets: readonly Pet[] }) => game.pets.filter(p => !isSpecial(p.kind)).length >= roomOf(game)
+export const roomOf = (game: { travels: number; cool?: number }) => Math.floor(Math.min(PET.most, PET.room + game.travels) * coolRoom(game.cool ?? 0))
+/** La onda agranda la casa. */
+export const COOL_ROOM = [[10, 1.15], [100, 1.3], [350, 1.45], [1_000, 1.6], [1_400, 1.75], [2_000, 1.9], [2_800, 2.05], [4_000, 2.2]] as const
+export const coolRoom = (cool: number) => COOL_ROOM.reduce<number>((times, [from, more]) => (cool >= from ? more : times), 1)
+export const isFull = (game: { travels: number; cool?: number; pets: readonly Pet[] }) => game.pets.filter(p => !isSpecial(p.kind)).length >= roomOf(game)
 /** `better`: cuántos rangos mejor puede venir. `pets`: las de casa, por si alguna ayuda. */
 export function newStray(random: () => number, better = 0, pets: readonly Pet[] = []): Stray {
   const kinds = ['gato', 'perro', 'conejo', 'loro'] as const

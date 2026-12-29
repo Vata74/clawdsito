@@ -12,6 +12,7 @@ export const CUPS: Record<string, Cup> = {
   diario: cup('Progreso', 'Cobrar premios del día', 'regalo', 'Constante', [3, 7, 30, 90, 180]),
   mision: cup('Progreso', 'Cumplir misiones', 'mision', 'Cumplidor', [1, 10, 30, 80, 200]),
   viaje: cup('Progreso', 'Viajar en el tiempo', 'reloj', 'Viajero del tiempo', [1, 2, 5, 10, 25], g => g.travels),
+  supremo: cup('Progreso', 'Hacer viajes supremos', 'capsula', 'Dueño del tiempo', [1, 2, 5, 10, 25]),
   cartas: cup('Progreso', 'Juntar cartas distintas', 'carta', 'Coleccionista', [5, 15, 30, 50, 70], cardsOf),
   oficio: cup('Progreso', 'Un oficio al nivel', 'martillo', 'Maestro', [5, 15, 30, 60, 100], g => Math.max(...CAREER_NAMES.map(id => careerOf(g, id).level))),
   cazar: cup('Peleas', 'Cazar', 'pelea', 'Cazador', [25, 100, 500, 1500, 5000]),

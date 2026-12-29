@@ -83,6 +83,22 @@ export const ULTRA = { area: 12, xp: 1.5, moves: {
 } } as const
 export type UltraMove = keyof typeof ULTRA.moves
 export const isUltra = (move: unknown): move is UltraMove => typeof move === 'string' && Object.hasOwn(ULTRA.moves, move)
+/** El primer día de cada mes, la onda que tiene se le da en estilo, para gastar acá. */
+export type Swag = { month: number; n: number }
+export const monthOf = (now: number) => { const d = new Date(now - 3 * 3_600_000); return 12 * d.getUTCFullYear() + d.getUTCMonth() }
+export const COOL_SHOP = [
+  { id: 'entrenar', label: 'Entrenar ya', icon: 'reloj', price: 10, about: 'Termina la espera' },
+  { id: 'frasco', label: 'Frasco', icon: 'frasco', price: 15, about: 'Para la alquimia' },
+  { id: 'bayas', label: '3 bayas épicas', icon: 'cereza', price: 20, about: 'Para el caballo' },
+  { id: 'mascota1', label: 'Mascota de rango 1', icon: 'gato', price: 30, about: 'Cualquiera de las comunes' },
+  { id: 'cria', label: 'Establo libre', icon: 'caballo', price: 60, about: 'Se puede criar el caballo ya mismo' },
+  { id: 'onda', label: '5 de onda', icon: 'cafe', price: 90, about: 'Una inversión' },
+  { id: 'silbato', label: 'Silbato', icon: 'huella', price: 120, about: 'Todas las mascotas vuelven del paseo' },
+  { id: 'mascota5', label: 'Mascota de rango 5', icon: 'perro', price: 175, about: 'Cualquiera de las comunes' },
+  { id: 'cajas', label: '3 cajas extremas', icon: 'caja4', price: 200, about: 'Para abrir cuando quieras' },
+  { id: 'mascota10', label: 'Mascota de rango 10', icon: 'dragoncito', price: 500, about: 'Ya viene luchadora' },
+  { id: 'capsula', label: 'Cápsula del tiempo', icon: 'capsula', price: 1_000, about: 'Suma un viaje sin empezar de nuevo' },
+] as const
 export const coolBoost = (game: { cool: number }) => Math.min(0.2, game.cool / 1_000)
 
 /** La misión épica: oleadas cada vez más duras. Con un caballo de rango alto no terminan en la 15. */
@@ -114,6 +130,27 @@ export const TRAVEL_GIFTS = {
   jugos: { label: 'Conservar los jugos', icon: 'jugo' },
   epicas: { label: '15 monedas épicas más', icon: 'epica' },
 } as const
+/** El viaje supremo, para quien venció al Dragón del Tiempo: lo que deja se vuelve puntaje, y con eso se elige una sola cosa para empezar. */
+export const SUPREME = {
+  pociones50: { label: '50 pociones', icon: 'pocion', price: 20 },
+  vida60: { label: '+60 de vida', icon: 'corazon', price: 50 },
+  conJugos: { label: 'Guardar los jugos', icon: 'jugo', price: 100 },
+  ataque120: { label: '+120 de ataque', icon: 'espada', price: 200 },
+  defensa120: { label: '+120 de defensa', icon: 'escudo', price: 200 },
+  mascota1: { label: 'Mascota rango 1', icon: 'gato', price: 120 },
+  epicas30: { label: '30 monedas épicas', icon: 'epica', price: 150 },
+  trofeos: { label: '35 de cada trofeo', icon: 'cuerno', price: 250 },
+  cajas10: { label: '10 cajas extremas', icon: 'caja4', price: 400 },
+  mascota3: { label: 'Mascota rango 3', icon: 'perro', price: 300 },
+  mascotaLista: { label: 'Mascota hábil', icon: 'dragoncito', price: 500 },
+  ultras: { label: '10 troncos ultra', icon: 'ultra', price: 700 },
+  area3: { label: 'Ir al área 3', icon: 'mapa', price: 900 },
+  area5: { label: 'Ir al área 5', icon: 'mapa', price: 2_000 },
+} as const
+export type Supreme = keyof typeof SUPREME
+export const isSupreme = (id: unknown): id is Supreme => typeof id === 'string' && Object.hasOwn(SUPREME, id)
+/** Cuántos de cada cosa hacen un punto, como en Epic RPG. Lo que no está no suma. */
+export const SCORE: Items = { rubi: 25, escama: 2, chip: 4, pelo: 5, cuerno: 7, ojo: 10, piel: 20, pan: 25, zanahoria: 30, papa: 35, semilla: 2_500, caja0: 20, caja1: 10, caja2: 7, caja3: 5, caja4: 4 }
 export type TravelGift = keyof typeof TRAVEL_GIFTS
 export const isTravelGift = (gift: unknown): gift is TravelGift => typeof gift === 'string' && Object.hasOwn(TRAVEL_GIFTS, gift)
 

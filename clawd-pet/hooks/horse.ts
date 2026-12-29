@@ -22,9 +22,10 @@ export const EPICNESS = { top: 100, soft: 50, half: 40 } as const
 export const epicChance = (horse: Horse, berries: number) => ((horse.epic ?? 0) >= EPICNESS.top ? 0 : (berries / (berries + EPICNESS.half)) * ((horse.epic ?? 0) >= EPICNESS.soft ? 0.2 : 1))
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
 export const levelCap = (tier: number) => 10 + 10 * tier
-export function asHorse(raw: any): Horse | null {
+/** `more`: los niveles que suma ser cajero pasado el 100. */
+export function asHorse(raw: any, more = 0): Horse | null {
   const tier = Math.min(HORSE.top, count(raw?.tier))
-  return tier && Object.hasOwn(HORSES, raw.kind) ? { tier, kind: raw.kind, level: Math.min(levelCap(tier), Math.max(1, count(raw.level))), tries: count(raw.tries), ...(count(raw.epic) ? { epic: Math.min(EPICNESS.top, count(raw.epic)) } : {}) } : null
+  return tier && Object.hasOwn(HORSES, raw.kind) ? { tier, kind: raw.kind, level: Math.min(levelCap(tier) + more, Math.max(1, count(raw.level))), tries: count(raw.tries), ...(count(raw.epic) ? { epic: Math.min(EPICNESS.top, count(raw.epic)) } : {}) } : null
 }
 /** Cuánto suma, en partes de uno, para lo que mejora ese tipo. */
 export const horseBoost = (horse: Horse | null | undefined, kind: HorseKind) => (horse?.kind === kind ? (horse.level * (1.5 + 0.2 * horse.tier * (1 + 0.04 * Math.floor((horse.epic ?? 0) / 5))) * (1 + 0.005 * (horse.epic ?? 0)) * HORSES[kind].scale) / 100 : 0)

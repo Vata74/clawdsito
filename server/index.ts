@@ -10,8 +10,8 @@ import { cashSpace, nextSpace, spaceExtra, spaceHere, spaceReady } from '../claw
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
 import { drawEvent, EVENT, isCalled, isMeet, MEETS, nextMeet, phraseOf, placeIn, saidRight, type EventKind } from '../clawd-pet/hooks/events.ts'
 import { betCap, GIANT, rollGiant, rollOff } from '../clawd-pet/hooks/bets.ts'
-import { asGame, BOON, cashCode, isBoon, isProvoked, payBoon, racerOf, cashBoss, cashGuild, cashLotto, fortify, hitBoss, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, learn, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
-import { type GuildView, goalsMet, GUILD, raidLoss, sigilGain, weekOf } from '../clawd-pet/hooks/guild.ts'
+import { asGame, BOON, cashCode, isBoon, isProvoked, payBoon, racerOf, cashBoss, cashGuild, cashLotto, fortify, hitBoss, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, learn, isGift, newGame, num, payTask, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
+import { deedOf, type GuildView, goalsMet, GUILD, guildLevel, raidLoss, sigilGain, TASK, TASKS, tasksOf, weekOf } from '../clawd-pet/hooks/guild.ts'
 import { WED } from '../clawd-pet/hooks/extras.ts'
 import { likeOf, play, stakeGiant, winGiant } from '../clawd-pet/hooks/play.ts'
 import { type Draw, drawWinner, type LotteryView, potOf, roundOf } from '../clawd-pet/hooks/lottery.ts'
@@ -132,7 +132,11 @@ async function endDuel(d: Duel, picks: Record<string, Weapon>) {
   const both = await Promise.all([d.host, d.guest].map(async id => ({ id, stats: profileOf((await gameOf(id)).game, Date.now()) })))
   const hits = Object.fromEntries(both.map(({ id, stats }) => [id, duelHit(picks[id], stats)]))
   const level = Math.min(...both.map(p => p.stats.level))
-  return saveDuel(d, { status: 'fin', state: { ...d.state, picks, hits, prize: duelPrize(level) } })
+  // el que gana cobra 2% más por cada nivel de su gremio
+  const guild = await guildOf(hits[d.host]! > hits[d.guest]! ? d.host : d.guest)
+  const times = 1 + 0.02 * (guild ? guildLevel(guild.total) : 0)
+  const { xp, coins } = duelPrize(level)
+  return saveDuel(d, { status: 'fin', state: { ...d.state, picks, hits, prize: { xp: Math.round(xp * times), coins: Math.round(coins * times) } } })
 }
 /** Un duelo que nadie contestó vence; el que no eligió arma a tiempo pega 1. */
 async function lateDuel(d: Duel | null) {
@@ -193,6 +197,8 @@ const saveGuild = async (g: Guild, change: Partial<Guild>) => ok(await db.from('
 /** Los puntos de esta semana; los de una anterior ya no cuentan. */
 const pointsOf = (g: Guild, now: number) => (g.week === weekOf(now) ? g.points : {})
 const sumOf = (points: Record<string, number>) => Object.values(points).reduce((a, b) => a + b, 0)
+/** Las tareas de esta semana, con lo que sumaron entre todos. */
+const tasksNow = (g: Guild, games: Game[], now: number) => tasksOf(g.id, weekOf(now)).map(id => ({ id, n: games.reduce((sum, game) => sum + deedOf(game, id, now), 0), goal: TASKS[id].each * g.members.length }))
 /** El gremio propio y los de los amigos; de los demás no se cuenta nada. */
 async function guildView(id: number, friends: number[], now: number): Promise<{ guild: GuildView | null; guildAsks: { id: number; name: string }[] }> {
   const [near, asks] = await Promise.all([
@@ -201,12 +207,13 @@ async function guildView(id: number, friends: number[], now: number): Promise<{ 
   ])
   const mine = (near as Guild[]).find(g => g.members.includes(id))
   if (!mine) return { guild: null, guildAsks: asks as any[] }
-  const nicks = ok(await db.from('players').select('id,nick').in('id', mine.members)) as any[]
+  const nicks = ok(await db.from('players').select('id,nick,accounts(game)').in('id', mine.members)) as any[]
+  const games = nicks.map(p => asGame(one(p.accounts).game))
   const points = pointsOf(mine, now)
   return {
     guildAsks: [],
     guild: {
-      id: mine.id, name: mine.name, owner: mine.owner === id, points: sumOf(points), total: mine.total, sigil: mine.sigil, invited: mine.invited,
+      id: mine.id, name: mine.name, owner: mine.owner === id, points: sumOf(points), total: mine.total, sigil: mine.sigil, invited: mine.invited, tasks: tasksNow(mine, games, now),
       members: nicks.map(p => ({ id: p.id, nick: p.nick, points: points[p.id] ?? 0 })).sort((a, b) => b.points - a.points),
       rivals: (near as Guild[]).map(g => ({ name: g.name, points: sumOf(pointsOf(g, now)), mine: g === mine })).sort((a, b) => b.points - a.points),
     },
@@ -639,7 +646,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     }
     return { ...(await view(me, body)), out: { damage: hit.damage, beaten } }
   },
-  /** Todo lo del gremio: crear, invitar, aceptar, rechazar, irse, asaltar, reforzar y cobrar. */
+  /** Todo lo del gremio: crear, invitar, aceptar, rechazar, irse, asaltar, reforzar, y cobrar los premios y las tareas. */
   async gremio(body) {
     const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
@@ -694,6 +701,14 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
         const got = await change(me, game => cashGuild(game, weekOf(now), goalsMet(sumOf(pointsOf(mine!, now)), mine!.members.length), mine!.total)) ?? refuse('Todavía no hay nada para cobrar.')
         out = { coins: got.coins, epic: got.epic, rings: got.rings }
       }
+      if (body.what === 'tarea') {
+        const games = (ok(await db.from('players').select('accounts(game)').in('id', mine.members)) as any[]).map(p => asGame(one(p.accounts).game))
+        const task = tasksNow(mine, games, now).find(t => t.id === body.task)
+        if (!task || task.n < task.goal) return refuse('Esa tarea todavía no está completa.')
+        if (!deedOf(me.game, task.id, now)) refuse('Para cobrarla hay que haber ayudado.')
+        await change(me, game => { const after = payTask(game, task.id, now); return after && { game: after } }) ?? refuse('Esa tarea ya la cobraste.')
+        out = { rings: TASK.rings }
+      }
       for (let i = 0; mine && i < 6 && body.what !== 'cobrar'; i++) {
         const members = mine.members.filter(x => x !== my.id)
         const points = pointsOf(mine, now)
@@ -701,7 +716,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
         if (other && mine.members.length + mine.invited.length >= GUILD.most) refuse('El gremio ya está completo.')
         const next: Partial<Guild> = other ? { invited: [...new Set([...mine.invited, other.id])] }
           : body.what === 'irse' ? { members, owner: mine.owner === my.id ? members[0]! : mine.owner }
-            : body.what === 'asaltar' ? { week: weekOf(now), points: { ...points, [my.id]: (points[my.id] ?? 0) + Number(out!.points) }, total: mine.total + Number(out!.points) } : {}
+            : body.what === 'asaltar' ? { week: weekOf(now), points: { ...points, [my.id]: (points[my.id] ?? 0) + Number(out!.points) }, total: mine.total + Number(out!.points) } : body.what === 'tarea' ? { total: mine.total + TASK.total } : {}
         if (body.what === 'reforzar') { const luck = Number(out!.luck ?? out!.gain); out = { luck, gain: sigilGain(mine.sigil, () => luck) }; next.sigil = mine.sigil + Number(out.gain) }
         if (await saveGuild(mine, next)) break
         mine = await guildOf(my.id)

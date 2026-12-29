@@ -70,20 +70,27 @@ export { dungeonOf, DUNGEONS, MOVES } from './dragons.ts'
 export type { Dungeon, Move } from './dragons.ts'
 
 export type Slot = 'espada' | 'armadura'
-export type Piece = { id: string; name: string; stat: number; level: number; coins: number; items: Items }
+/** `travels`: cuántos viajes en el tiempo hay que llevar para poder hacerla. */
+export type Piece = { id: string; name: string; stat: number; level: number; coins: number; items: Items; travels?: number }
 const piece = (id: string, name: string, stat: number, level: number, items: Items, coins = 0): Piece => ({ id, name, stat, level, coins, items })
+const veteran = (travels: number, id: string, name: string, stat: number, items: Items, coins = 0): Piece => ({ ...piece(id, name, stat, 1, items, coins), travels })
 export const GEAR: Record<Slot, readonly Piece[]> = {
   espada: [
     piece('basica', 'Espada básica', 1, 1, {}, 150),
     piece('madera', 'Espada de madera', 4, 1, { tronco: 15, epico: 1 }),
     piece('pez', 'Espada de pez', 13, 2, { epico: 5, dorado: 20 }),
+    veteran(1, 'banana', 'Espada de banana', 19, { epico: 1, banana: 1 }),
     piece('manzana', 'Espada de manzana', 32, 4, { manzana: 65, tronco: 40, super: 1 }),
     piece('zombi', 'Espada zombi', 43, 6, { tronco: 230, manzana: 50, super: 3, ojo: 1 }),
+    veteran(3, 'escamada', 'Espada escamada', 61, { escama: 3 }),
     piece('rubi', 'Espada de rubí', 63, 8, { rubi: 4, mega: 1, papa: 36 }),
     piece('unicornio', 'Espada de unicornio', 82, 11, { cuerno: 6, pez: 500, super: 8 }),
     piece('pelo', 'Espada de pelo', 89, 14, { pelo: 4, pan: 220 }),
     piece('moneda', 'Espada de monedas', 96, 17, { rubi: 4, hiper: 2 }, 1_234_567),
+    veteran(7, 'dorada', 'Espada dorada', 99, { dorado: 300, rubi: 10 }),
     piece('electronica', 'Espada electrónica', 100, 20, { chip: 8, mega: 1, papa: 140 }),
+    veteran(12, 'epica', 'Espada épica', 130, { pezepico: 2, epico: 300 }),
+    veteran(16, 'suerte', 'Espada de la suerte', 186, { ultra: 1 }, 777_777),
     piece('extrema', 'Espada extrema', 200, 50, { tronco: 1_000, ultra: 1 }),
     piece('ultra', 'Espada ultra', 300, 70, { ultra: 2, escama: 6, chip: 20 }),
     piece('divina', 'Espada divina', 420, 82, { ultra: 5, escama: 20, pezepico: 5 }, 50_000_000),
@@ -92,13 +99,18 @@ export const GEAR: Record<Slot, readonly Piece[]> = {
     piece('basica', 'Armadura básica', 2, 1, {}, 200),
     piece('pez', 'Armadura de pez', 9, 1, { pez: 20, tronco: 10 }),
     piece('lobo', 'Armadura de lobo', 20, 2, { tronco: 120, epico: 2, piel: 2 }),
+    veteran(1, 'escamada', 'Armadura escamada', 23, { escama: 2 }),
     piece('ojo', 'Armadura de ojos', 26, 4, { ojo: 1, tronco: 180, super: 3 }),
     piece('banana', 'Armadura de bananas', 36, 6, { banana: 20, super: 4 }),
+    veteran(3, 'zanahoria', 'Armadura de zanahorias', 40, { zanahoria: 30, super: 2 }),
     piece('epica', 'Armadura épica', 42, 8, { epico: 125, pezepico: 1 }),
     piece('rubi', 'Armadura de rubí', 54, 11, { rubi: 7, cuerno: 4, papa: 120, mega: 2 }),
     piece('moneda', 'Armadura de monedas', 68, 14, { hiper: 1 }, 654_321),
     piece('sirena', 'Armadura de sirena', 83, 17, { pelo: 20, mega: 12, dorado: 200, pez: 150 }),
+    veteran(7, 'super', 'Armadura súper', 86, { super: 30 }),
     piece('electronica', 'Armadura electrónica', 100, 20, { chip: 12, hiper: 1, pan: 180 }),
+    veteran(12, 'cajas', 'Armadura de cajas', 124, { caja0: 6, caja1: 5, caja2: 4, caja3: 2, caja4: 1 }),
+    veteran(16, 'maciza', 'Armadura maciza', 177, { ultra: 1, tronco: 500 }),
     piece('extrema', 'Armadura extrema', 200, 50, { piel: 50, ojo: 50, cuerno: 50, pelo: 35, chip: 15 }),
     piece('ultra', 'Armadura ultra', 300, 75, { escama: 10, rubi: 60, hiper: 10 }),
     piece('divina', 'Armadura divina', 420, 86, { escama: 30, chip: 60, pelo: 100 }, 50_000_000),

@@ -36,7 +36,7 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/logros` | Los logros, que pagan monedas épicas y dejan títulos |
 | `/apuestas` | Cara o cruz, dado, vasos, tragamonedas, rueda, veintiuno, lotería y el Dado gigante, con monedas del juego |
 | `/mascotas` | Las mascotas: mandarlas a cavar, buscar o aprender, fusionarlas y competir |
-| `/gremio` | El gremio: asaltar juntos y cobrar cada semana |
+| `/gremio` | El gremio: asaltar juntos, tareas y premios de cada semana |
 | `/loteria`, `/loteria 3` | El pozo del día, y comprar boletos |
 | `/santevil` | Pegarle al jefe que comparten todos en Navidad |
 | `/banco` | Guarda y saca monedas; las guardadas dan más experiencia |
@@ -49,6 +49,7 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/fiesta` | La fiesta del momento (enamorados, aniversario, Pascua, amistad, caballo, primavera o brujas) y los deseos |
 | `/coleccion` | El álbum de cartas, la baraja y los artefactos |
 | `/mano` | La mano de cartas de cada día y las cartas redondas |
+| `/estilo` | La tienda que se paga con la onda, una vez por mes |
 | `/minijefe`, `/arena` | Llaman a los amigos a pelear juntos |
 | `/areas` | Lo que se desbloquea en cada área |
 | `/mision` | Pide una misión, muestra cómo va o la cobra |

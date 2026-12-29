@@ -945,6 +945,11 @@ for (const [name, { fps, frames, blocks }] of Object.entries(CLIPS)) {
   }
   if (process.argv[2]) console.log(name, frames.length, 'cuadros,', (frames.length / fps).toFixed(1), 's')
 }
+// lo de la 0.77: las moneditas de quien vuelve y el estilo
+Object.assign(ICONS, {
+  monedita: { art: ['.www.', 'wgggG', 'wgcgG', 'wgggG', '.GGG.'], key: { w: 'orange', g: 'wood', G: 'woodDark', c: 'orange' } },
+  estilo: { art: ['kk.......kk', 'k.........k', 'kkkkk.kkkkk', 'kwppkkkwppk', 'kppPk.kppPk', 'kpPPk.kpPPk', '.kkk...kkk.'], key: { k: 'coalDark', w: 'gemLight', p: 'plum', P: 'plumDark' } },
+})
 fs.writeFileSync(`${ROOT}/hooks/game-sprites.ts`, `// Generado por tools/gen_game.mjs: las animaciones propias del juego. No editar a mano.
 import type { Sprite } from './sprites'
 type Kin = { of: string; palette: string[] }

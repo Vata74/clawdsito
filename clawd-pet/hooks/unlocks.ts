@@ -33,11 +33,11 @@ const from = (item: Item): string => {
   if (item === 'pan' || item === 'papa' || item === 'zanahoria') return 'En la huerta'
   return item === 'semilla' ? 'En la tienda' : item === 'tronco' ? 'Talando' : 'Pescando'
 }
-export function unlocksOf(area: number): { ways: Unlock[]; things: Unlock[]; gear: { slot: Slot; piece: Piece }[] } {
+export function unlocksOf(area: number, travels = Infinity): { ways: Unlock[]; things: Unlock[]; gear: { slot: Slot; piece: Piece }[] } {
   const ways = FEATURES.filter(f => f.area === area).map(({ area: _, ...it }) => it)
   for (const way of WAYS) if (way.area === area) ways.push({ icon: 'estrella', label: way.label, note: 'En el Taller' })
   for (const job of JOB_NAMES) JOBS[job].tiers.forEach((at, i) => { if (at === area) ways.push({ icon: JOB_ICONS[job], label: i ? JOBS[job].tools[i]! : JOBS[job].label, note: i ? `Para ${JOBS[job].label.toLowerCase()} más` : 'Trabajo nuevo' }) })
   const things = ITEMS.filter(item => !item.startsWith('caja') && areaOf(item) === area).map(item => ({ icon: item, label: nameOfItem(item), note: from(item) }))
-  const gear = (['espada', 'armadura'] as const).flatMap(slot => GEAR[slot].filter(piece => gearArea(piece) === area).map(piece => ({ slot, piece })))
+  const gear = (['espada', 'armadura'] as const).flatMap(slot => GEAR[slot].filter(piece => gearArea(piece) === area && (piece.travels ?? 0) <= travels).map(piece => ({ slot, piece })))
   return { ways, things, gear }
 }

@@ -9,7 +9,7 @@ import { WEAPONS } from './duel.ts'
 import { isColor, isHat } from './looks.ts'
 import type { Weapon } from './duel.ts'
 import { type EventKind, isEvent } from './events.ts'
-import type { GuildView } from './guild.ts'
+import { type GuildView, isTask } from './guild.ts'
 import type { LotteryView } from './lottery.ts'
 import type { BossView } from './xmas.ts'
 export const CREW_URL = 'https://roufiqhgiugmurwuxtqy.supabase.co/functions/v1/clawd'
@@ -73,6 +73,7 @@ export function asCrew(raw: any): Crew | null {
     dice: diceOf(raw.dice), dices: list(raw.dices).map(diceOf).filter(d => d !== null) as DiceView[],
     guild: count(raw.guild?.id) ? {
       id: count(raw.guild.id), name: text(raw.guild.name, 20), owner: raw.guild.owner === true, points: count(raw.guild.points), total: count(raw.guild.total), sigil: count(raw.guild.sigil), invited: list(raw.guild.invited).map(count),
+      tasks: list(raw.guild.tasks).filter((t: any) => isTask(t?.id)).map((t: any) => ({ id: t.id, n: count(t.n), goal: count(t.goal) })),
       members: list(raw.guild.members).map((p: any) => ({ id: count(p?.id), nick: text(p?.nick, 20), points: count(p?.points) })),
       rivals: list(raw.guild.rivals).map((p: any) => ({ name: text(p?.name, 20), points: count(p?.points), mine: p?.mine === true })),
     } : null,

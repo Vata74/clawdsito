@@ -1136,7 +1136,7 @@ let throws = 0
 const KICKS = 4
 const BALL_LEFT_MS = 4_000 // how long it lies there when Clawd is not to move, before it rolls away
 const AWAY = 24 // cells per second of the last kick, when it sends it off the stage
-const NEAR_END = 30 // an end further than this many cells is too far: the last kick bursts it instead
+const NEAR_END = 30 // an end further than this many cells is too far: after the last kick it bursts where it stops
 /** Where the ball can go: the lane Clawd strolls in. Nowhere, where Clawd stands still. */
 function ballLane(): [number, number] | null {
   if (desktop) return [1, (rangeRight ?? 0) + Math.ceil((CW * (hudRows.length > 0 ? DESKTOP_HUD_SCALE : DESKTOP_SCALE)) / DESKTOP_CELL_PX) - 1]
@@ -1168,8 +1168,9 @@ function kickBall(now: number) {
   const [left, right] = bodySpan()
   const way = ball.rest >= x + (left + right) / 2 ? 1 : -1
   facing = way
-  if (ball.kicks + 1 >= KICKS) launch(now, { x: ball.rest, h: 0, vx: way * AWAY, vy: 3.6, out: (way > 0 ? ball.to - ball.rest : ball.rest - ball.from) <= NEAR_END ? 'side' : 'air' }, KICKS)
-  else launch(now, { x: ball.rest, h: 0, vx: way * (7 + 9 * Math.random()), vy: 2.6 + 1.2 * Math.random() }, ball.kicks + 1)
+  const last = ball.kicks + 1 >= KICKS
+  if (last && (way > 0 ? ball.to - ball.rest : ball.rest - ball.from) <= NEAR_END) launch(now, { x: ball.rest, h: 0, vx: way * AWAY, vy: 3.6, out: 'side' }, KICKS)
+  else launch(now, { x: ball.rest, h: 0, vx: way * (7 + 9 * Math.random()), vy: 2.6 + 1.2 * Math.random(), ...(last ? { out: 'air' as const } : {}) }, ball.kicks + 1)
   if (ball.out) plan = [once(fresh([['excitedPick', 2], ['danceOnce', 2], ['Jumping', 1]]))]
 }
 /** What the layer that draws the ball is told. */

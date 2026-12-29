@@ -449,11 +449,16 @@ test('la pelota: cae donde se toca, Clawd la corre, la patea y al final se va', 
   expect([seen.size, gone, left]).toEqual([5, true, true])
 })
 
-test('desinflada: tiembla, sube en zigzag cada vez más chica y sale por arriba sin pasarse de los costados', () => {
-  for (const [x, vx] of [[50, 24], [2, -24], [112, 24]] as const) {
-    const path = flight({ n: 1, x, h: 0, vx, vy: 3.6, out: 'air' }, 1, 113)
-    expect([path[0]!.h, path.at(-1)!.h > 1.5, path.at(-1)!.size! < 0.4]).toEqual([0, true, true])
-    expect(path.slice(12).every(p => p.x >= 1 && p.x <= 113)).toBe(true)
+test('la última patada, lejos del borde: vuela entera, se detiene y recién ahí se desinfla y sale por arriba', () => {
+  for (const [x, vx] of [[50, 16], [4, -16], [110, 16], [50, 1]] as const) {
+    const kick = { n: 1, x, h: 0, vx, vy: 3 }
+    const whole = flight(kick, 1, 113)
+    const path = flight({ ...kick, out: 'air' }, 1, 113)
+    expect(path.slice(0, whole.length)).toEqual(whole)
+    const loose = path.slice(whole.length)
+    expect([loose[0]!.x, loose[0]!.h, loose[0]!.size]).toEqual([whole.at(-1)!.x, 0, undefined])
+    expect([path.at(-1)!.h > 1.5, path.at(-1)!.size! < 0.4]).toEqual([true, true])
+    expect(path.every(p => p.x >= 0.7 && p.x <= 113.3)).toBe(true)
   }
 })
 test('el vuelo de la pelota no se sale del carril y termina quieta', () => {

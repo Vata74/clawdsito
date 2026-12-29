@@ -1,3 +1,6 @@
+import { dealHand, forgeCard, handPrize, HANDS, JOKER, judge, looseBy, pokerText, RANKS, rankOf, rarityOf, ROUND, shareOf, SUITS, turnHand } from '../hooks/cards.ts'
+import { EXTRAS } from '../hooks/finds.ts'
+import { naipe } from '../hooks/naipes.ts'
 import { BACKS, BADGES, ownsBadge } from '../hooks/flair.ts'
 import { ALIEN, BOARD, canStep, dragonLife, extraOf, farFrom, fitted, GALAXY, MODS, newGalaxy, newSpace, pickStep, polishCost, QUANTUM, quantumAt, rigAt, RIG_PARTS, shipChance, slotsOf, type Space, sunAt, worldAt } from '../hooks/galaxy.ts'
 import { cashSpace, nextSpace } from '../hooks/game.ts'
@@ -1135,7 +1138,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 73
+  let build = 74
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -2173,6 +2176,73 @@ test('viaje en el tiempo: desde el área 11, borra lo del camino y conserva lo q
   expect(asGame(JSON.parse(JSON.stringify(back)))).toEqual(back)
 })
 
+const cardsFrom = (text: string) => text.split(' ').map(t => (t === '*' ? JOKER : RANKS.indexOf(t.slice(0, -1) as never) * 4 + SUITS.indexOf(t.slice(-1) as never)))
+test('la mano de cartas: las quince manos y lo que pagan', () => {
+  const hands: [string, string][] = [
+    ['A♠ A♥ A♦ A♣ *', 'ases'], ['10♥ J♥ Q♥ K♥ A♥', 'realRoja'], ['10♠ J♠ Q♠ K♠ A♠', 'real'], ['A♠ A♥ A♦ A♣ 3♣', 'gala'], ['5♠ 6♠ 7♠ 8♠ 9♠', 'color'], ['A♠ 2♠ 3♠ 4♠ 5♠', 'color'], ['7♠ 7♥ 7♦ 7♣ *', 'poker'], ['7♠ 7♥ 7♦ Q♣ Q♠', 'full'],
+    ['K♠ K♥ Q♦ Q♣ 2♠', 'reyes'], ['2♠ 6♠ 7♠ 8♠ K♠', 'palo'], ['A♠ 2♥ 3♠ 4♠ 5♠', 'fortaleza'], ['10♠ J♥ Q♠ K♠ A♠', 'escalera'], ['7♠ 7♥ 7♦ Q♣ 2♠', 'trio'], ['7♠ 7♥ Q♦ Q♣ 2♠', 'dobles'], ['A♠ A♥ 7♥ 5♠ 6♥', 'par'], ['2♠ 4♥ 7♥ 5♠ *', 'nada'], ['3♠ 5♠ 6♠ 7♠ *', 'nada'], ['J♠ Q♥ K♠ A♠ 2♠', 'nada'],
+  ]
+  for (const [text, id] of hands) expect([text, judge(cardsFrom(text)).id]).toEqual([text, id])
+  expect(new Set(hands.map(h => h[1])).size).toBe(Object.keys(HANDS).length)
+  // los dos ejemplos de la wiki: doble par y full de Q y 7, con tres propias
+  expect([Math.round(1e4 * shareOf(3, judge(cardsFrom('7♠ 7♥ Q♦ Q♣ 2♠')).bonus)), Math.round(1e4 * shareOf(3, judge(cardsFrom('7♠ 7♥ 7♦ Q♣ Q♠')).bonus))]).toEqual([9735, 9460])
+  const all = Array.from({ length: 52 }, (_, i) => i)
+  expect(handPrize(cardsFrom('A♠ A♥ 7♥ 5♠ 6♥'), all, 2, () => 0)).toMatchObject({ id: 'par', own: 5, coins: 10_880, rings: 6, rounds: 0 })
+  for (let i = 0; i < 500; i++) {
+    let hand = dealHand(Math.random)
+    const seen = new Set(hand.cards)
+    while (hand.cards.length < 5) { hand = turnHand(hand, i % 2 ? 0 : null, Math.random)!; for (const c of hand.cards) seen.add(c) }
+    if (new Set(hand.cards).size !== 5 || hand.gone.some(c => hand.cards.includes(c)) || seen.size !== (i % 2 ? 8 : 5)) throw new Error('se repitió una carta')
+  }
+  expect([naipe(JOKER, true).startsWith('<svg'), naipe(null).length < 4_000, pokerText(51)]).toEqual([true, true, 'A♣'])
+})
+
+test('la mano del día, la baraja y las cartas redondas', () => {
+  let g = play(at(5), 'mano', {}, NOW, () => 0.5)!.game
+  expect([g.hand!.cards.length, play(g, 'mano', {}, NOW), play(g, 'turnoMano', { i: 7 }, NOW)]).toEqual([2, null, null])
+  expect(asGame(JSON.parse(JSON.stringify(g)))).toEqual(g)
+  for (let i = 0; i < 2; i++) g = play(g, 'turnoMano', i ? { i: 0 } : {}, NOW, () => 0.5)!.game
+  const last = play(g, 'turnoMano', {}, NOW, () => 0.5)!
+  expect([last.cards.length, last.game.hand, last.game.done.mano, last.game.coins - g.coins, play(last.game, 'turnoMano', {}, NOW), play(last.game, 'mano', {}, NOW)]).toEqual([5, null, 1, last.prize.coins, null, null])
+  expect(play(last.game, 'mano', {}, NOW + 24 * 3_600_000)).not.toBe(null)
+  // una por día, también en la semana de bienvenida, y el viaje no se lleva la baraja
+  expect(waitOf(play(at(5, { comeback: { until: NOW + 9e8, day: 0, got: 0 } }), 'mano', {}, NOW)!.game, 'mano', NOW)).toBe(WAITS.mano)
+  expect(play(at(12, { level: 60, deck: [3, 9], spent: { lobo: 3 }, rounds: 2 }), 'viajeTiempo', {}, NOW)!.game).toMatchObject({ deck: [3, 9], spent: { lobo: 3 }, rounds: 2 })
+  // tres de una rareza hacen una de la baraja, y el álbum queda igual
+  const kept = at(5, { cards: { [SETS[0]![0]!]: 4, 'x-tronco': 1, marciano: 2 } })
+  expect([looseBy(kept).slice(0, 4), play(kept, 'baraja', { rarity: 3 }, NOW), play(kept, 'baraja', { rarity: 99 }, NOW)]).toEqual([[5, 0, 0, 2], null, null])
+  const forged = play(kept, 'baraja', { rarity: 0 }, NOW, () => 0.1)!
+  expect([forged.game.deck, forged.game.cards, looseBy(forged.game)[0], play(forged.game, 'baraja', { rarity: 0 }, NOW)]).toEqual([[forged.made], kept.cards, 2, null])
+  expect(asGame(JSON.parse(JSON.stringify(forged.game)))).toEqual(forged.game)
+  let whole = { cards: { 'x-tronco': 999 }, spent: {}, deck: [] as number[] }
+  for (let i = 0; i < 52; i++) whole = forgeCard(whole, 0, Math.random)!.game
+  expect([whole.deck, forgeCard(whole, 0, Math.random)]).toEqual([Array.from({ length: 52 }, (_, i) => i), null])
+  const mean = (rarity: number, id: string) => { let sum = 0; for (let i = 0; i < 400; i++) sum += rankOf(forgeCard({ cards: { [id]: 3 }, spent: {}, deck: [] }, rarity, Math.random)!.made); return sum / 400 }
+  expect(mean(7, 'x-eterno') - mean(0, 'x-tronco')).toBeGreaterThan(4)
+  // la redonda a mano: casi sin espera, más al trabajar, se cura, y sin caballo ni cartas
+  const strong = at(5, { rounds: 13, level: 60, life: 5, next: { aventura: NOW + 60_000 } })
+  const on = play(strong, 'redonda', {}, NOW)!.game
+  expect([on.rounds, on.round - NOW, waitOf(on, 'aventura', NOW), play(on, 'mano', {}, NOW), play(on, 'redonda', {}, NOW), play(on, 'criar', { mate: 3 }, NOW)]).toEqual([12, ROUND.ms, 6_000, null, null, null])
+  const hunt = play(on, 'cazar', {}, NOW, () => 0.5)!
+  expect([hunt.died, waitOf(hunt.game, 'cazar', NOW), hunt.game.life > 100]).toEqual([false, 6_000, true])
+  const wood = (game: Game) => { const out = play(game, 'trabajar', { job: 'talar' }, NOW, () => 0.99)!; return out.items[out.best] }
+  expect(wood(on)).toBe(6 * wood(strong))
+  const auto = play(strong, 'redonda', { how: 'aventura', n: 2 }, NOW)!
+  expect([auto.runs, auto.game.rounds, auto.game.next, auto.game.coins - strong.coins, auto.game.done.aventura]).toEqual([20, 11, strong.next, auto.coins, 20])
+  expect([play(strong, 'redonda', { how: 'aventura', n: 13 }, NOW), play(at(5), 'redonda', {}, NOW), play(at(15, { rounds: 1, level: 1, life: 100 }), 'redonda', { how: 'aventura' }, NOW), play(strong, 'redonda', { how: 'talar' }, NOW)!.runs]).toEqual([null, null, null, 60])
+})
+
+test('hay cartas de casi todo, cada una con su rareza', () => {
+  const ids = EXTRAS.flatMap(set => set.cards.map(c => c[0]))
+  expect([new Set([...ids, ...SETS.flat()]).size, rarityOf('x-eterno'), rarityOf(SETS[14]![0]!)]).toEqual([CARDS_ALL, 7, 5])
+  const seq = (...ns: number[]) => { let i = 0; return () => ns[Math.min(i++, ns.length - 1)]! }
+  expect(play(at(5), 'trabajar', { job: 'talar' }, NOW, seq(0.99, 0.5, 0.01, 0.9))!.finds.card).toBe('x-tronco')
+  expect(play(at(5, { items: { caja0: 1 } }), 'abrir', { box: 'caja0' }, NOW, () => 0.01)!.finds.card).toBe('x-caja0')
+  expect(play(at(15, { here: 17, life: 1e9, voids: 3 }), 'cazar', {}, NOW, () => 0.01)!.finds.card).toBe('x-vacio2')
+  // y ninguna de esas cambia lo que suma un área completa
+  expect(cardBoost(at(5, { cards: Object.fromEntries(ids.map(id => [id, 1])) }))).toBe(0)
+})
+
 test('colección: cada monstruo deja su carta, un área completa paga, y tres piezas arman un artefacto', () => {
   expect(new Set(SETS.flat()).size).toBe(cardsOf({ cards: Object.fromEntries(SETS.flat().map(id => [id, 1])), parts: {}, area: 1 }))
   const almost = at(1, { cards: Object.fromEntries(SETS[0]!.slice(1).map(id => [id, 1])) })
@@ -2195,11 +2265,23 @@ test('colección: cada monstruo deja su carta, un área completa paga, y tres pi
 
 test('colección y viaje en el menú', async ($, on) => {
   const w = world(on)
-  const s = server(on, w, at(12, { level: 60, coins: 90_000, cards: { lobo: 2 }, parts: { lupa: 3 } }))
+  const s = server(on, w, at(12, { level: 60, coins: 90_000, rounds: 1, cards: { lobo: 2, 'x-tronco': 3 }, parts: { lupa: 3 } }))
   await boot($)
   await w.clock.advance(100)
   const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
   await bag.press({ key: 'ver-coleccion' })
+  // la mano del día, cambiando una y siguiendo; después la baraja
+  await bag.press({ key: 'mano-empezar' }); await w.clock.advance(100)
+  await bag.press({ key: 'cambiar-0' }); await w.clock.advance(100)
+  for (let i = 0; i < 2; i++) { await bag.press({ key: 'mano-seguir' }); await w.clock.advance(100) }
+  expect([s.game.hand, s.game.done.mano]).toEqual([null, 1])
+  await bag.press({ key: 'ver-manos' })
+  await bag.press({ key: 'cartas-ver-baraja' }); await bag.press({ key: 'baraja-comun' }); await w.clock.advance(100)
+  expect(s.game.deck.length).toBe(1)
+  await bag.press({ key: 'cartas-ver-mano' }); await bag.press({ key: 'redonda-talar' }); await w.clock.advance(100)
+  expect(s.game.done.talar).toBe(60)
+  await bag.press({ key: 'cartas-ver-album' })
+  await bag.press({ key: 'cartas-ver-artefactos' })
   expect(await bag.find({ type: 'Text', text: 'Armado' })).toBeDefined()
   await say($, 'jugar')
   await bag.press({ key: 'viaje' })

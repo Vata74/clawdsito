@@ -6,13 +6,16 @@ import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
 import { CANDY, leastIn, dungeonOf, mostIn } from './dragons.ts'
 import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent, isMeet, meetChance, phraseOf, saidRight } from './events.ts'
+import { FORGE, HANDS, type HandId, HAND, judge, pokerText, RARITIES, looseBy, rarityOf, ROUND, type Won } from './cards.ts'
+import { type Auto, canAuto } from './hands.ts'
+import { naipe } from './naipes.ts'
 import { canCookSpace, leftToAscend, PRESS, WAVES_AREA } from './deep.ts'
 import { BOARD, canStep, dragonLife, extraOf, farFrom, type Fitting, fireHit, fitted, fodder, GALAXY, GOLD_SHOP, type GoldId, isPlanet, MODS, nearTop, type Place, pointsTop, type Polish, polishCost, quantumAt, type Recipe, RECIPE_NAMES, RECIPES, RIG, RIG_PARTS, rigAt, shipChance, slotsOf, type Space, type Step as SpaceStep, type Stuff, tookToday, WIDE, WORLDS, worldAt } from './galaxy.ts'
 import { nextSpace, soloSpace, spaceHere, spaceReady } from './game.ts'
 import { beast, type Blow, BLOWS, canForge, ETERNAL, ETERNAL_WINS, eternalBoost, eternalHit, eternalLife, eternalOf, forgeCost, forgeOdds, MILESTONE, openCost, setTier, tierOfStep } from './eternity.ts'
 import { ALCHEMY, BANK, bankBoost, bankGoal, type Brew, BREW_NAMES, BREWS, brewOn, coolBoost, HARD, lastWave, TRAVEL_GIFTS, type TravelGift, ULTRA, type UltraMove, VOID, voidCost, WAVES, WAYS, WED } from './extras.ts'
 import { LOTTERY, roundEnds, ticketsOf } from './lottery.ts'
-import { type Artifact, ARTIFACT_NAMES, ARTIFACTS, cardBoost, cardName, CARDS_ALL, cardsOf, type Found as Finds, PIECES, SETS } from './finds.ts'
+import { type Artifact, ARTIFACT_NAMES, ARTIFACTS, cardBoost, cardName, CARDS_ALL, cardsOf, EXTRAS, type Found as Finds, PIECES, SETS } from './finds.ts'
 import { ASCEND, befriendChance, fuseChance, PET, type PetKind, PETS, type Pet as Critter, SKILLS } from './pets.ts'
 import { GOALS, goalOf, goalsMet, GUILD, guildLevel, weekEnds, weekOf, RING_SHOP, SIGIL_TOP } from './guild.ts'
 import { BREED, epicChance, EPICNESS, HORSE, HORSES, horseText, levelCap } from './horse.ts'
@@ -1732,7 +1735,7 @@ const COMMANDS = [
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
-  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['mejoras', 'Mejoras para todos los que juegan'], ['eternidad', 'Los dragones eternos'], ['galaxia', 'El mapa de planetas y sus calabozos'], ['fiesta', 'La fiesta del momento'], ['codigo', 'Usa un código de regalo'], ['banco', 'Guarda monedas, que dan más experiencia'], ['alquimia', 'Prepara pociones que mejoran a Clawd por dos horas'], ['retos', 'La misión épica, el ultraentrenamiento, la cima y el vacío'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas de los monstruos y los artefactos'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
+  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['mejoras', 'Mejoras para todos los que juegan'], ['eternidad', 'Los dragones eternos'], ['galaxia', 'El mapa de planetas y sus calabozos'], ['fiesta', 'La fiesta del momento'], ['codigo', 'Usa un código de regalo'], ['banco', 'Guarda monedas, que dan más experiencia'], ['alquimia', 'Prepara pociones que mejoran a Clawd por dos horas'], ['retos', 'La misión épica, el ultraentrenamiento, la cima y el vacío'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas, la baraja y los artefactos'], ['mano', 'La mano de cartas de cada día'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
 ] as const
 
 // 'partida' and 'game' are where the first version of the game kept its save: read once, then left
@@ -1849,7 +1852,7 @@ async function trade($: Dollar, act: string, args: Record<string, unknown> = {})
     const { card, piece, built, epic } = out.finds as Finds
     if (card) void jot($, 'coleccion', `Carta: ${cardName(card)}`, epic ? [[`+${epic} épicas`, 'cosa']] : [])
     if (card && epic) tell($, `¡Completaste las cartas de un área! +${epic} monedas épicas.`)
-    else if (card && game.cards[card] === 1) tell($, `Carta nueva: ${cardName(card)}.`)
+    else if (card && game.cards[card] === 1) tell($, `Carta nueva: ${cardName(card)}, ${RARITIES[rarityOf(card)]!.label.toLowerCase()}.`)
     if (piece) {
       const { label, gives } = ARTIFACTS[piece as Artifact]
       void jot($, 'coleccion', built ? `Armó un artefacto: ${label}` : `Pieza: ${label}`, [], 'engranaje')
@@ -2092,7 +2095,7 @@ async function claim($: Dollar, what: 'diario' | 'semanal'): Promise<string> {
   return `Premio ${what}: ${text}.`
 }
 
-const TIMED: readonly [Wait, string, number][] = [['cazar', 'Cazar', 1], ['aventura', 'Aventura', 1], ['trabajo', 'Trabajar', 1], ['entrenar', 'Entrenar', 2], ['cultivar', 'Cultivar', 4], ['caja', 'Comprar una caja', 1], ['mision', 'Misión', 1], ['minijefe', 'Minijefe', 1], ['arena', 'Arena', 1], ['calabozo', 'Calabozo', 1], ['diario', 'Premio diario', 1], ['semanal', 'Premio semanal', 1], ['asalto', 'Asalto del gremio', 2]]
+const TIMED: readonly [Wait, string, number][] = [['cazar', 'Cazar', 1], ['aventura', 'Aventura', 1], ['trabajo', 'Trabajar', 1], ['entrenar', 'Entrenar', 2], ['cultivar', 'Cultivar', 4], ['caja', 'Comprar una caja', 1], ['mision', 'Misión', 1], ['minijefe', 'Minijefe', 1], ['arena', 'Arena', 1], ['calabozo', 'Calabozo', 1], ['diario', 'Premio diario', 1], ['semanal', 'Premio semanal', 1], ['asalto', 'Asalto del gremio', 2], ['mano', 'Mano de cartas', 1]]
 const profile = () => {
   const gear = (slot: Slot) => {
     const piece = pieceOf(game, slot)
@@ -2545,6 +2548,42 @@ async function goVoid($: Dollar) {
   if (!(await trade($, 'vacio'))) return
   tell($, `Se abrió el vacío ${game.voids}. Se elige en Jugar, donde pelear.`)
   void jot($, 'nivel', `Abrió el vacío ${game.voids}`, [], 'vacio')
+  react($, or('confettiCine', 'startHop'))
+  kick($)
+}
+let cardTab: 'mano' | 'baraja' | 'album' | 'artefactos' = 'mano'
+let lastHand: { cards: number[]; prize: Won } | null = null // the hand of the day that just ended
+let cardOver = '' // how the last thing done with the cards went
+let handsOpen = false // the list of every hand
+const prizeParts = (p: { coins?: number; rings?: number; box3?: number; box4?: number; epic?: number; rounds?: number }): string[] => [
+  !!p.coins && `${num(p.coins)} monedas`, !!p.rings && `${p.rings} ${p.rings === 1 ? 'anillo' : 'anillos'}`, !!p.box3 && `${p.box3} ${p.box3 === 1 ? 'caja épica' : 'cajas épicas'}`, !!p.box4 && `${p.box4} ${p.box4 === 1 ? 'caja extrema' : 'cajas extremas'}`,
+  !!p.epic && `${p.epic} ${p.epic === 1 ? 'moneda épica' : 'monedas épicas'}`, !!p.rounds && `${p.rounds} ${p.rounds === 1 ? 'carta redonda' : 'cartas redondas'}`,
+].filter(Boolean) as string[]
+async function goCards($: Dollar, act: 'mano' | 'turnoMano' | 'baraja' | 'redonda', args: Record<string, unknown> = {}) {
+  await syncClock($)
+  const out = await trade($, act, args)
+  if (!out) return
+  cardOver = ''
+  if (act === 'mano') { lastHand = null; return }
+  if (act === 'turnoMano') {
+    if (!out.prize) return
+    lastHand = { cards: out.cards, prize: out.prize }
+    const { label } = HANDS[out.prize.id as HandId]
+    void jot($, 'premio', `Mano de cartas: ${label.toLowerCase()}`, prizeParts(out.prize).map(p => [`+${p}`, 'cosa'] as Bit), 'carta')
+    react($, out.prize.id === 'nada' ? 'startHop' : or('confettiCine', 'startHop'))
+    return kick($)
+  }
+  if (act === 'baraja') {
+    cardOver = `Salió ${pokerText(out.made)}.`
+    void jot($, 'coleccion', `Baraja: ${pokerText(out.made)}`, [], 'carta')
+    return react($, or('sparkCine', 'startHop'))
+  }
+  if (!args.how) { cardOver = ''; say($, '¡a toda velocidad!', '#efb154', 4000); return react($, or('sparkCine', 'startHop')) }
+  const auto = out as Done & Auto
+  const got = [auto.coins > 0 && `${num(auto.coins)} monedas`, auto.xp > 0 && `${num(auto.xp)} de experiencia`, listItems(auto.items)].filter(Boolean).join(', ')
+  cardOver = `${auto.runs} ${auto.how === 'aventura' ? 'aventuras' : 'trabajos'}: +${got}.`
+  void jot($, auto.how === 'aventura' ? 'aventura' : 'trabajo', `Carta redonda: ${auto.runs} ${auto.how === 'aventura' ? 'aventuras' : `veces ${JOBS[auto.how as Job].label.toLowerCase()}`}`, [xpBit(auto.xp), coinsBit(auto.coins), ...itemBits(auto.items)], 'redonda')
+  leveled($, out.was)
   react($, or('confettiCine', 'startHop'))
   kick($)
 }
@@ -3307,6 +3346,11 @@ export const register: Register = on => {
     await openBag($, e.command === 'menu' ? 'jugar' : (e.command as Tab))
     return { text: `Abierto en el panel. Tenés ${num(game.coins)} monedas.` }
   })
+  on('command.run', { command: 'mano' }, async $ => {
+    cardTab = 'mano'
+    await openBag($, 'coleccion')
+    return { text: 'Abierta en el panel.' }
+  })
   on('command.run', { command: 'codigo' }, async ($, e) => ({ text: await goCode($, e.args) }))
   on('command.run', { command: 'musica' }, async ($, e) => {
     await readMusic($)
@@ -4056,6 +4100,7 @@ export const register: Register = on => {
             ),
             game.life < max && game.potions === 0 && !game.items.pan && dim(`Para curarlo, comprá una poción en la tienda: ${POTION} monedas.`),
           )}
+          {game.round > now && callCard(row('redonda', 'Carta redonda en uso', dim(`Quedan ${clock(game.round - now)}`), 'Casi sin espera, se cura solo y trae mucho más'))}
           {oddCard()}
           {title('Pelear', 'Al morir se pierde un nivel')}
           {game.area > 1 && (() => {
@@ -4111,7 +4156,7 @@ export const register: Register = on => {
             press('ver-mascotas', 'Mascotas', () => { bagTab = 'mascotas'; redraw() }, tile('gato', 'Mascotas', game.stray ? 'Hay una' : petsHome() ? 'Volvieron' : `${game.pets.length} de ${PET.most}`, !!game.stray || petsHome())),
             press('ver-gremio', 'Gremio', () => { bagTab = 'gremio'; redraw() }, tile('castillo', 'Gremio', crew?.guild?.name ?? (crew?.guildAsks.length ? 'Te invitaron' : 'Con amigos'), !!crew?.guildAsks.length || guildPays() > 0)),
             press('ver-mejoras', 'Mejoras', () => { bagTab = 'mejoras'; redraw() }, tile('estrella', 'Mejoras', worldOn().length ? `${worldOn().length} en curso` : 'Para todos', worldOn().length > 0)),
-            press('ver-coleccion', 'Colección', () => { bagTab = 'coleccion'; redraw() }, tile('carta', 'Colección', `${cardsOf(game)} de ${CARDS_ALL}`)),
+            press('ver-coleccion', 'Cartas', () => { bagTab = 'coleccion'; redraw() }, tile('carta', 'Cartas', game.hand ? 'Mano abierta' : waitOf(game, 'mano', now) === 0 ? 'Mano lista' : `${cardsOf(game)} de ${CARDS_ALL}`, !!game.hand || waitOf(game, 'mano', now) === 0)),
           ])}
           {title('Premios')}
           {card(
@@ -4455,27 +4500,96 @@ export const register: Register = on => {
         )}
       </Box>
     )
+    /** One playing card; the ones that are not in the own deck go dim. */
+    const poker = (card: number | null, own: boolean, width: number) => {
+      if (e.surface === 'terminal') return card === null ? '[ ]' : pokerText(card)
+      const { Svg } = $.ui.resolve(e)
+      return <Svg source={naipe(card, own)} alt={card === null ? '' : pokerText(card)} width={width} height={Math.round((width * 18) / 13)} />
+    }
+    const handPage = () => {
+      const { hand, deck } = game
+      const wait = waitOf(game, 'mano', now)
+      const shown = hand?.cards ?? lastHand?.cards ?? null
+      const slots = Array.from({ length: HAND.most }, (_, i) => shown?.[i] ?? null)
+      const felt = (content: unknown) => e.surface === 'terminal' ? content : <Box flexDirection="column" rowGap="sm" paddingX="sm" paddingY="sm" borderStyle="round" borderColor="#2f6b3f" backgroundColor="#2f6b3f55">{content}</Box>
+      const seen = (card: number | null, i: number) => {
+        const drawn = <Box flexDirection="column" alignItems="center" width="100%">{poker(card, card !== null && deck.includes(card), 52)}</Box>
+        return <Box width={0} flexGrow={1} flexDirection="column">{hand && card !== null && e.surface === 'desktop' ? press(`cambiar-${i}`, `Cambiar ${pokerText(card)}`, () => goCards($, 'turnoMano', { i }), drawn) : drawn}</Box>
+      }
+      const left = hand ? HAND.most - hand.cards.length : 0
+      const now5 = shown && judge(shown)
+      const won = !hand && lastHand ? lastHand.prize : null
+      return stack2(
+        title('Mano del día', hand ? `${left === 1 ? 'Queda' : 'Quedan'} ${left} ${left === 1 ? 'turno' : 'turnos'}` : wait > 0 ? `Otra en ${clock(wait)}` : 'Gratis'),
+        felt(e.surface === 'terminal' ? <Text>{slots.map(card => poker(card, false, 0)).join('  ')}</Text> : <Box flexDirection="row" columnGap="xs">{slots.map(seen)}</Box>),
+        hand && now5 && <Text weight="semibold">{`Por ahora: ${HANDS[now5.id].label.toLowerCase()}`}</Text>,
+        hand && dim('Tocá una para cambiarla, o seguí sin cambiar. De las dos formas llega una más.'),
+        hand && line(button('mano-seguir', 'Seguir sin cambiar', () => goCards($, 'turnoMano'), true), ...(e.surface === 'desktop' ? [] : hand.cards.map((card, i) => button(`cambiar-${i}`, `Cambiar ${pokerText(card)}`, () => goCards($, 'turnoMano', { i }))))),
+        won && callCard(row('carta', HANDS[won.id].label, <Text weight="semibold">{`${Math.round(100 * won.share)}%`}</Text>, `${won.own} de ${HAND.most} son de tu baraja`), good(`+${prizeParts(won).join(', ')}`)),
+        !hand && wait === 0 && (game.round > now ? dim('Con una carta redonda en uso no se juega.') : line(button('mano-empezar', 'Repartir', () => goCards($, 'mano'), true))),
+        dim(`Se cobra 15% del premio, y 17% más por cada carta de la mano que esté en tu baraja: tenés ${deck.length} de 52.`),
+        title('Cartas redondas', `Tenés ${num(game.rounds)}`),
+        rounds(),
+        cardOver !== '' && <Text size="footnote">{cardOver}</Text>,
+        line(button('ver-manos', handsOpen ? 'Ocultar los premios' : 'Ver los premios', () => { handsOpen = !handsOpen; redraw() })),
+        handsOpen && card(...(Object.keys(HANDS) as HandId[]).map(id => { const { prize } = HANDS[id]; const { rounds: some = 0 } = prize as { rounds?: number }; return stack(<Text weight="semibold">{HANDS[id].label}</Text>, dim(HANDS[id].how), dim(`${prizeParts({ ...prize, coins: prize.coins * HAND.coins * game.area ** 2, rounds: Math.floor(some) }).join(', ')}${some % 1 ? ' y, a veces, una carta redonda' : ''}`)) })),
+      )
+    }
+    const rounds = () => {
+      if (game.round > now) return card(row('redonda', 'En uso', dim(`Quedan ${clock(game.round - now)}`), 'Mientras dura no hay calabozos, caballo ni cartas'))
+      if (!game.rounds) return card(row('redonda', 'Todavía no hay', null, 'Se ganan en la mano del día'))
+      const free = !game.fight && !game.waves && !game.hand && !game.galaxy?.run
+      const jobs = JOB_NAMES.filter(job => tierOf(job, reachOf(game)) >= 0)
+      return card(
+        row('redonda', 'A mano, 5 minutos', free ? button('redonda-mano', 'Usar', () => goCards($, 'redonda'), true) : dim('Ahora no'), `90% menos de espera, ${ROUND.work} veces más al trabajar, muchos más hallazgos, y se cura solo`),
+        row('aventura', `${ROUND.auto.aventura} aventuras juntas`, !free ? null : canAuto(game, now) ? button('redonda-aventura', 'Usar', () => goCards($, 'redonda', { how: 'aventura' })) : dim('No aguanta'), 'Sin gastar la espera'),
+        row('hacha', `${ROUND.auto.trabajo} trabajos juntos`, null, 'Sin gastar la espera'),
+        free && line(...jobs.map(job => button(`redonda-${job}`, JOBS[job].label, () => goCards($, 'redonda', { how: job })))),
+      )
+    }
+    const deckPage = () => {
+      const loose = looseBy(game)
+      const full = game.deck.length >= 52
+      return stack2(
+        title('Baraja', `${game.deck.length} de 52`),
+        dim('Las tuyas hacen que la mano del día pague más.'),
+        e.surface === 'desktop' ? card(<Box flexDirection="column" rowGap="xs">{[0, 1, 2, 3].map(suit => <Box flexDirection="row">{Array.from({ length: 13 }, (_, rank) => rank * 4 + suit).map(c => <Box width={0} flexGrow={1} flexDirection="column" alignItems="center">{poker(c, game.deck.includes(c), 22)}</Box>)}</Box>)}</Box>)
+          : game.deck.length > 0 && <Text>{game.deck.map(c => pokerText(c)).join(' ')}</Text>,
+        cardOver !== '' && <Text weight="semibold">{cardOver}</Text>,
+        title('Sumar una carta', full ? 'Completa' : `${FORGE} de la misma rareza`),
+        !full && dim('Cuanto más raras, más alta suele salir. Las del álbum no se pierden.'),
+        !full && card(...RARITIES.map((r, i) => row('carta', `${r.label} (${loose[i]})`, loose[i]! >= FORGE ? game.round > now ? dim('Ahora no') : button(`baraja-${r.id}`, 'Usar 3', () => goCards($, 'baraja', { rarity: i })) : dim(`Faltan ${FORGE - loose[i]!}`)))),
+      )
+    }
     const album = () => {
+      const tab = (id: typeof cardTab, label: string) => button(`cartas-ver-${id}`, label, () => { cardTab = id; cardOver = ''; redraw() }, cardTab === id)
+      const head = line(tab('mano', 'Mano'), tab('baraja', 'Baraja'), tab('album', 'Álbum'), tab('artefactos', 'Artefactos'))
+      if (cardTab === 'mano') return stack2(head, handPage())
+      if (cardTab === 'baraja') return stack2(head, deckPage())
+      if (cardTab === 'artefactos') return stack2(
+        head,
+        title('Artefactos', `${ARTIFACT_NAMES.filter(id => (game.parts[id] ?? 0) >= PIECES).length} de ${ARTIFACT_NAMES.length}`),
+        dim('Las piezas salen en la aventura, las misiones y los dragones.'),
+        card(...ARTIFACT_NAMES.map(id => {
+          const have = Math.min(PIECES, game.parts[id] ?? 0)
+          return row(id, ARTIFACTS[id].label, have === PIECES ? good('Armado') : <Text weight="semibold">{`${have}/${PIECES}`}</Text>, ARTIFACTS[id].gives)
+        })),
+      )
       const boost = Math.round(100 * cardBoost(game))
-      const open = SETS.slice(0, game.travels ? SETS.length : game.area)
-      return (
-        <Box flexDirection="column" rowGap={1}>
-          {title('Artefactos', `${ARTIFACT_NAMES.filter(id => (game.parts[id] ?? 0) >= PIECES).length} de ${ARTIFACT_NAMES.length}`)}
-          {dim('Las piezas salen en la aventura, las misiones y los dragones.')}
-          {card(...ARTIFACT_NAMES.map(id => {
-            const have = Math.min(PIECES, game.parts[id] ?? 0)
-            return row(id, ARTIFACTS[id].label, have === PIECES ? good('Armado') : <Text weight="semibold">{`${have}/${PIECES}`}</Text>, ARTIFACTS[id].gives)
-          }))}
-          {title('Cartas', `${cardsOf(game)} de ${CARDS_ALL}`)}
-          {dim(boost ? `Suman ${boost}% de monedas al pelear.` : 'Las dejan los monstruos. Cada área completa suma 2% de monedas al pelear.')}
-          {open.map((set, i) => {
-            const have = set.filter(id => game.cards[id]).length
-            return card(
-              row('carta', `Área ${i + 1}`, have === set.length ? good('Completa') : <Text weight="semibold">{`${have}/${set.length}`}</Text>),
-              stack(...set.map(id => need(!!game.cards[id], cardName(id), game.cards[id] ? `×${game.cards[id]}` : 'falta'))),
-            )
-          })}
-        </Box>
+      const group = (picture: string, name: string, set: readonly string[], under?: string) => {
+        const have = set.filter(id => game.cards[id]).length
+        const kinds = [...new Set(set.map(rarityOf))]
+        return card(
+          row(picture, name, have === set.length ? good('Completa') : <Text weight="semibold">{`${have}/${set.length}`}</Text>, under ?? (kinds.length === 1 ? `Cartas ${RARITIES[kinds[0]!]!.many}` : undefined)),
+          stack(...set.map(id => need(!!game.cards[id], under ? `${cardName(id)}, ${RARITIES[rarityOf(id)]!.label.toLowerCase()}` : cardName(id), game.cards[id] ? `×${game.cards[id]}` : 'falta'))),
+        )
+      }
+      return stack2(
+        head,
+        title('Cartas', `${cardsOf(game)} de ${CARDS_ALL}`),
+        dim(boost ? `Suman ${boost}% de monedas al pelear.` : 'Cada área completa suma 2% de monedas al pelear.'),
+        ...SETS.slice(0, game.travels ? SETS.length : game.area).map((set, i) => group('carta', `Área ${i + 1}`, set)),
+        ...EXTRAS.filter(set => (set.label !== 'Otro mundo' || !!game.galaxy) && (set.label !== 'El vacío' || game.voids > 0) && (set.label !== 'Eternas' || !!game.eternal || !!game.galaxy)).map(set => group(set.icon, set.label, set.cards.map(([id]) => id), set.how)),
       )
     }
     const petsHome = () => game.pets.some(p => p.back > 0 && p.back <= now)

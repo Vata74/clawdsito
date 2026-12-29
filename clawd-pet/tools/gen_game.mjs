@@ -166,6 +166,7 @@ const ICONS = {
   escudo: { art: ['mmmmmmmm', 'mbbbbBBM', 'mbbwwBBM', 'mbbwwBBM', 'mbbbbBBM', '.mbbBBM.', '..mbBM..', '...MM...'], key: { m: 'metal', M: 'metalDark', b: 'water', B: 'waterDark', w: 'gemLight' } },
   mercader: { art: ['...rrrr..', '..rrrrRR.', '.wwwwwww.', '..skssk..', '..ssssss.', '..wwwww..', '.rrwwwRR.', 'brrrwrRRb', 'bbrrrRRbb', '.b.R.R.b.'], key: { r: 'plum', R: 'plumDark', w: 'gemLight', s: 'skin', k: 'eye', b: 'wood' } },
   santevil: { art: ['....rrr..', '...rrrrw.', '..rrrrR.w', '.wwwwwww.', '.gkggkgd.', '.ggggggd.', '.gwkwkwd.', '..wwwww..', '...www...'], key: { r: 'red', R: 'redDark', w: 'gemLight', g: 'leaf', d: 'leafDark', k: 'eye' } },
+  redonda: { art: ['..pppppp..', '.pPPPPPPp.', 'pPPwwwwPPp', 'pPwrwwrwPp', 'pPwrrrrwPp', 'pPwwrrwwPp', 'pPPwwwwPPp', '.pPPPPPPp.', '..pppppp..'], key: { p: 'spark', P: 'goldDark', w: 'gemLight', r: 'red' } },
   dado: { art: ['.wwwwwwww.', 'wlllllllld', 'wlkllllkld', 'wlllllllld', 'wllllkllld', 'wlllllllld', 'wlkllllkld', 'wlllllllld', '.dddddddd.'], key: { w: 'gemLight', l: 'gemLight', d: 'metal', k: 'eye' } },
   vaso: { art: ['..wwwwww..', '..gggggG..', '.gggggggG.', '.rrrrrrrR.', '.gggggggG.', 'ggggggggGG', 'kkkkkkkkkk'], key: { w: 'plumLight', g: 'plum', G: 'plumDark', r: 'spark', R: 'goldDark', k: 'plumDark' } },
   cereza: { art: ['.....kll..', '....k.kl..', '...k...k..', '..k....k..', '.gg...gg..', 'gwgG.gwgG.', 'gggG.gggG.', '.GG...GG..'], key: { k: 'leafDark', l: 'leafLight', g: 'red', G: 'redDark', w: 'redLight' } },

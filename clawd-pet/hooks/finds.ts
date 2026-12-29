@@ -1,4 +1,4 @@
-/** Lo que se colecciona: una carta por monstruo y seis artefactos que se arman con tres piezas. Corre también en el servidor. */
+/** Lo que se colecciona: cartas de monstruos y de casi todo lo demás, y seis artefactos que se arman con tres piezas. Corre también en el servidor. */
 import { AREAS } from './world.ts'
 type Kept = { cards: Record<string, number>; parts: Record<string, number>; area: number }
 export const ARTIFACTS = {
@@ -15,7 +15,21 @@ export const PIECES = 3
 export const hasArtifact = (game: { parts: Record<string, number> }, id: Artifact) => (game.parts[id] ?? 0) >= PIECES
 /** Las cartas de cada área: sus tres monstruos y los dos de la aventura. */
 export const SETS = AREAS.map(a => [...a.hunt, ...a.adventure].map(f => f.id))
-const NAMES = new Map(AREAS.flatMap(a => [...a.hunt, ...a.adventure]).map(f => [f.id, f.name] as const))
+/** Las que no son de un área: [id, nombre, rareza]. El `x-` las separa de los monstruos. */
+export const EXTRAS: readonly { label: string; icon: string; how: string; cards: readonly (readonly [string, string, number])[] }[] = [
+  { label: 'Trabajo', icon: 'hacha', how: 'Trabajando y en la huerta', cards: [
+    ['x-tronco', 'Tronco', 0], ['x-pez', 'Pez', 0], ['x-manzana', 'Manzana', 0], ['x-moneda', 'Moneda', 0], ['x-epico', 'Tronco épico', 1], ['x-dorado', 'Pez dorado', 1], ['x-banana', 'Banana', 1],
+    ['x-papa', 'Papa', 1], ['x-zanahoria', 'Zanahoria', 1], ['x-pan', 'Pan', 1], ['x-super', 'Tronco súper', 2], ['x-rubi', 'Rubí', 2], ['x-mega', 'Tronco mega', 3], ['x-pezepico', 'Pez épico', 3], ['x-hiper', 'Tronco híper', 4], ['x-ultra', 'Tronco ultra', 5],
+  ] },
+  { label: 'Alquimia', icon: 'matraz', how: 'Preparando cada poción', cards: [['x-oro', 'Poción de oro', 2], ['x-mente', 'Poción de sabiduría', 2], ['x-suerte', 'Poción de la suerte', 3], ['x-hierro', 'Poción de hierro', 3], ['x-obrero', 'Poción de fuerza', 3]] },
+  { label: 'Cajas', icon: 'caja2', how: 'Abriendo cada caja', cards: [['x-caja0', 'Caja común', 0], ['x-caja1', 'Caja rara', 1], ['x-caja2', 'Caja muy rara', 2], ['x-caja3', 'Caja épica', 3], ['x-caja4', 'Caja extrema', 4]] },
+  { label: 'Mascotas', icon: 'gato', how: 'Adoptando', cards: [['x-gato', 'Gato', 1], ['x-perro', 'Perro', 1], ['x-conejo', 'Conejo', 1], ['x-loro', 'Loro', 2], ['x-dragoncito', 'Dragoncito', 3]] },
+  { label: 'Otro mundo', icon: 'nave', how: 'Peleando con la nave en un planeta', cards: [['marciano', 'Marciano', 3], ['babosa', 'Baba de plutonio', 3], ['gris', 'Gris', 3], ['cefalopodo', 'Cefalópodo de Neptuno', 4], ['coloso', 'Coloso de antimateria', 5], ['araneon', 'Araña de Saturno', 4]] },
+  { label: 'El vacío', icon: 'vacio', how: 'Peleando en cada área del vacío', cards: [['x-vacio1', 'Vacío 1', 6], ['x-vacio2', 'Vacío 2', 6], ['x-vacio3', 'Vacío 3', 6], ['x-vacio4', 'Vacío 4', 6]] },
+  { label: 'Eternas', icon: 'llama', how: 'Venciendo dragones eternos y calabozos cuánticos', cards: [['x-eterno', 'Dragón eterno', 7], ['x-cuantico', 'Dragón cuántico', 7]] },
+]
+const FOES = new Map(AREAS.flatMap(a => [...a.hunt, ...a.adventure]).map(f => [f.id, f.name] as const))
+const NAMES = new Map([...FOES, ...EXTRAS.flatMap(set => set.cards.map(([id, name]) => [id, name] as const))])
 export const CARDS_ALL = NAMES.size
 export const cardName = (id: string) => { const name = (NAMES.get(id) ?? '').replace(/^una? /, ''); return name.charAt(0).toUpperCase() + name.slice(1) }
 export const cardsOf = (game: Pick<Kept, 'cards'>) => [...NAMES.keys()].filter(id => game.cards[id]).length
@@ -30,14 +44,24 @@ export function addCard<G extends Kept & { epic: number }>(game: G, foe: string)
   const epic = 2 * (setsOf(next) - setsOf(game))
   return { epic, game: epic ? { ...next, epic: next.epic + epic } : next }
 }
+/** La chance de la carta de cada jugada que no es una pelea. */
+const CHANCES: Record<string, number> = { trabajar: 0.03, cultivar: 0.03, alquimia: 0.25, abrir: 0.1, adoptar: 0.35, golpeEterno: 0.3, pasoGalaxia: 0.35 }
+/** La carta `x-…` que puede dejar una jugada, si salió. */
+export function findExtra<G extends Kept & { epic: number }>(game: G, act: string, what: string, random: () => number): { game: G; finds: Found } | null {
+  const id = `x-${what}`
+  const chance = CHANCES[act]
+  return chance && NAMES.has(id) && random() < chance ? { game: addCard(game, id).game, finds: { card: id } } : null
+}
 /** Lo que se encuentra en una jugada que salió bien. */
-export function findThings<G extends Kept & { epic: number }>(game: G, from: 'cazar' | 'aventura' | 'mision' | 'dragon', foe: string, random: () => number): { game: G; finds: Found } | null {
+export function findThings<G extends Kept & { epic: number; here?: number }>(game: G, from: 'cazar' | 'aventura' | 'mision' | 'dragon', foe: string, random: () => number): { game: G; finds: Found } | null {
   const finds: Found = {}
   let next = game
-  if ((from === 'cazar' || from === 'aventura') && NAMES.has(foe) && random() < FIND[from]) {
-    const got = addCard(next, foe)
+  // en el vacío la carta es del área, no del monstruo
+  const card = (game.here ?? 0) > AREAS.length ? `x-vacio${game.here! - AREAS.length}` : foe
+  if ((from === 'cazar' || from === 'aventura') && NAMES.has(card) && random() < FIND[from]) {
+    const got = addCard(next, card)
     next = got.game
-    finds.card = foe
+    finds.card = card
     if (got.epic) finds.epic = got.epic
   }
   const open = ARTIFACT_NAMES.filter(id => !hasArtifact(next, id))

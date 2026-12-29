@@ -16,6 +16,7 @@ import { asHorse, breedHorse, epicChance, EPICNESS, type Horse, HORSE, horseBoos
 import { perkOf } from './careers.ts'
 import { COMEBACK, COMEBACK_GIFTS, type Comeback, dayOf, FOE_UP, foeAt, waitTimes, WISH, WISHES, wishing, type Prize as Award } from './turns.ts'
 import { ASCEND, asPets, asStray, befriendChance, contest, fuseChance, newStray, PET, type Pet, petHaul, rollSkill, soothe, type Stray } from './pets.ts'
+import { type Hand, isQuick, ROUND } from './cards.ts'
 import { addCard, cardBoost, hasArtifact, SETS } from './finds.ts'
 export { clockText } from './clocktext.ts'
 import { asLotto, type Draw, LOTTERY, type Lotto, roundOf, ticketsOf } from './lottery.ts'
@@ -32,7 +33,7 @@ export const WAITS = {
   cazar: MIN, aventura: HOUR, trabajo: 5 * MIN, cultivar: 10 * MIN, entrenar: 15 * MIN,
   caja: 3 * HOUR, calabozo: 12 * HOUR, diario: 24 * HOUR - 10 * MIN, semanal: 7 * 24 * HOUR, mision: 3 * HOUR,
   criar: 12 * HOUR, carrera: 2 * HOUR, minijefe: 12 * HOUR, arena: 24 * HOUR - 10 * MIN, galleta: 2 * HOUR, apuesta: 20_000,
-  epica: 12 * HOUR, torneo: 12 * HOUR, asalto: 2 * HOUR, trueque: 3 * HOUR, santevil: HOUR, eterno: 2 * HOUR, modulo: 2 * HOUR, galaxia: 3 * HOUR,
+  epica: 12 * HOUR, torneo: 12 * HOUR, asalto: 2 * HOUR, trueque: 3 * HOUR, santevil: HOUR, eterno: 2 * HOUR, modulo: 2 * HOUR, galaxia: 3 * HOUR, mano: 24 * HOUR - 10 * MIN,
 } as const
 export type Wait = keyof typeof WAITS
 
@@ -75,6 +76,8 @@ export type Game = {
   odd: { kind: Oddity; until: number } | null; codes: number[]; brush: boolean; world: Record<string, number>
   /** Las bayas épicas, los deseos por pedir, la última jugada y la semana de bienvenida de quien volvió. */
   berries: number; wishes: number; last: number; comeback: Comeback | null
+  /** Las cartas ya gastadas en la baraja, la baraja, la mano del día en curso, las cartas redondas y hasta cuándo dura la usada. */
+  spent: Record<string, number>; deck: number[]; hand: Hand | null; rounds: number; round: number
 }
 /** Un trueque que vale hasta `until`. */
 export type Offer = { give: Item; n: number; get: Item; m: number; until: number }
@@ -83,7 +86,7 @@ export const newGame = (): Game => ({
   enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0, horse: null,
   jobs: {}, epic: 0, won: {}, title: '', mega: 0, table: null, pets: [], stray: null, guild: { week: 0, met: 0 }, cards: {}, parts: {}, travels: 0,
   rings: 0, lotto: asLotto(null), offer: null, bank: null, brews: {}, cool: 0, waves: null, eternal: null, galaxy: null, voids: 0, ascended: false, shared: 0, meet: 0,
-  badge: '', backs: [], back: '', parties: [], feast: null, odd: null, codes: [], brush: false, world: {}, berries: 0, wishes: 0, last: 0, comeback: null,
+  badge: '', backs: [], back: '', parties: [], feast: null, odd: null, codes: [], brush: false, world: {}, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0,
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -92,6 +95,8 @@ const counts = (raw: unknown) => {
   for (const [id, n] of Object.entries((raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>)) if (count(n)) out[id] = count(n)
   return out
 }
+/** Cartas de póker sin repetir, de 0 a `top` sin incluirlo. */
+const deckOf = (raw: unknown, top: number): number[] => [...new Set((Array.isArray(raw) ? raw : []).filter((n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < top))]
 /** Lo guardado, o un juego nuevo; un campo roto se repara sin perder el resto y uno desconocido se conserva. */
 export type GiftKind = Item | 'monedas'
 export const isGift = (what: unknown): what is GiftKind => what === 'monedas' || ITEMS.includes(what as Item)
@@ -125,6 +130,8 @@ export function asGame(raw: unknown): Game {
     odd: g.odd && isOddity(g.odd.kind) && count(g.odd.until) ? { kind: g.odd.kind, until: count(g.odd.until) } : null,
     codes: Array.isArray(g.codes) ? g.codes.filter((n: unknown) => count(n)) : [], brush: g.brush === true, world: counts(g.world), berries: count(g.berries), wishes: count(g.wishes), last: count(g.last),
     comeback: count(g.comeback?.until) ? { until: count(g.comeback.until), day: count(g.comeback.day), got: count(g.comeback.got) } : null,
+    spent: counts(g.spent), deck: deckOf(g.deck, 52), rounds: count(g.rounds), round: count(g.round),
+    hand: g.hand && deckOf(g.hand.cards, 53).length >= 2 && deckOf(g.hand.cards, 53).length < 5 ? { cards: deckOf(g.hand.cards, 53), gone: deckOf(g.hand.gone, 53) } : null,
   }
   if (made.hat !== '' && !isHat(made.hat)) delete made.hat
   return { ...made, life: Math.max(1, count(g.life) || (g.life === undefined ? maxLife(made) : 1)) }
@@ -166,7 +173,7 @@ export const defenseOf = (game: Game) => stat(game, 'armadura')
 export const maxLife = (game: { level: number; horse?: Horse | null; galaxy?: Galaxy | null }) => Math.round((100 + 5 * (game.level - 1)) * (1 + horseBoost(game.horse, 'tanque'))) + brewed(game.galaxy).life
 export const needOf = (level: number) => 125 * level * level
 export const waitOf = (game: Game, what: Wait, now: number) => Math.min(WAITS[what], Math.max(0, (game.next[what] ?? 0) - now))
-const rest = (game: Game, what: Wait, now: number): Game => ({ ...game, next: { ...game.next, [what]: now + WAITS[what] * ((what === 'trabajo' && hasArtifact(game, 'cafetera')) || (what === 'aventura' && hasArtifact(game, 'brujula')) ? 0.8 : 1) * waitTimes(what, now, game.comeback) } })
+const rest = (game: Game, what: Wait, now: number): Game => ({ ...game, next: { ...game.next, [what]: now + WAITS[what] * ((what === 'trabajo' && hasArtifact(game, 'cafetera')) || (what === 'aventura' && hasArtifact(game, 'brujula')) ? 0.8 : 1) * waitTimes(what, now, game.comeback) * (game.round > now && isQuick(what) ? ROUND.waits : 1) } })
 export const tally = (game: Game, what: string): Game => ({ ...game, done: { ...game.done, [what]: (game.done[what] ?? 0) + 1 } })
 
 export const rested = rest
@@ -260,7 +267,10 @@ const BOX_ODDS = [0.62, 0.25, 0.09, 0.03, 0.01]
  * Una pelea de caza o de aventura. Cada punto de ataque y de defensa saca uno de daño. El que cae
  * pierde un nivel y la experiencia que llevaba, y no trae nada.
  */
-export function trip(game: Game, kind: 'cazar' | 'aventura', now: number, random: () => number = Math.random, { hard = false, mate }: Company = {}): Trip {
+export function trip(before: Game, kind: 'cazar' | 'aventura', now: number, random: () => number = Math.random, { hard = false, mate }: Company = {}): Trip {
+  // la carta redonda lo cura antes de cada pelea, y deja muchas más cosas
+  const round = before.round > now
+  const game = round ? { ...before, life: Math.max(before.life, maxLife(before)) } : before
   const zone = zoneOf(game.here)
   const hunting = kind === 'cazar'
   // en los planetas, algunos son de otro mundo
@@ -276,7 +286,7 @@ export function trip(game: Game, kind: 'cazar' | 'aventura', now: number, random
   }
   const star = hunting && foe.id === foeOfDay(game.here, now).id
   const size = game.here ** 2 * (hunting ? 1 : 9) * (hard ? HARD.prize : 1) * (mate ? WED.more : 1) * (star ? FOE_UP.prize : 1)
-  const drops = travelDrops(game) * (hard ? HARD.drops : 1) * (brewOn(game, 'suerte', now) ? 1.5 : 1) * worldTimes(game, 'hallazgos', now) * placeTimes(game.galaxy, 'hallazgos', now) * (star ? FOE_UP.drops : 1) * (game.comeback && game.comeback.until > now ? COMEBACK.drops : 1)
+  const drops = travelDrops(game) * (hard ? HARD.drops : 1) * (brewOn(game, 'suerte', now) ? 1.5 : 1) * worldTimes(game, 'hallazgos', now) * placeTimes(game.galaxy, 'hallazgos', now) * (star ? FOE_UP.drops : 1) * (game.comeback && game.comeback.until > now ? COMEBACK.drops : 1) * (round ? ROUND.drops : 1)
   const coins = Math.round(between([14, 30], random) * size * coinTimes(game, now))
   const xp = Math.round(between([16, 32], random) * size * xpTimes(game, now))
   const epic = game.here > AREAS.length && random() < VOID_EPIC * (hunting ? 1 : 5) ? 1 : 0

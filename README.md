@@ -47,7 +47,8 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/mejoras` | Mejoras que paga uno y aprovechan todos, el monstruo del día y el oficio de la semana |
 | `/codigo CLAWD` | Cobra un código de regalo |
 | `/fiesta` | La fiesta del momento (enamorados, aniversario, Pascua, amistad, caballo, primavera o brujas) y los deseos |
-| `/coleccion` | Las cartas de los monstruos y los artefactos |
+| `/coleccion` | El álbum de cartas, la baraja y los artefactos |
+| `/mano` | La mano de cartas de cada día y las cartas redondas |
 | `/minijefe`, `/arena` | Llaman a los amigos a pelear juntos |
 | `/mision` | Pide una misión, muestra cómo va o la cobra |
 | `/navidad` | Regalos, árbol y calendario, del 1 de diciembre al 5 de enero |

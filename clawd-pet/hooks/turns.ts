@@ -42,7 +42,7 @@ export function wishing(now: number): boolean {
 }
 /** Cuánto dura una espera, en partes de uno: menos al volver, en el aniversario (la mitad el primer día) y, para la cría, en el festival del caballo. */
 export function waitTimes(what: string, now: number, comeback: Comeback | null): number {
-  if (what === 'diario' || what === 'semanal' || what === 'apuesta' || what === 'galleta') return 1
+  if (what === 'diario' || what === 'semanal' || what === 'apuesta' || what === 'galleta' || what === 'mano') return 1
   const party = partyNow(now)
   const birthday = party?.id === 'aniversario' ? Math.min(1, 1 - 0.1 * Math.ceil((party.ends - now) / DAY)) : 1
   return Math.min(comeback && comeback.until > now ? COMEBACK.waits : 1, birthday, party?.id === 'caballos' && what === 'criar' ? 0.65 : 1)

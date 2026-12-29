@@ -22,7 +22,9 @@ import { betCap, GIANT, handOf, isBet, newTable, playBet, playTable } from './be
 import { perkOf, practice } from './careers.ts'
 import { CAREER_UP, careerOfWeek } from './turns.ts'
 import { arrive, ascendPet, makeWish, welcome } from './game.ts'
-import { findThings } from './finds.ts'
+import { findExtra, findThings } from './finds.ts'
+import { ROUND } from './cards.ts'
+import { autoRound, dealNow, forgeNow, startRound, turnNow } from './hands.ts'
 import { cashCups, ownsTitle } from './cups.ts'
 import { dyeCost, HAT_LIST, isColor, isHat, ownsHat, SKIN } from './looks.ts'
 import { BOOSTS, BOXES, GEAR, ITEMS, PARTS, priceOf } from './world.ts'
@@ -51,11 +53,19 @@ const settled = (paid: Game, bet: number, back: number, text: string): Done => {
   const after = tally({ ...paid, coins: paid.coins + back }, 'apuesta')
   return { bet, back, text, game: back > bet ? advance(tally(after, 'apuestaGanada'), 'ganarApuesta', '') : after }
 }
+/** De qué es la carta que puede dejar una jugada que no es una pelea. */
+function extraFrom(act: string, args: Record<string, unknown>, done: Done): string {
+  if (act === 'trabajar' || act === 'cultivar') return String(done.best ?? '')
+  if (act === 'alquimia') return String(args.id)
+  if (act === 'abrir') return String(args.box)
+  if (act === 'adoptar') return done.won ? String(done.kind) : ''
+  return done.end !== 'gana' ? '' : act === 'golpeEterno' ? 'eterno' : act === 'pasoGalaxia' && done.level > 20 ? 'cuantico' : ''
+}
 /** Las cartas y las piezas que aparecen peleando, al cobrar una misión o al vencer un dragón. */
-function gather(done: Done | null, act: string, random: () => number): Done | null {
+function gather(done: Done | null, act: string, args: Record<string, unknown>, random: () => number): Done | null {
   if (!done || done.died) return done
   const from = act === 'cazar' || act === 'aventura' ? act : act === 'cobrarMision' ? 'mision' : act === 'golpe' && done.end === 'gana' ? 'dragon' : null
-  const more = from && findThings(done.game, from, done.foe?.id ?? '', random)
+  const more = from ? findThings(done.game, from, done.foe?.id ?? '', random) : findExtra(done.game, act, extraFrom(act, args, done), random)
   return more ? { ...done, ...more } : done
 }
 /** Un mercader puede cruzarse con el que trabaja o pelea. */
@@ -111,7 +121,8 @@ const ACTS: Record<string, Act> = {
     const sum = game.galaxy ? fitted(game.galaxy) : null
     // el módulo obrero, muy de vez en cuando, trae cinco veces más
     const lots = !!found && !!sum && sum.work > 0 && random() < sum.work
-    const haul = found && lots ? { ...found, lots, items: Object.fromEntries(Object.entries(found.items).map(([item, n]) => [item, 5 * n])), coins: 5 * found.coins } : found
+    const more = (lots ? 5 : 1) * (game.round > now ? ROUND.work : 1)
+    const haul = found && more > 1 ? { ...found, ...(lots ? { lots } : {}), items: Object.fromEntries(Object.entries(found.items).map(([item, n]) => [item, more * n])), coins: more * found.coins } : found
     // un trabajador con experiencia a veces trae el doble
     const twice = perkOf(game, 'trabajador') + (brewOn(game, 'obrero', now) ? 0.25 : 0) + (game.ascended ? 0.1 : 0) + (game.galaxy && worldAt(game.galaxy.at, now) === 'acuatico' ? 0.2 : 0)
     if (haul && twice > 0 && random() < twice) {
@@ -209,6 +220,10 @@ const ACTS: Record<string, Act> = {
   pelearEterno: (game, _, now) => some(faceEternal(game, now)),
   golpeEterno: (game, { move }, _, random) => (isBlow(move) ? strikeEternal(game, move, random) : null),
   forjar: (game, { slot, n }, _, random) => (slot === 'espada' || slot === 'armadura' ? forgeEternal(game, slot, Math.min(10, amount(n)), random) : null),
+  mano: (game, _, now, random) => dealNow(game, now, random),
+  turnoMano: (game, { i }, _, random) => turnNow(game, typeof i === 'number' ? i : null, random),
+  baraja: (game, { rarity }, _, random) => (typeof rarity === 'number' ? forgeNow(game, rarity, random) : null),
+  redonda: (game, { how, n }, now, random) => (how === 'aventura' || (typeof how === 'string' && Object.hasOwn(JOBS, how)) ? autoRound(game, how as Job | 'aventura', amount(n) || 1, now, random) : some(startRound(game, now))),
   ascender: game => some(ascend(game)),
   boletos: (game, { n }, now) => (amount(n) ? some(buyTickets(game, amount(n), now)) : null),
   trueque: (game, _, now) => takeOffer(game, now),
@@ -277,13 +292,15 @@ const ACTS: Record<string, Act> = {
     return paid && { game: { ...paid, hat, hats: [...game.hats, hat] } }
   },
 }
+/** Con una carta redonda en uso no hay calabozos, caballo ni cartas. */
+const LOCKED = new Set(['entrar', 'entrarGalaxia', 'pelearEterno', 'criar', 'carrera', 'mano', 'turnoMano', 'baraja', 'redonda'])
 /** La jugada, o null si no se puede. */
 export function play(before: Game, act: string, args: Record<string, unknown>, now: number, random: () => number = Math.random): Done | null {
-  if (!Object.hasOwn(ACTS, act)) return null
+  if (!Object.hasOwn(ACTS, act) || (before.round > now && LOCKED.has(act))) return null
   const game = arrive(before, now)
   // lo que viene después cuenta igual, sea solo o en pareja
   const as = likeOf(act)
-  return startled(visited(gather(foraged(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), as, args), as, now, random), as, args, now), act, args, random), as, random), as, now, random), as, now, random)
+  return startled(visited(gather(foraged(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), as, args), as, now, random), as, args, now), act, args, random), as, args, random), as, now, random), as, now, random)
 }
 /** Las bayas épicas aparecen recogiendo y, muy de vez en cuando, peleando. */
 function foraged(done: Done | null, act: string, args: Record<string, unknown>, random: () => number): Done | null {

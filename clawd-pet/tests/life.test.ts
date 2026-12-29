@@ -453,3 +453,20 @@ test('el vuelo de la pelota no se sale del carril y termina quieta', () => {
     expect([path.length < 150, path.at(-1)!.h]).toEqual([true, 0])
   }
 })
+test('la zona de Clawd no cambia de ancho diga lo que diga', async ($, on) => {
+  const { clock } = world(on)
+  on('ui.message', async () => ({}) as never)
+  await boot($)
+  for (const columns of [80, 100, 160]) {
+    const ui = await $.ui.mount(band(columns, 'desktop'))
+    const wide = async () => (await ui.find({ key: 'touch' } as never))!.props.width as number
+    const seen = new Set([await wide()])
+    for (const args of ['jump', 'spin', 'think', 'party']) {
+      await $.command.run({ command: 'pet', args } as never)
+      await clock.advance(300)
+      seen.add(await wide())
+    }
+    expect(seen.size).toBe(1)
+    await ui.unmount()
+  }
+})

@@ -1870,6 +1870,7 @@ async function rename($: Dollar, raw: string): Promise<string> {
 
 // --- the game: the save, mining, and the backpack's pane ---
 const BAG = 'clawd'
+const CAPTION_ROOM = 28 // the cells kept for what Clawd is doing, whatever it says
 const BAG_CELLS = 16 // the room the backpack's button takes at the band's right end
 /** The last button of the panel pressed there, and how many so far. */
 let pressed = { key: '', n: 0 }
@@ -3929,18 +3930,19 @@ export const register: Register = on => {
       const petPx = Math.round(CW * scale)
       const petCells = Math.ceil(petPx / DESKTOP_CELL_PX)
       const widthOfRuns = (segments: Segment[]) => segments.reduce((w, seg) => w + widthOf(seg.children), 0)
-      // the text never gives way: the full readout while Clawd keeps a lane of at least 12 cells
-      const textCells = (segments: Segment[]) => (segments.length ? widthOfRuns(segments) + 3 : 0) + widthOf(captionText()) + 2
+      // the text gets a room that does not depend on what it says now, so the lane keeps its size and
+      // its place beside the menu's button: a longer caption takes the free space, then is cut short
+      const textCells = (segments: Segment[]) => (segments.length ? 8 * Math.ceil((widthOfRuns(segments) + 3) / 8) : 0) + widthOf(`${nameOf()} ${badge()} · `) + CAPTION_ROOM + 2
       const readout = sideCache ? (textCells(sideCache.full) + petCells + 12 + BAG_CELLS <= total ? sideCache.full : sideCache.compact) : []
-      // the lane is what the text leaves, up to DESKTOP_RANGE cells of stroll
+      // the lane is what that room leaves, up to DESKTOP_RANGE cells of stroll
       minX = 0
       rangeRight = Math.max(0, Math.min(DESKTOP_RANGE, total - textCells(readout) - petCells - 2 - BAG_CELLS))
       keepInRange()
       desktop = { at: Math.round(x), caption: captionText() }
-      const [laneWide, laneTall] = [(rangeRight + petCells) * DESKTOP_CELL_PX, hudRows.length > 0 ? Math.round(LANE_PX * 1.7) : LANE_PX]
+      const [laneWide, laneTall] = [Math.round((rangeRight + petCells) * 8.4), hudRows.length > 0 ? Math.round(LANE_PX * 1.7) : LANE_PX]
       // the lane where Clawd strolls: beside the one text row, or beside the whole block with hud-pane's rows
       const lane = (
-        <Box position="relative" flexGrow={1} flexShrink={1} minWidth={0}>
+        <Box position="relative" flexShrink={0} width={rangeRight + petCells}>
           <Svg source={LANE_SPACER} alt="" width={1} height={LANE_PX} />
           {isBack(game.back) && (
             <Box position="absolute" top={0} bottom={0} left={0} alignItems="flex-end" overflow="hidden">
@@ -3981,7 +3983,7 @@ export const register: Register = on => {
               <Text dimColor>│</Text>
             </Box>
           )}
-          <Box flexShrink={0} alignSelf="center">
+          <Box flexGrow={1} flexShrink={1} minWidth={0} alignSelf="center">
             <Text wrap="truncate">
               <Text bold color={tint()}>{nameOf()}</Text>
               <Text dimColor> {badge()} · </Text>
@@ -4001,7 +4003,7 @@ export const register: Register = on => {
             // the whole block, drawn as tall as it
             // stretch: the lane is as tall as the text block, so Clawd stands on the card's last line
             <Box flexDirection="row" columnGap={1} alignItems="stretch">
-              <Box flexDirection="column" flexShrink={0}>
+              <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
                 {/* hud-pane's rows joined into one line of session info above the status line: two rows, not three */}
                 <Text wrap="truncate">
                   {hudRows.flatMap((row, i) => (i > 0 ? [<Text dimColor> · </Text>, ...runsOf(row)] : runsOf(row)))}
@@ -4032,7 +4034,7 @@ export const register: Register = on => {
     const text = captionText()
     const segWidth = (segments: Segment[]) => segments.reduce((w, seg) => w + widthOf(seg.children), 0)
     const readoutSegs = sideCache ? (fitSide(sideCache, cols).width ? side.segments : sideCache.compact) : []
-    const captionWidth = (readoutSegs.length ? segWidth(readoutSegs) + widthOf(SIDE_SEP) : 0) + widthOf(text)
+    const captionWidth = (readoutSegs.length ? segWidth(readoutSegs) + widthOf(SIDE_SEP) : 0) + Math.max(widthOf(text), widthOf(`${nameOf()} ${badge()} · `) + CAPTION_ROOM)
     const hudWidth = hudRows.reduce((w, row, i) => w + (i > 0 ? 3 : 0) + segWidth(row), 0)
     const blockWidth = Math.min(Math.max(captionWidth, hudWidth), Math.max(1, cols - Math.min(2 * sizeOf(), Math.floor(cols / 3)) - 3))
     renderSize = Math.max(1, Math.min(sizeOf(), Math.floor((cols - blockWidth - 3) / 2), Math.floor(Math.max(1, maxRows - 1) * 48 / PIC_PX)))

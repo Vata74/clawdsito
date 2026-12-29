@@ -166,6 +166,8 @@ export function wear<T extends { game: Game; died?: boolean }>(before: Game, don
   if (k === 2) {
     failed = act in FAILS && random() < FAILS[act]!
     // se queda sin lo hecho, y sin lo que puso
+    // lo que iba a comer se arruina, con lo que daba
+    if (failed && act === 'cocinar') game = { ...before, items: game.items, coins: game.coins, done: game.done }
     if (failed) game = { ...game, gear: before.gear, enchant: before.enchant, juice: before.juice, brews: before.brews, items: Object.fromEntries((Object.entries(game.items) as [Item, number][]).map(([item, n]) => [item, Math.min(n, before.items[item] ?? 0)]).filter(([, n]) => n)) }
     const xp = game.xp - Math.round(needOf(game.level) / 100)
     game = xp >= 0 ? { ...game, xp } : game.level > 1 ? { ...game, level: game.level - 1, xp: needOf(game.level - 1) + xp } : { ...game, xp: 0 }

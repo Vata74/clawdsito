@@ -57,7 +57,7 @@ export function drawEvent(act: string, job: unknown, random: () => number = Math
 /** Al jefe se le gana más seguido con más gente. */
 export const bossChance = (n: number) => Math.min(0.9, 0.25 + 0.2 * (n - 1))
 /** En la arena pelean al menos cinco: los que faltan los pone la casa. `luckOf` da la suerte de cada uno. */
-export const ARENA = { least: 5, prize: [700, 350, 180, 90, 45] } as const
+export const ARENA = { least: 5, prize: [700, 350, 180, 90, 45], cookies: [25, 18, 12, 8, 6] } as const
 export function placeIn(id: number, players: readonly number[], luckOf: (who: number) => number): number {
   const all = [...players, ...Array.from({ length: Math.max(0, ARENA.least - players.length) }, (_, i) => 1e9 + i)]
   return 1 + all.map(who => ({ who, luck: luckOf(who) })).sort((a, b) => b.luck - a.luck || a.who - b.who).findIndex(p => p.who === id)
@@ -76,8 +76,8 @@ export function eventPrize(kind: EventKind, people: number, area: number, luck: 
     case 'megalodon': return got(0, { pez: Math.round(12 * more * (1 + luck)), dorado: n })
     case 'caja': return got(0, { [BOXES[Math.min(BOXES.length - 1, n - 1 + (luck > 0.8 ? 1 : 0))]!]: 1 })
     case 'minijefe': return luck < bossChance(n) ? got(350 * area ** 3, {}, luck < 0.08 ? 1 : 0) : got(0, {}, 0, false)
-    case 'arena': return got((ARENA.prize[place - 1] ?? 20) * area ** 3 * (1 + 0.1 * (n - 1)), {}, 0, place === 1)
-    case 'granArena': return { ...got((MEET_PRIZE.coins[place - 1] ?? 300) * area ** 3, {}, 0, place === 1), epic: MEET_PRIZE.epic[place - 1] ?? 1 }
+    case 'arena': return got((ARENA.prize[place - 1] ?? 20) * area ** 3 * (1 + 0.1 * (n - 1)), { galletita: ARENA.cookies[place - 1] ?? 5 }, 0, place === 1)
+    case 'granArena': return { ...got((MEET_PRIZE.coins[place - 1] ?? 300) * area ** 3, { galletita: 2 * (ARENA.cookies[place - 1] ?? 5) }, 0, place === 1), epic: MEET_PRIZE.epic[place - 1] ?? 1 }
     case 'granJefe': return luck < meetChance(n) ? { ...got(500 * area ** 3, { escama: 2 + n }), epic: 2 } : got(0, {}, 0, false)
     case 'jefe': return luck < bossChance(n) ? got(100 * area ** 3, {}, 1) : got(0, {}, 0, false)
   }

@@ -64,6 +64,11 @@ Aparecen al entrenar. Hay lugar para seis, y uno más por cada viaje en el tiemp
 sube mandándolas a aprender o fusionando dos del mismo rango. Además hay doce especiales, que no ocupan lugar: siete se
 consiguen en las fiestas del año, tres en Navidad, una en el vacío y otra con diez viajes en el tiempo.
 
+### Cocina
+
+Desde el área 5, en el Taller, hay catorce comidas: suman vida, ataque, defensa o niveles, o dan experiencia a un oficio. Lo que
+suman dura hasta viajar en el tiempo.
+
 ### Los dragones 11 a 15
 
 Cada uno es un tablero que se pelea a solas, con sus reglas: esquivar una lluvia de fuego, juntar orbes, contestar preguntas,

@@ -13,7 +13,7 @@ const FEATURES: readonly (Unlock & { area: number })[] = [
   { area: 2, icon: 'reloj', label: 'Entrenar', note: 'Aparecen mascotas' },
   { area: GUILD.area, icon: 'castillo', label: 'Gremio', note: 'Con tus amigos' },
   { area: 4, icon: 'semilla', label: 'Huerta', note: 'Para plantar' },
-  { area: JUICE.area, icon: 'banana', label: 'Cocina', note: 'Jugos que dan fuerza' },
+  { area: JUICE.area, icon: 'banana', label: 'Cocina', note: 'Comidas que dan fuerza' },
   { area: WAVES_AREA, icon: 'caballo', label: 'Oleadas', note: 'Hace falta un caballo' },
   { area: ALCHEMY.area, icon: 'matraz', label: 'Alquimia', note: 'Pociones' },
   { area: TRAVEL_AREA, icon: 'reloj', label: 'Viajar en el tiempo', note: 'Empezar mejor' },

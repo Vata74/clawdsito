@@ -8,7 +8,7 @@ type Relic = { label: string; gives: string; feast?: string; parts: readonly str
 export const RELICS = {
   galera: { label: 'Galera', gives: 'Abre el trueque del día, en el Taller: vale el doble y crece con los viajes', parts: ['Cazando en las áreas 3 y 5', 'En la aventura, en las áreas 3 y 5', 'Cambiando en el Taller'] },
   sortija: { label: 'Sortija de monedas', gives: 'El banco suma hasta 30% de experiencia y hasta 10% de chance de hallazgos dobles', parts: ['Vendiendo, más cuanto más vale', 'Ganando en el tragamonedas', 'Comprando cajas en la Tienda'] },
-  sarten: { label: 'Sartén de oro', gives: 'Conserva un jugo al viajar, y una vez por día renueva las pociones en uso', parts: ['Subiendo de nivel', 'Cocinando jugos'] },
+  sarten: { label: 'Sartén de oro', gives: 'Conserva un jugo al viajar, y una vez por día renueva las pociones en uso', parts: ['Subiendo de nivel', 'Cocinando'] },
   maestra: { label: 'Llave maestra', gives: 'Saltea un dragón del 11 al 14 en cada viaje, si ya lo venció antes', parts: ['Venciendo dragones del 1 al 9', 'En la aventura, del área 11 a la 15', 'Encantando, más con las formas caras'] },
   bolsillo: { label: 'Reloj de bolsillo', gives: 'Las pociones duran el doble y las esperas bajan de 1% a 5%, según los viajes', parts: ['Recibiendo mascotas del paseo', 'Viajando en el tiempo', 'Fabricando equipo de nivel 20 o más', 'En el premio de la semana', 'En la aventura, en el vacío'] },
   tomo: { label: 'Tomo del vacío', gives: 'El doble de combustible, y lo que aporta al vacío vale 25% más', parts: ['Calabozo 4 de la GALAXIA', 'Calabozo 8 de la GALAXIA', 'Calabozo 12 de la GALAXIA', 'Calabozo 16 de la GALAXIA', 'Calabozo 20 de la GALAXIA'] },
@@ -54,8 +54,8 @@ export const watchCut = (game: Holder & { travels: number }) => (hasRelic(game, 
 
 /** El trueque de cada día: seis que se turnan, y lo que da vale el doble. */
 export const BARTERS: readonly { give: Item; n: number; get: Item; m: number }[] = [
-  { give: 'manzana', n: 1, get: 'papa', m: 4 }, { give: 'dorado', n: 10, get: 'manzana', m: 2 }, { give: 'banana', n: 1, get: 'zanahoria', m: 20 },
-  { give: 'papa', n: 5, get: 'banana', m: 1 }, { give: 'ojo', n: 15, get: 'cuerno', m: 8 }, { give: 'rubi', n: 1, get: 'banana', m: 10 },
+  { give: 'manzana', n: 1, get: 'papa', m: 2 }, { give: 'dorado', n: 10, get: 'manzana', m: 2 }, { give: 'banana', n: 1, get: 'zanahoria', m: 8 },
+  { give: 'papa', n: 5, get: 'banana', m: 2 }, { give: 'ojo', n: 15, get: 'cuerno', m: 8 }, { give: 'rubi', n: 1, get: 'banana', m: 10 },
 ]
 export const barterAt = (day: number) => BARTERS[((day % BARTERS.length) + BARTERS.length) % BARTERS.length]!
 export const barterMost = (travels: number) => 20 + 2 * travels

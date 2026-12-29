@@ -128,14 +128,14 @@ export const VOID_EPIC = 0.02
 export const TRAVEL_GIFTS = {
   cajas: { label: '3 cajas extremas', icon: 'caja4' },
   pociones: { label: '100 pociones', icon: 'pocion' },
-  jugos: { label: 'Conservar los jugos', icon: 'jugo' },
+  jugos: { label: 'Conservar lo que comió', icon: 'jugo' },
   epicas: { label: '15 monedas épicas más', icon: 'epica' },
 } as const
 /** El viaje supremo, para quien venció al Dragón del Tiempo: lo que deja se vuelve puntaje, y con eso se elige una sola cosa para empezar. */
 export const SUPREME = {
   pociones50: { label: '50 pociones', icon: 'pocion', price: 20 },
   vida60: { label: '+60 de vida', icon: 'corazon', price: 50 },
-  conJugos: { label: 'Guardar los jugos', icon: 'jugo', price: 100 },
+  conJugos: { label: 'Guardar lo que comió', icon: 'jugo', price: 100 },
   ataque120: { label: '+120 de ataque', icon: 'espada', price: 200 },
   defensa120: { label: '+120 de defensa', icon: 'escudo', price: 200 },
   mascota1: { label: 'Mascota rango 1', icon: 'gato', price: 120 },

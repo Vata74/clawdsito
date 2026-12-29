@@ -9,6 +9,9 @@ import { ABYSS, CANDY, isAbyssal, leastIn, dungeonOf, mostIn } from './dragons.t
 import { bonusEvery, canGive, DEEP, depthOf, type Gift, GIFTS, isUnsealed, JUMP, needsOf, VOIDS } from './abyss.ts'
 import { answersOf, type BoardMove, catWay, dogWay, isSolo, movesOf, PET_RULES, petPhase, RIDDLES, RULES as SOLO_RULES, SOLO, STEPS } from './boards.ts'
 import { boardSvg, boardText, goalOfBoard } from './boardart.ts'
+import { FOOD_NAMES, type FoodId, FOODS } from './kitchen.ts'
+import { ALL_BOXES, type BoxId } from './world.ts'
+import { canCook } from './game.ts'
 import { type Feat, FEATS, lastChance, PHASES, phaseOf, SUMMIT } from './summit.ts'
 import { abyssReady, summitNeeds } from './game.ts'
 import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent, isMeet, meetChance, phraseOf, saidRight } from './events.ts'
@@ -2119,9 +2122,9 @@ async function goWork($: Dollar, job: Job): Promise<string> {
   return `${nameOf()} trajo ${got}.${haul.lots ? ' El módulo obrero lo hizo valer por cinco.' : ''}`
 }
 
-async function goFarm($: Dollar): Promise<string> {
+async function goFarm($: Dollar, seed?: Item): Promise<string> {
   await syncClock($)
-  const crop = await trade($, 'cultivar')
+  const crop = await trade($, 'cultivar', seed ? { seed } : {})
   if (!crop) {
     const wait = waitOf(game, 'cultivar', clockNow())
     return playError || (game.fight || game.board ? busy() : game.area < 4 ? `La huerta se abre en el área 4. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `La tierra descansa. Se puede plantar en ${clockText(wait)}.` : `Hace falta una semilla. En la tienda sale ${num(SEED)} monedas.`)
@@ -2162,7 +2165,7 @@ function questText(): string {
     case 'entrenar': return `Entrenar y acertar ${n} veces`
     case 'cultivar': return `Plantar ${n} veces`
     case 'ganarApuesta': return `Ganar ${n} apuestas`
-    case 'cocinar': return 'Cocinar un jugo'
+    case 'cocinar': return 'Cocinar algo'
     case 'asalto': return 'Asaltar con tu gremio'
     case 'convocar': return 'Llamar a un minijefe o a la arena'
   }
@@ -2719,6 +2722,7 @@ async function goBoard($: Dollar, trial = false) {
 }
 /** What weighs in each one. */
 const SOLO_STAKE = { fuego: 'Pesa el ataque', orbes: 'Pesan la vida y la defensa', preguntas: 'Pesa lo que sabés', colores: 'Pesan la vida y la defensa', mascotas: 'No pesa el equipo' } as const
+let foodOpen: FoodId | '' = '' // the recipe being looked at
 let boardOver = '' // how the last board ended
 let boardOut = false // asked to leave, and not sure yet
 async function goStep($: Dollar, move: BoardMove) {
@@ -4484,6 +4488,7 @@ export const register: Register = on => {
           {depthOf(game.here) === 4 ? dim('Sin gravedad no se puede trabajar ni plantar.') : title('Trabajar', jobWait > 0 ? `Descansa ${clock(jobWait)}` : 'Uno cada 5 minutos')}
           {depthOf(game.here) !== 4 && card(
             ...JOB_NAMES.filter(job => tierOf(job, reachOf(game)) >= 0).map(job => row(JOB_ICONS[job], JOBS[job].label, jobWait > 0 ? null : button(job, JOBS[job].label, () => goWork($, job)))),
+            ...(['sempapa', 'semzanahoria', 'sempan'] as const).filter(seed => game.area >= 4 && game.items[seed]).map(seed => row(seed, `${nameOfItem(seed)} (${num(game.items[seed]!)})`, action('cultivar', `cultivar-${seed}`, 'Plantar', () => goFarm($, seed)), 'Da de 5 a 7, y casi siempre vuelve')),
             game.area >= 4 && row('semilla', `Plantar (${num(game.items.semilla ?? 0)})`, game.items.semilla ? action('cultivar', 'cultivar', 'Plantar', () => goFarm($)) : null, game.items.semilla ? undefined : 'Necesita semillas de la tienda'),
           )}
           {game.quiz ? card(
@@ -4649,7 +4654,7 @@ export const register: Register = on => {
       </Box>
     )
 
-    const boxText = (box: (typeof BOXES)[number]) => `Trae entre ${BOX_LOOT[box].units[0]} y ${BOX_LOOT[box].units[1]} cosas`
+    const boxText = (box: BoxId) => `Trae entre ${BOX_LOOT[box].units[0]} y ${BOX_LOOT[box].units[1]} cosas`
     const kinds = KINDS.map(kind => ({ ...kind, items: kind.items.filter(item => game.items[item]) })).filter(kind => kind.items.length)
     const bag = () => (
       <Box flexDirection="column" rowGap={1}>
@@ -4664,7 +4669,7 @@ export const register: Register = on => {
             {title(kind.name)}
             {card(...kind.items.map(item => {
               const n = game.items[item]!
-              const box = BOXES.find(b => b === item)
+              const box = ALL_BOXES.find(b => b === item)
               const price = `Se vende a ${num(saleOf(game, item, 1))} monedas`
               if (selling) return row(item, `${nameOfItem(item)} (${num(n)})`, line(button(`vender-${item}`, 'Vender 1', () => trade($, 'vender', { item, n: 1 })), n > 1 && button(`vender-todo-${item}`, 'Todo', () => trade($, 'vender', { item, n }))), n > 1 ? stack(dim(`A ${num(saleOf(game, item, 1))} monedas`), dim(`Todo: ${num(saleOf(game, item, n))}`)) : `${num(saleOf(game, item, 1))} monedas`)
               if (!box) return row(item, nameOfItem(item), <Text weight="semibold">{num(n)}</Text>, price)
@@ -4715,16 +4720,25 @@ export const register: Register = on => {
     }
     const many = (key: string, most: number, one: string, act: string, args: Record<string, unknown>) =>
       line(most > 0 && button(key, one, () => trade($, act, { ...args, n: 1 })), most > 1 && button(`${key}-todo`, `×${num(most)}`, () => trade($, act, { ...args, n: most })))
+    const eaten = () => [game.meals.life > 0 && `+${num(game.meals.life)} de vida`, game.meals.force + game.juice > 0 && `+${num(game.meals.force + JUICE.stat * game.juice)} de ataque y defensa`].filter(Boolean).join(', ')
     const workshop = () => (
       <Box flexDirection="column" rowGap={1}>
         {gearOf('espada')}
         {gearOf('armadura')}
         {dim('Al cambiar de espada o de armadura se pierde su encantamiento.')}
-        {game.area >= JUICE.area && title('Cocina')}
+        {game.area >= JUICE.area && title('Cocina', eaten())}
         {game.area >= JUICE.area && card(
-          row('jugo', 'Jugo', game.juice >= JUICE.max ? good('Completo') : has(game, JUICE.items) ? button('jugo', 'Preparar', () => celebrate($, trade($, 'cocinar'), () => '¡qué rico!'), true) : null, `Suma ${JUICE.stat} de ataque y de defensa para siempre`),
-          dim(`Lleva ${game.juice} de ${JUICE.max}`),
-          game.juice < JUICE.max && stack(...(Object.entries(JUICE.items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), `tenés ${num(game.items[item] ?? 0)}`))),
+          dim('Dura hasta viajar en el tiempo.'),
+          ...FOOD_NAMES.map(id => {
+            const food = FOODS[id]
+            const full = id === 'casa' && game.juice >= JUICE.max
+            const ready = canCook(game, id)
+            const opened = foodOpen === id && !ready && !full
+            return stack2(
+              row(food.icon, food.label, full ? good('Completo') : ready ? button(`cocinar-${id}`, 'Cocinar', () => celebrate($, trade($, 'cocinar', { id }), () => '¡qué rico!'), true) : button(`receta-${id}`, opened ? 'Cerrar' : 'Ver', () => { foodOpen = opened ? '' : id; redraw() }), stack(dim(food.gives), id === 'casa' && dim(`Lleva ${game.juice} de ${JUICE.max}`), ready && dim(`Usa ${[...(food.coins ? [`${food.coins} monedas`] : []), listItems(food.items)].join(', ')}`))),
+              opened && stack(...(Object.entries(food.items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), `tenés ${num(game.items[item] ?? 0)}`))),
+            )
+          }),
         )}
         {title('Convertir materiales')}
         {card(...(Object.entries(PARTS) as [Item, { of: Item; n: number; back: number }][]).filter(([item, part]) => areaOf(item) <= game.area && (game.items[item] || game.items[part.of])).flatMap(([item, part]) => {

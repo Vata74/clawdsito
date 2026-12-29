@@ -25,6 +25,8 @@ import { isMeet, nextMeet } from '../hooks/events.ts'
 import { leftToAscend, WAVES_AREA } from '../hooks/deep.ts'
 import { asAbyss, isFull as isJoined } from '../hooks/abyss.ts'
 import { giveVoid } from '../hooks/deep.ts'
+import { FOOD_NAMES, FOODS } from '../hooks/kitchen.ts'
+import { BOX_LOOT } from '../hooks/world.ts'
 import { answersOf, type Board, type BoardMove, movesOf, newBoard, roomAfter, SOLO, stepBoard } from '../hooks/boards.ts'
 import { answerOf, lastChance, phaseOf } from '../hooks/summit.ts'
 import { bankBoost, type Brew, BREW_NAMES, type BrewCost, BREWS, flasksFor, lastWave, VOID } from '../hooks/extras.ts'
@@ -1153,7 +1155,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 83
+  let build = 84
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1997,7 +1999,7 @@ test('misiones de apostar, cocinar, asaltar y llamar', () => {
   expect(seen.size).toBe(11)
   seen.clear()
   for (let i = 0; i < 400; i++) seen.add(play(at(5, { juice: 5 }), 'mision', {}, NOW)!.game.quest!.what)
-  for (const what of ['asalto', 'convocar', 'cocinar']) expect(seen.has(what)).toBe(false)
+  for (const what of ['asalto', 'convocar']) expect(seen.has(what)).toBe(false)
   const bet = at(3, { coins: 5_000, quest: ask('ganarApuesta', '', 1) })
   expect(play(bet, 'apostar', { kind: 'cara', bet: 10, choice: 0 }, NOW, () => 0.1)!.game.quest!.have + play(bet, 'apostar', { kind: 'cara', bet: 10, choice: 0 }, NOW, () => 0.9)!.game.quest!.have).toBe(1)
   expect(raid(at(4, { quest: ask('asalto') }), NOW, () => 0.5)!.game.quest!.have).toBe(1)
@@ -3416,6 +3418,39 @@ test('la cima: seis fases, cada una con su regla', () => {
 
 /** El tablero de las mascotas, ya con el dragón rodeado. */
 const rounded = (b: Board): Board => ({ ...b, at: 27 + 8, cells: [27 - 1, 27 - 8, 27 + 1, 27] })
+
+test('la cocina: cada comida pide lo suyo, suma hasta viajar y no se puede de más', () => {
+  for (const id of FOOD_NAMES) {
+    const food = FOODS[id]
+    const g = at(5, { coins: 10, items: { ...food.items } })
+    const fed = play(g, 'cocinar', { id }, NOW, () => 0.5)!.game
+    expect(Object.keys(fed.items).filter(item => (fed.items as any)[item] && item !== 'sarten')).toEqual([])
+    expect([play({ ...g, area: 4 } as Game, 'cocinar', { id }, NOW), play({ ...g, items: {} }, 'cocinar', { id }, NOW)]).toEqual([null, null])
+    expect(maxLife(fed) - maxLife({ ...g, level: fed.level })).toBe(food.life ?? 0)
+    expect(attackOf(fed) - attackOf({ ...g, level: fed.level })).toBe(id === 'casa' ? 5 : food.force ?? 0)
+    expect([fed.level - g.level, g.coins - fed.coins]).toEqual([food.levels ?? 0, food.coins ?? 0])
+    if (food.career && food.career !== 'azar') expect(fed.jobs[food.career]! >= food.xp!).toBe(true)
+  }
+  expect(play(at(5), 'cocinar', { id: 'toString' }, NOW)).toBe(null)
+  const full = at(15, { meals: { life: 6, force: 4 }, juice: 2 })
+  expect([play(full, 'viajeTiempo', {}, NOW)!.game.meals, play(full, 'viajeTiempo', { gift: 'jugos' }, NOW)!.game.meals]).toEqual([{ life: 0, force: 0 }, { life: 6, force: 4 }])
+  expect(asGame({ v: 2 }).meals).toEqual({ life: 0, force: 0 })
+})
+
+test('semillas propias, cajas que no se venden y encantamientos de viajero', () => {
+  const crop = play(at(4, { items: { sempan: 2 } }), 'cultivar', { seed: 'sempan' }, NOW, () => 0.5)!
+  expect([crop.best, crop.items]).toEqual(['pan', { pan: 6, sempan: 2 }])
+  expect(crop.game.items).toEqual({ pan: 6, sempan: 3 })
+  expect([play(at(4, { items: { sempan: 1 } }), 'cultivar', {}, NOW), play(at(4, { items: { semilla: 1 } }), 'cultivar', { seed: 'sempan' }, NOW)]).toEqual([null, null])
+  for (const box of ['caja5', 'caja6'] as const) {
+    expect(play(at(15, { coins: 1e12, level: 99 }), 'caja', { box }, NOW)).toBe(null)
+    const { items } = open(at(15, { items: { [box]: 1 } }), box, dicer(3))!
+    const n = Object.values(items).reduce((a, b) => a + b!, 0)
+    expect(n >= BOX_LOOT[box].units[0] && n <= BOX_LOOT[box].units[1]).toBe(true)
+  }
+  const best = (travels: number) => { let top = 0; for (let i = 0; i < 300; i++) top = Math.max(top, enchant(at(15, { travels, coins: 1e12, gear: { espada: 'extrema', armadura: '' } }), 'espada', dicer(i), 3)!.enchant.espada); return top }
+  expect([best(0), best(1), best(15) > 11]).toEqual([10, 11, true])
+})
 
 test('los dragones 11 a 15 son tableros en solitario', () => {
   const strong = { key: true, life: 400, start: { life: 300, attack: 2000, defense: 2000 } }

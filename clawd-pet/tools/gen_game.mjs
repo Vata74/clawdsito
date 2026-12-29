@@ -110,6 +110,7 @@ Object.assign(C, { orange: '#e08a3c', orangeDark: '#a85f22', sky: '#8fc0d8', sky
 const LOG = WOODS.madera.art, tint = (w, g, G, more = {}) => ({ w, g, G, ...more })
 const BOX = ['.wwwwwww.', 'wgggggggG', 'gggyyyggG', 'GGGyKyGGG', 'wggyyyggG', 'ggggggggG', 'ggggggggG', '.GGGGGGG.']
 const box = (w, g, G) => ({ art: BOX, key: { w, g, G, y: 'spark', K: 'eye' } })
+const SEEDS = ['...l.ll', '..lll..', '...l...', '.wgl...', 'wggG.wg', 'gggGwgG', '.GG..G.']
 const THINGS = {
   tronco: WOODS.madera,
   epico: { art: LOG, key: tint('waterLight', 'water', 'waterDark', { y: 'gemLight' }) },
@@ -117,7 +118,11 @@ const THINGS = {
   mega: { art: LOG, key: tint('redLight', 'red', 'redDark', { y: 'gemLight' }) },
   hiper: { art: LOG, key: tint('plumLight', 'plum', 'plumDark', { y: 'gemLight' }) },
   ultra: { art: LOG, key: tint('gemLight', 'spark', 'goldDark', { y: 'gemLight' }) },
+  definitivo: { art: LOG, key: tint('gemLight', 'gem', 'gemDark', { y: 'redLight' }) },
   pez: FISHES.sardina, dorado: FISHES.dorado,
+  pezsuper: { art: FISH, key: tint('gemLight', 'red', 'redDark', { k: 'gemLight' }) },
+  sandia: { art: ['l.......l', 'lrrrrrrrl', 'lrkrrkrrl', '.lrrrrrl.', '.lrrkrrl.', '..lrrrl..', '...lll...'], key: { l: 'leaf', r: 'red', k: 'eye' } },
+  galletita: { art: ['.www.', 'wggkG', 'wkggG', 'wggkG', '.GGG.'], key: { w: 'sparkLight', g: 'bread', G: 'wood', k: 'red' } },
   pezepico: { art: FISH, key: tint('gemLight', 'plum', 'plumDark', { k: 'gemLight' }) },
   manzana: WOODS.manzana,
   banana: { art: ['......k', '.....gg', '.....wg', '....wgg', 'k.wwggG', 'ggggGG.', '.GGG...'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark', k: 'woodDark' } },
@@ -126,6 +131,9 @@ const THINGS = {
   zanahoria: { art: ['l.l....', '.lll...', '.lwgl..', '..ggGg.', '..kggG.', '...ggGg', '.....GG'], key: { l: 'leafLight', w: 'sparkLight', g: 'orange', G: 'orangeDark', k: 'orangeDark' } },
   pan: { art: ['.wwwwww.', 'wgggggGG', 'wgGgGgGG', 'ggggggGG', '.kkkkkk.'], key: { w: 'sparkLight', g: 'bread', G: 'wood', k: 'woodDark' } },
   semilla: { art: ['...l.ll', '..lll..', '...l...', '.wgl...', 'wggG...', 'gggG...', '.GG....'], key: { l: 'leafLight', w: 'sparkLight', g: 'wood', G: 'woodDark' } },
+  sempapa: { art: SEEDS, key: { l: 'leafLight', w: 'sparkLight', g: 'trout', G: 'troutDark' } },
+  semzanahoria: { art: SEEDS, key: { l: 'leafLight', w: 'sparkLight', g: 'orange', G: 'orangeDark' } },
+  sempan: { art: SEEDS, key: { l: 'leafLight', w: 'gemLight', g: 'bread', G: 'wood' } },
   piel: { art: ['gg...gg', 'wgggggG', '.wgggG.', '.wgggG.', 'wggggGG', 'gg.g.GG', '...G...'], key: tint('fishLight', 'rockLight', 'rockDark') },
   ojo: { art: ['..www..', '.wwwwG.', 'wwgggwG', 'wwgkgwG', 'wwgggGG', '.wwGGr.', '..rGr..'], key: { w: 'gemLight', g: 'leaf', G: 'pearlDark', k: 'eye', r: 'red' } },
   cuerno: { art: ['......w', '.....wg', '....wG.', '...wgg.', '..wGg..', '.wggG..', 'wGgG...', 'ggG....'], key: tint('gemLight', 'jellyLight', 'jelly') },
@@ -133,11 +141,24 @@ const THINGS = {
   escama: { art: ['...w...', '..wgg..', '.wgggG.', 'wggdgGG', 'ggdgdGG', 'ggggGGG', '.gggGG.', '..gGG..', '...G...'], key: { w: 'gemLight', g: 'gem', G: 'gemDark', d: 'gemDark' } },
   chip: { art: ['.y.y.y.', 'yggggGy', '.gkkkG.', 'ygkwkGy', '.gkkkG.', 'ygGGGGy', '.y.y.y.'], key: { y: 'spark', g: 'leaf', G: 'leafDark', k: 'coalDark', w: 'gem' } },
   caja0: box('sparkLight', 'wood', 'woodDark'), caja1: box('leafLight', 'leaf', 'leafDark'), caja2: box('waterLight', 'water', 'waterDark'),
-  caja3: box('plumLight', 'plum', 'plumDark'), caja4: box('redLight', 'red', 'redDark'),
+  caja3: box('plumLight', 'plum', 'plumDark'), caja4: box('redLight', 'red', 'redDark'), caja5: box('gemLight', 'gem', 'gemDark'), caja6: box('gemLight', 'spark', 'goldDark'),
 }
 const ICONS = {
   llave: { art: ['.www....', 'wg.gG...', 'wg.gGggg', '.ggG.G.G'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark' } },
   jugo: { art: ['.....rr', '....r..', 'llllrll', 'lwggrgl', 'lgggGGl', 'lgggGGl', '.lGGGl.'], key: { r: 'red', l: 'fishLight', w: 'sparkLight', g: 'orange', G: 'orangeDark' } },
+  jugomanzana: { art: ['.....rr', '....r..', 'llllrll', 'lwggrgl', 'lgggGGl', 'lgggGGl', '.lGGGl.'], key: { r: 'leaf', l: 'fishLight', w: 'redLight', g: 'red', G: 'redDark' } },
+  jugozanahoria: { art: ['..l....', '.lll...', 'mmmmmmm', 'mwgggGm', 'mgggGGm', 'mgggGGm', '.mmmmm.'], key: { l: 'leafLight', m: 'fishLight', w: 'sparkLight', g: 'orange', G: 'orangeDark' } },
+  pescadoasado: { art: ['..m...m..', '...m...m.', '..m...m..', 'G..wgggw.', 'GGgkgkggk', 'G..GgGgG.', 'mmmmmmmmm'], key: { m: 'metal', w: 'sparkLight', g: 'bread', G: 'wood', k: 'woodDark' } },
+  guiso: { art: ['..m..m...', '...m..m..', '.wgcggcw.', 'kkkkkkkkk', '.kKKKKKk.', '.kKKKKKk.', '..kkkkk..'], key: { m: 'metal', w: 'sparkLight', g: 'orange', c: 'jellyLight', k: 'metalDark', K: 'metal' } },
+  ensalada: { art: ['..l.y.r..', '.rlyyrrl.', 'lrryylrrl', 'bbbbbbbbb', '.bBBBBBb.', '..bBBBb..', '...bbb...'], key: { l: 'leaf', y: 'spark', r: 'red', b: 'waterLight', B: 'water' } },
+  pancito: { art: ['..wwwww..', '.wgggggG.', 'wgogggogG', 'wggogoggG', 'ggggogggG', '.kkkkkkk.'], key: { w: 'sparkLight', g: 'bread', G: 'wood', k: 'woodDark', o: 'orange' } },
+  supergalleta: { art: ['s.wwwww.s', '.wgggggG.', 'wggrggggG', 'wgggbgrgG', 'wgpgggggG', 'wggggpgbG', 'wgrggbggG', '.gggggGG.', 's.GGGGG.s'], key: { s: 'spark', w: 'sparkLight', g: 'bread', G: 'wood', r: 'red', b: 'water', p: 'plum' } },
+  picobanana: { art: ['..yyyyy..', '.yyYYYyy.', 'yyY.kkYyy', 'yY..kk..y', '....kk...', '....kk...', '....kk...', '....KK...'], key: { y: 'spark', Y: 'goldDark', k: 'wood', K: 'woodDark' } },
+  manzanapesada: { art: ['....kl...', '.mmmkmmm.', 'mwmmmmmmM', 'mwmmmmmmM', 'mmmmmmmMM', 'mmmmmmmMM', '.mmmmMMM.', '..MM.MM..'], key: { k: 'woodDark', l: 'leafLight', m: 'metal', w: 'gemLight', M: 'metalDark' } },
+  cajarellena: { art: ['..r.y.r..', '.rryyrrr.', 'wgggggggG', 'gggYYYggG', 'wggYYYggG', 'ggggggggG', '.GGGGGGG.'], key: { r: 'red', y: 'spark', w: 'waterLight', g: 'water', G: 'waterDark', Y: 'spark' } },
+  sanguche: { art: ['..bbbbb..', '.bbbbbbb.', 'bbbbbbbbB', 'lylylylyl', '.yyyyyyy.', 'BBBBBBBBB', '.BBBBBBB.'], key: { b: 'bread', B: 'wood', l: 'leaf', y: 'spark' } },
+  heladito: { art: ['..www...', '.wrrrw..', 'wrrrrrw.', 'yyyyyyy.', '.kKkKk..', '.KkKkK..', '..kKk...', '...k....'], key: { w: 'gemLight', r: 'redLight', y: 'spark', k: 'wood', K: 'woodDark' } },
+  papas: { art: ['.y.o.y.o.', '.y.oyy.oy', 'oyyoyyoyy', 'rrrrrrrrr', 'rwwrwwrwr', '.rrrrrrR.', '.rrrrrRR.', '..RRRRR..'], key: { y: 'spark', o: 'orange', r: 'red', R: 'redDark', w: 'gemLight' } },
   cueva: { art: ['..wwww..', '.wggggG.', 'wggkkggG', 'wgkkkkgG', 'ggkkkkGG', 'ggkkkkGG'], key: { w: 'rockLight', g: 'rock', G: 'rockDark', k: 'eye' } },
   regalo: { art: ['..rr.rr..', '...rrr...', 'wgggrggGG', 'rrrrrrrrr', '.gggrggG.', '.gggrggG.', '.GGGrGGG.'], key: { r: 'spark', w: 'redLight', g: 'red', G: 'redDark' } },
   regalo0: { art: ['..rr.rr..', '...rrr...', 'wgggrggGG', 'rrrrrrrrr', '.gggrggG.', '.gggrggG.', '.GGGrGGG.'], key: { r: 'gemLight', w: 'redLight', g: 'red', G: 'redDark' } },

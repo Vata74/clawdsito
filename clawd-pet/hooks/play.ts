@@ -34,7 +34,8 @@ import { type HandId, HANDS, ROUND, type Won } from './cards.ts'
 import { autoRound, dealNow, forgeNow, startRound, turnNow } from './hands.ts'
 import { cashCups, ownsTitle } from './cups.ts'
 import { dyeCost, HAT_LIST, isColor, isHat, ownsHat, SKIN } from './looks.ts'
-import { areaOf, BOOSTS, BOXES, GEAR, ITEMS, PARTS, priceOf } from './world.ts'
+import { isFood } from './kitchen.ts'
+import { ALL_BOXES, areaOf, BOOSTS, BOXES, GEAR, ITEMS, PARTS, priceOf } from './world.ts'
 import type { BoxId, Item, Items, Move, Slot } from './world.ts'
 
 export type Done = { game: Game } & Record<string, any>
@@ -43,7 +44,7 @@ const some = (game: Game | null): Done | null => game && { game }
 const amount = (n: unknown): number => (typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 1e9 ? n : 0)
 const isItem = (item: unknown): item is Item => ITEMS.includes(item as Item)
 const isSlot = (slot: unknown): slot is Slot => slot === 'espada' || slot === 'armadura'
-const isBox = (box: unknown): box is BoxId => BOXES.includes(box as BoxId)
+const isBox = (box: unknown): box is BoxId => ALL_BOXES.includes(box as BoxId)
 export const cleanName = (raw: unknown) => (typeof raw === 'string' ? [...raw.replace(/[<>\p{C}]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, 12).join('').trim() : '')
 const outing = (kind: 'cazar' | 'aventura'): Act => (game, { hard }, now, random) => (game.fight || game.waves || waitOf(game, kind, now) > 0 || (hard === true && !canHard(game, kind)) ? null : trip(game, kind, now, random, { hard: hard === true }))
 /** Entre una respuesta de Claude y otra que cuente. */
@@ -73,7 +74,7 @@ function extraFrom(act: string, args: Record<string, unknown>, done: Done): stri
 /** Las cartas y las piezas que aparecen peleando, al cobrar una misión o al vencer un dragón. */
 function gather(done: Done | null, act: string, args: Record<string, unknown>, random: () => number): Done | null {
   if (!done || done.died) return done
-  const from = act === 'cazar' || act === 'aventura' ? act : act === 'cobrarMision' ? 'mision' : act === 'golpe' && done.end === 'gana' ? 'dragon' : null
+  const from = act === 'cazar' || act === 'aventura' ? act : act === 'cobrarMision' ? 'mision' : (act === 'golpe' || (act === 'paso' && !done.trial)) && done.end === 'gana' ? 'dragon' : null
   const more = from ? findThings(done.game, from, done.foe?.id ?? '', random) : findExtra(done.game, act, extraFrom(act, args, done), random)
   return more ? { ...done, ...more } : done
 }
@@ -99,7 +100,7 @@ function schooled(before: Game, done: Done | null, act: string, args: Record<str
           // lo que se vende cuenta más cuanto más vale para el área
           : act === 'vender' ? ['mercader', Math.min(150, (Math.min(n, before.items[args.item as Item] ?? 0) * priceOf(args.item as Item)) / (40 * before.area ** 2))] as const
             : act === 'encantar' ? ['encantador', 25] as const
-              : act === 'abrir' ? ['cajero', 20 * (1 + BOXES.indexOf(args.box as BoxId))] as const : ['cajero', 0] as const
+              : act === 'abrir' ? ['cajero', 20 * (1 + ALL_BOXES.indexOf(args.box as BoxId))] as const : ['cajero', 0] as const
   const { game, rose } = practice(done.game, id, (id === careerOfWeek(now) ? xp * CAREER_UP : xp) * (1 + boostOf(before, 'career', now)))
   return { ...done, game, ...(rose ? { rose } : {}) }
 }
@@ -143,7 +144,7 @@ const ACTS: Record<string, Act> = {
     }
     return haul && { ...haul, game: collect(game, job as Job, haul, now) }
   },
-  cultivar: (game, _, now, random) => (game.fight || waitOf(game, 'cultivar', now) > 0 ? null : farm(game, now, random)),
+  cultivar: (game, { seed }, now, random) => (game.fight || waitOf(game, 'cultivar', now) > 0 ? null : farm(game, now, random, seed)),
   entrenar(game, _, now, random) {
     const next = game.quiz ? null : train(game, now)
     return next && { game: { ...next, quiz: quiz(next, random) } }
@@ -185,7 +186,7 @@ const ACTS: Record<string, Act> = {
     const back = game.coins - after.coins
     return { back, game: { ...best, coins: game.coins + back } }
   },
-  cocinar: game => some(cook(game)),
+  cocinar: (game, { id }, _, random) => (id === undefined || isFood(id) ? some(cook(game, id, random)) : null),
   juntar(game, { item, n }, _, random) {
     const part = isItem(item) ? PARTS[item] : undefined
     return part && amount(n) ? refund(game, join(game, item as Item, amount(n)), { [part.of]: part.n * amount(n) }, random) : null

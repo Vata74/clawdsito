@@ -5,12 +5,13 @@ export type Range = readonly [number, number]
 // [nombre, precio de venta, área en la que aparece]
 const THINGS = {
   tronco: ['Tronco', 25, 1], epico: ['Tronco épico', 100, 1], super: ['Tronco súper', 500, 2], mega: ['Tronco mega', 5_000, 4],
-  hiper: ['Tronco híper', 50_000, 6], ultra: ['Tronco ultra', 500_000, 9],
-  pez: ['Pez', 20, 1], dorado: ['Pez dorado', 200, 1], pezepico: ['Pez épico', 75_000, 2],
-  manzana: ['Manzana', 2_000, 3], banana: ['Banana', 10_000, 3], rubi: ['Rubí', 50_000, 5],
-  papa: ['Papa', 1_000, 4], zanahoria: ['Zanahoria', 1_000, 4], pan: ['Pan', 1_000, 4], semilla: ['Semilla', 2_000, 4],
+  hiper: ['Tronco híper', 50_000, 6], ultra: ['Tronco ultra', 500_000, 9], definitivo: ['Tronco definitivo', 5_000_000, 9],
+  pez: ['Pez', 20, 1], dorado: ['Pez dorado', 200, 1], pezepico: ['Pez épico', 75_000, 2], pezsuper: ['Pez súper', 500_000, 11],
+  manzana: ['Manzana', 2_000, 3], banana: ['Banana', 10_000, 3], rubi: ['Rubí', 50_000, 5], sandia: ['Sandía', 80_000, 11],
+  papa: ['Papa', 2_000, 4], zanahoria: ['Zanahoria', 2_500, 4], pan: ['Pan', 3_000, 4], semilla: ['Semilla', 2_000, 4],
+  sempapa: ['Semilla de papa', 4_000, 4], semzanahoria: ['Semilla de zanahoria', 4_000, 4], sempan: ['Semilla de pan', 4_000, 4], galletita: ['Galletita de arena', 10, 1],
   piel: ['Piel de lobo', 500, 1], ojo: ['Ojo de zombi', 2_000, 3], cuerno: ['Cuerno de unicornio', 7_500, 5], pelo: ['Pelo de sirena', 30_000, 7], chip: ['Chip', 100_000, 9], escama: ['Escama de dragón', 250_000, 11],
-  caja0: ['Caja común', 400, 1], caja1: ['Caja rara', 3_000, 1], caja2: ['Caja muy rara', 20_000, 1], caja3: ['Caja épica', 75_000, 1], caja4: ['Caja extrema', 210_000, 1],
+  caja0: ['Caja común', 400, 1], caja1: ['Caja rara', 3_000, 1], caja2: ['Caja muy rara', 20_000, 1], caja3: ['Caja épica', 75_000, 1], caja4: ['Caja extrema', 210_000, 1], caja5: ['Caja ultra', 2_500_000, 1], caja6: ['Caja divina', 40_000_000, 1],
 } as const satisfies Record<string, readonly [string, number, number]>
 export type Item = keyof typeof THINGS
 export type Items = Partial<Record<Item, number>>
@@ -25,24 +26,31 @@ export const countOf = (item: Item, n: number, text = String(n)): string => {
 export const priceOf = (item: Item): number => THINGS[item][1]
 export const areaOf = (item: Item): number => THINGS[item][2]
 export const BOXES = ['caja0', 'caja1', 'caja2', 'caja3', 'caja4'] as const
-export type BoxId = (typeof BOXES)[number]
+/** Las que no se venden: salen de las otras, muy de vez en cuando. */
+export const ALL_BOXES = [...BOXES, 'caja5', 'caja6'] as const
+export type BoxId = (typeof ALL_BOXES)[number]
+/** La semilla que da solo ese cultivo. */
+export const SEED_OF = { papa: 'sempapa', zanahoria: 'semzanahoria', pan: 'sempan' } as const
+export const cropOfSeed = (seed: unknown) => (Object.keys(SEED_OF) as (keyof typeof SEED_OF)[]).find(crop => SEED_OF[crop] === seed)
 export const KINDS: readonly { name: string; items: readonly Item[] }[] = [
-  { name: 'Cajas', items: BOXES },
-  { name: 'Madera', items: ['tronco', 'epico', 'super', 'mega', 'hiper', 'ultra'] },
-  { name: 'Peces', items: ['pez', 'dorado', 'pezepico'] },
-  { name: 'Frutas y rubíes', items: ['manzana', 'banana', 'rubi'] },
-  { name: 'Huerta', items: ['semilla', 'papa', 'zanahoria', 'pan'] },
+  { name: 'Cajas', items: ALL_BOXES },
+  { name: 'Madera', items: ['tronco', 'epico', 'super', 'mega', 'hiper', 'ultra', 'definitivo'] },
+  { name: 'Peces', items: ['pez', 'dorado', 'pezepico', 'pezsuper'] },
+  { name: 'Frutas y rubíes', items: ['manzana', 'banana', 'rubi', 'sandia'] },
+  { name: 'Huerta', items: ['semilla', 'sempapa', 'semzanahoria', 'sempan', 'papa', 'zanahoria', 'pan'] },
   { name: 'De los monstruos', items: ['piel', 'ojo', 'cuerno', 'pelo', 'chip', 'escama'] },
+  { name: 'De la arena', items: ['galletita'] },
 ]
 
 /** Lo que se fabrica de a partes: cuántos del anterior pide, y cuántos devuelve al desarmarlo (80%). */
 export const PARTS: Partial<Record<Item, { of: Item; n: number; back: number }>> = {
   epico: { of: 'tronco', n: 25, back: 20 }, super: { of: 'epico', n: 10, back: 8 }, mega: { of: 'super', n: 10, back: 8 },
-  hiper: { of: 'mega', n: 10, back: 8 }, ultra: { of: 'hiper', n: 10, back: 8 },
+  hiper: { of: 'mega', n: 10, back: 8 }, ultra: { of: 'hiper', n: 10, back: 8 }, definitivo: { of: 'ultra', n: 10, back: 8 },
   dorado: { of: 'pez', n: 15, back: 12 }, pezepico: { of: 'dorado', n: 100, back: 80 }, banana: { of: 'manzana', n: 15, back: 12 },
 }
-/** Cuántos troncos vale un pez, una manzana y un rubí, según la última área abierta. */
-export const RATES: readonly (readonly [number, number, number])[] = [[1, 0, 0], [1, 0, 0], [1, 3, 0], [2, 4, 450], [2, 4, 450], [3, 15, 675], [3, 15, 675], [3, 8, 675], [2, 12, 850], [3, 12, 500], ...Array.from({ length: 5 }, () => [3, 12, 500] as const)]
+/** Cuántos troncos vale un pez, una manzana y un rubí, según la última área abierta. En el vacío, DEEP_RATE. */
+export const DEEP_RATE = [2, 4, 250] as const
+export const RATES: readonly (readonly [number, number, number])[] = [[1, 0, 0], [1, 0, 0], [1, 3, 0], [2, 4, 450], [2, 4, 450], [3, 15, 675], [3, 15, 675], [3, 8, 675], [2, 12, 850], [3, 12, 500], [3, 8, 500], ...Array.from({ length: 4 }, () => [3, 8, 350] as const)]
 
 export type Foe = { id: string; name: string }
 const foe = (id: string, name: string): Foe => ({ id, name })
@@ -131,7 +139,9 @@ export const GEAR: Record<Slot, readonly Piece[]> = {
 export const ENCHANTS = [
   ['Común', 5, 0.24], ['Bueno', 15, 0.2], ['Genial', 25, 0.17], ['Mega', 40, 0.14], ['Épico', 60, 0.1], ['Híper', 70, 0.07],
   ['Supremo', 80, 0.043], ['Perfecto', 90, 0.022], ['Extremo', 95, 0.01], ['Ultraextremo', 100, 0.005],
-] as const
+  // estos salen solo después de tantos viajes en el tiempo
+  ['Omega', 125, 0.002, 1], ['Ultraomega', 150, 0.0008, 3], ['Divino', 200, 0.0003, 5], ['Vacío', 300, 0.0001, 15],
+] as const satisfies readonly (readonly [string, number, number, number?])[]
 
 /** Cada caja: [precio, nivel que pide, cuántas cosas trae, lo común, lo menos común, lo raro]. */
 export const BOX_LOOT: Record<BoxId, { price: number; level: number; units: Range; loot: readonly (readonly Item[])[] }> = {
@@ -140,6 +150,8 @@ export const BOX_LOOT: Record<BoxId, { price: number; level: number; units: Rang
   caja2: { price: 40_000, level: 6, units: [7, 10], loot: [['tronco', 'pez', 'manzana', 'epico', 'dorado'], ['banana', 'piel', 'ojo'], ['super', 'cuerno', 'mega', 'caja1']] },
   caja3: { price: 150_000, level: 8, units: [12, 17], loot: [['manzana', 'epico', 'dorado', 'banana'], ['piel', 'ojo', 'cuerno', 'rubi', 'super'], ['pelo', 'mega', 'hiper', 'caja2']] },
   caja4: { price: 420_666, level: 10, units: [19, 26], loot: [['epico', 'dorado', 'banana', 'rubi'], ['piel', 'ojo', 'cuerno', 'pelo', 'chip', 'super', 'mega'], ['pezepico', 'hiper', 'ultra', 'caja3']] },
+  caja5: { price: 0, level: 0, units: [31, 44], loot: [['mega', 'pezepico', 'rubi'], ['hiper', 'escama', 'chip', 'galletita'], ['ultra', 'caja3', 'caja4']] },
+  caja6: { price: 0, level: 0, units: [500, 800], loot: [['galletita', 'mega', 'rubi'], ['hiper', 'escama', 'chip', 'pezepico'], ['ultra', 'definitivo', 'caja4']] },
 }
 export const WEEKLY_BOX: readonly BoxId[] = ['caja0', 'caja0', 'caja1', 'caja1', 'caja2', 'caja2', 'caja3', 'caja3', 'caja4', 'caja4', 'caja4', 'caja4', 'caja4', 'caja4', 'caja4']
 export const BOOSTS = [['A', 10, 10_000], ['B', 25, 100_000], ['C', 50, 1_000_000]] as const

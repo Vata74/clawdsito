@@ -10,9 +10,11 @@ import { leftToAscend, WAVES_AREA } from './deep.ts'
 import { ALCHEMY, BANK, bankBoost, bankGoal, type Brew, BREW_NAMES, BREWS, brewOn, coolBoost, HARD, lastWave, TRAVEL_GIFTS, type TravelGift, ULTRA, type UltraMove, VOID, voidCost, WAVES, WAYS, WED } from './extras.ts'
 import { LOTTERY, roundEnds, ticketsOf } from './lottery.ts'
 import { type Artifact, ARTIFACT_NAMES, ARTIFACTS, cardBoost, cardName, CARDS_ALL, cardsOf, type Found as Finds, PIECES, SETS } from './finds.ts'
-import { befriendChance, fuseChance, PET, type PetKind, PETS, type Pet as Critter, SKILLS } from './pets.ts'
+import { ASCEND, befriendChance, fuseChance, PET, type PetKind, PETS, type Pet as Critter, SKILLS } from './pets.ts'
 import { GOALS, goalOf, goalsMet, GUILD, guildLevel, weekEnds, weekOf, RING_SHOP, SIGIL_TOP } from './guild.ts'
-import { BREED, HORSE, HORSES, horseText, levelCap } from './horse.ts'
+import { BREED, epicChance, EPICNESS, HORSE, HORSES, horseText, levelCap } from './horse.ts'
+import { careerOfWeek, WISH, WISHES, wishing } from './turns.ts'
+import { canAscendPet, comebackGift, foeOfDay } from './game.ts'
 import { CAREER_NAMES, CAREER_TOP, careerOf, CAREERS, nextMark, perkOf } from './careers.ts'
 import { CUP_KINDS, CUP_PAY, cupAt, CUPS, CUPS_ALL, cupsReady, cupsWon, ownsTitle, stepsDone, titleText } from './cups.ts'
 import { type Bet, BETS, betSizes, cardText, GIANT, giantSides, handOf, WHEEL } from './bets.ts'
@@ -36,7 +38,7 @@ import type { Done } from './play.ts'
 import { BUILD } from './version.ts'
 import { BOSS, calendarReady, choreAt, CHORES, choresOf, choresReady, daysLeft, JOIN, PRESENTS, seasonOf, starOf, TASKS, taskDone, TREE, treeArt, treeOf, XMAS_SHOP, xmasOf } from './xmas.ts'
 import type { Found } from './xmas.ts'
-import { agoText, asCrew, CREW_URL, ranking } from './crew.ts'
+import { agoText, asCrew, CREW_URL, ranking, type TableName, tableOf, TABLES } from './crew.ts'
 import type { Crew, PartyView } from './crew.ts'
 import { hasMoment, type Look, moment } from './clock.tsx'
 import { type Film, pair } from './mixer.tsx'
@@ -1828,6 +1830,7 @@ async function trade($: Dollar, act: string, args: Record<string, unknown> = {})
     playError = FULL
     $.ui.log(`clawdsito: game save failed: ${err}`)
   }
+  if (out?.berry) tell($, 'Encontró una baya épica, para el caballo.')
   if (playError && act !== 'respuesta') tell($, playError)
   if (out?.event && isEvent(out.event)) {
     tell($, `${nameOf()} ${isCalled(out.event) ? 'abrió' : 'encontró'}: ${EVENTS[out.event].label.toLowerCase()}. Tus amigos se pueden sumar: cuantos más, mejor el premio.`)
@@ -2043,6 +2046,10 @@ function questText(): string {
     case 'cambiar': return 'Hacer un cambio en el Taller'
     case 'entrenar': return `Entrenar y acertar ${n} veces`
     case 'cultivar': return `Plantar ${n} veces`
+    case 'ganarApuesta': return `Ganar ${n} apuestas`
+    case 'cocinar': return 'Cocinar un jugo'
+    case 'asalto': return 'Asaltar con tu gremio'
+    case 'convocar': return 'Llamar a un minijefe o a la arena'
   }
 }
 const questPrize = () => {
@@ -2157,6 +2164,7 @@ const friendOf = (id: number) => crew?.players.find(p => p.id === id)?.nick ?? '
 /** One request about the friends; what came back is kept and drawn. Resolves to an error to tell, or ''. */
 /** What the last request to the friends brought besides how they stand. */
 let crewOut: any = null
+let tableBy: TableName = 'nivel'
 async function askCrew($: Dollar, op: string, body: Record<string, unknown> = {}): Promise<string> {
   const got = await ask($, op, { seen, doing: crewDoing, ...body })
   if (typeof got === 'string') return got
@@ -2455,10 +2463,10 @@ async function goHorse($: Dollar, act: 'caballo' | 'entrenarCaballo' | 'zanahori
 async function goBreed($: Dollar, other: number) {
   const out = await trade($, 'criar', { other })
   if (!out) return
-  const text = out.won ? `El caballo subió al rango ${game.horse!.tier}` : 'La cría no salió'
+  const text = out.won ? `El caballo subió al rango ${game.horse!.tier}` : out.up ? `El caballo ganó ${out.up} de epicidad` : 'La cría no salió'
   void jot($, 'caballo', `${text}, con el de ${friendOf(other)}`, [], '')
-  tell($, out.won ? `¡${text}!` : `${text}. La próxima está más cerca.`)
-  react($, out.won ? or('confettiCine', 'startHop') : 'Dizzy')
+  tell($, `${out.won || out.up ? `¡${text}!` : `${text}. La próxima está más cerca.`}${out.won && out.up ? ` Además, +${out.up} de epicidad.` : ''}${out.berries > 0 ? ` Trajo ${out.berries} bayas épicas.` : ''}`)
+  react($, out.won || out.up ? or('confettiCine', 'startHop') : 'Dizzy')
   kick($)
 }
 let traveling = false
@@ -2468,6 +2476,20 @@ async function goBank($: Dollar, n: number) {
   if (!n || !(await trade($, 'banco', { n }))) return
   say($, n > 0 ? `guardé ${num(n)}` : `saqué ${num(-n)}`, '#efb154')
   kick($)
+}
+async function goWelcome($: Dollar) {
+  const out = await trade($, 'bienvenida')
+  if (!out) return
+  void jot($, 'premio', 'Premio por volver', [[out.text, 'cosa']], 'regalo')
+  tell($, `Premio por volver: ${out.text}.`)
+  react($, 'startHop')
+}
+async function goWish($: Dollar, id: string) {
+  const out = await trade($, 'desear', { id })
+  if (!out) return
+  if (out.won) void jot($, 'premio', 'Se cumplió un deseo', [[out.text, 'cosa']], 'estrella')
+  tell($, out.won ? `¡Se cumplió! ${out.text}.` : `Esta vez no se cumplió. Quedan ${WISH.potions} pociones.`)
+  react($, out.won ? or('confettiCine', 'startHop') : 'Dizzy')
 }
 async function goBrew($: Dollar, id: Brew) {
   await syncClock($)
@@ -2526,7 +2548,7 @@ async function goTravel($: Dollar) {
   react($, or('confettiCine', 'startHop'))
   kick($)
 }
-async function goPets($: Dollar, act: 'mimar' | 'adoptar' | 'pasear' | 'recibir' | 'fusionar', args: Record<string, unknown> = {}) {
+async function goPets($: Dollar, act: 'mimar' | 'adoptar' | 'pasear' | 'recibir' | 'fusionar' | 'ascenderMascota', args: Record<string, unknown> = {}) {
   await syncClock($)
   const out = await trade($, act, args)
   if (!out) return
@@ -2542,6 +2564,11 @@ async function goPets($: Dollar, act: 'mimar' | 'adoptar' | 'pasear' | 'recibir'
     say($, `+${num(out.coins)} monedas${got ? `, ${got}` : ''}`, '#77c3ab', 5000)
     react($, 'startHop')
   }
+  if (act === 'ascenderMascota') {
+    tell($, '¡Ascendió! A veces va a volver del paseo con otra mascota.')
+    react($, or('confettiCine', 'startHop'))
+  }
+  if (act === 'recibir' && out.brought) tell($, `¡Trajo ${PETS[out.brought as PetKind].one}! Mirá en Mascotas si se queda.`)
   if (act === 'fusionar') {
     tell($, out.won ? '¡La fusión salió! Subió de rango.' : 'La fusión no salió: quedó una sola.')
     react($, out.won ? or('confettiCine', 'startHop') : 'Dizzy')
@@ -3962,6 +3989,7 @@ export const register: Register = on => {
             e.surface !== 'terminal' && game.quiz.show && <Box flexDirection="row" columnGap={1.5} alignItems="center">{game.quiz.show.map(name => icon(name, 36))}</Box>,
             line(...game.quiz.options.map(option => button(`opcion-${option}`, option, () => answer($, option)))),
           ) : game.area >= 2 ? card(row('reloj', 'Entrenar', action('entrenar', 'entrenar', 'Entrenar', () => goTrain($)), 'Una pregunta fácil a cambio de experiencia')) : null}
+          {comebackCard()}
           {offerCard()}
           {questCard()}
           {feastCard()}
@@ -4306,9 +4334,11 @@ export const register: Register = on => {
             row('copa', 'Correr', action('carrera', 'correr', 'Correr', () => goRace($), true), 'Contra los caballos de tus amigos'),
             ...(raced ? raced.order.map((c, i) => row('', `${i + 1}º ${c.mine ? 'Tu caballo' : c.name}`, dim(`Nivel ${c.level}`))) : []),
           )}
-          {odds && title('Cría', waitOf(game, 'criar', now) > 0 ? `En ${clock(waitOf(game, 'criar', now))}` : 'Cada 12 horas')}
-          {odds && card(
-            dim(`Con el caballo de un amigo, de rango ${horse.tier} o más, sube al ${horse.tier + 1}: ${Math.round(odds[0] * 100)}% de chance. Va ${horse.tries} de ${odds[1]}; en el último sale seguro.`),
+          {title('Cría', waitOf(game, 'criar', now) > 0 ? `En ${clock(waitOf(game, 'criar', now))}` : 'Cada 12 horas')}
+          {card(
+            row('cereza', 'Epicidad', <Text weight="semibold">{`${horse.epic ?? 0}/${EPICNESS.top}`}</Text>, `Tenés ${num(game.berries)} ${game.berries === 1 ? 'baya épica' : 'bayas épicas'}: ${Math.round(100 * epicChance(horse, game.berries))}% de chance de que suba al criar. Si sube, gasta la mitad`),
+            dim('Mejora todo lo que da el caballo. Las bayas salen al criar, al recoger fruta y, a veces, peleando.'),
+            odds && dim(`Con el caballo de un amigo, de rango ${horse.tier} o más, sube al ${horse.tier + 1}: ${Math.round(odds[0] * 100)}% de chance. Va ${horse.tries} de ${odds[1]}; en el último sale seguro.`),
             ...mates.map(p => row(friendFace(p.id, 30), p.nick, waitOf(game, 'criar', now) > 0 ? null : button(`criar-${p.id}`, 'Criar', () => goBreed($, p.id)), `Rango ${p.horse}`)),
             mates.length === 0 && dim(crew ? 'Todavía ningún amigo tiene un caballo así.' : 'Entrá con tu cuenta en Amigos para criar.'),
           )}
@@ -4375,10 +4405,12 @@ export const register: Register = on => {
               )
             }),
             line(
+              ...pets.filter(p => canAscendPet(game, p)).map(p => button(`ascender-${p.id}`, `Ascender a ${PETS[p.kind].label.toLowerCase()} ${p.tier}`, () => goPets($, 'ascenderMascota', { id: p.id }))),
               petsHome() && button('recibir', 'Recibirlas', () => goPets($, 'recibir'), true),
               pets.some(p => !p.back) && button('pasear', 'Mandar de paseo', () => goPets($, 'pasear'), !petsHome()),
             ),
             dim('El paseo dura 4 horas y traen monedas y cajas. Fusionar junta dos del mismo rango en una mejor; si falla, queda una.'),
+            game.travels > 0 && dim(`Desde el rango ${ASCEND.tier}, una con habilidad puede ascender: la pierde, pero a veces vuelve del paseo con otra mascota.`),
           )}
           {pets.length === PET.most && title('Soltar')}
           {pets.length === PET.most && card(line(...pets.map(p => button(`soltar-${p.id}`, `${PETS[p.kind].label} ${p.tier}`, () => trade($, 'soltar', { id: p.id })))))}
@@ -4448,6 +4480,8 @@ export const register: Register = on => {
       if (game.bank === null) return stack2(title('Banco'), card(row('banco', 'Abrir una cuenta', game.epic >= BANK.price ? pay('abrir-banco', BANK.price, () => trade($, 'abrirBanco'), 'epica') : cost(BANK.price, 'epica'), 'Lo que se guarda da más experiencia al pelear, y se puede sacar cuando quieras')))
       const { bank } = game
       const part = (key: string, label: string, n: number) => button(key, label, () => goBank($, n))
+      const wanted = (value: string) => Number(value.replace(/[^\d]/g, ''))
+      const other = (key: string, submitLabel: string, onSubmit: (value: string) => unknown) => <Input key={key} label="Otra cantidad: " placeholder="Cuántas" submitLabel={submitLabel} onSubmit={async (value: string) => { await onSubmit(value) }} />
       return stack2(
         title('Banco'),
         card(
@@ -4457,8 +4491,11 @@ export const register: Register = on => {
         ),
         card(
           row('moneda', 'Guardar', game.coins > 0 ? line(part('guardar-mitad', 'La mitad', Math.ceil(game.coins / 2)), part('guardar-todo', 'Todo', game.coins)) : dim('Sin monedas')),
+          game.coins > 0 && other('banco-n', 'Guardar', value => { const n = wanted(value); return n > 0 && n <= game.coins ? goBank($, n) : tell($, n > 0 ? `Tenés ${num(game.coins)} monedas.` : 'Escribí cuántas monedas querés guardar.') }),
+        ),
+        bank > 0 && card(
           bank > 0 && row('moneda', 'Sacar', line(part('sacar-mitad', 'La mitad', -Math.ceil(bank / 2)), part('sacar-todo', 'Todo', -bank))),
-          <Input key="banco-n" label="Otra cantidad: " placeholder="Cuántas" submitLabel="Guardar" onSubmit={async (value: string) => { const n = Number(value.replace(/[^\d]/g, '')); if (n > 0 && n <= game.coins) await goBank($, n); else tell($, 'No alcanzan las monedas.') }} />,
+          bank > 0 && other('sacar-n', 'Sacar', value => { const n = wanted(value); return n > 0 && n <= game.bank! ? goBank($, -n) : tell($, n > 0 ? `En el banco hay ${num(game.bank!)}.` : 'Escribí cuántas monedas querés sacar.') }),
         ),
       )
     }
@@ -4531,7 +4568,7 @@ export const register: Register = on => {
           const mark = nextMark(level)
           const percent = (100 * perkOf(game, id)).toFixed(1).replace('.0', '').replace('.', ',')
           return card(
-            row(picture, label, null, how),
+            row(picture, label, id === careerOfWeek(now) ? good('+10% esta semana') : null, how),
             meter(`Nivel ${level}`, level === CAREER_TOP ? 1 : into, level === CAREER_TOP ? 1 : need, level === CAREER_TOP ? 'Completo' : `${num(into)}/${num(need)} XP`, '#d97757'),
             dim(level ? `${percent}% ${gives}` : `Por nivel, ${String(CAREERS[id].per).replace('.', ',')}% ${gives}`),
             mark && dim(`Nivel ${mark[0]}: +${mark[1]} monedas épicas`),
@@ -4653,18 +4690,36 @@ export const register: Register = on => {
         return row(picture, label, crew && game.epic >= BOON.price && left <= BOON.most - BOON.ms ? pay(`mejora-${kind}`, BOON.price, () => readCrew($, 'mejorar', { kind }), 'epica') : cost(BOON.price, 'epica'), left > 0 ? `${about}. Quedan ${clock(left)}` : about)
       })),
       !crew && dim('Hace falta entrar con tu cuenta, en Amigos.'),
+      title('Gratis para todos'),
+      card(
+        row('calendario', `Monstruo del día: ${foeOfDay(game.here, now).name}`, null, 'Al cazarlo da 25% más de monedas y experiencia. Cambia cada día y en cada área'),
+        row(CAREERS[careerOfWeek(now)].icon, `Oficio de la semana: ${CAREERS[careerOfWeek(now)].label}`, null, 'Aprende 10% más rápido, hasta el lunes'),
+      ),
+    )
+    /** What a player who had been away finds, one present a day. */
+    const comebackCard = () => {
+      if (!game.comeback || game.comeback.until <= now) return null
+      const it = comebackGift(game, now)
+      return callCard(row('regalo', '¡Qué bueno que volviste!', it ? button('bienvenida', 'Abrir', () => goWelcome($), true) : good('✓ Hoy ya está'), `${it ? `Hoy: ${it.label}. ` : ''}Esperas más cortas y el doble de hallazgos por ${clock(game.comeback.until - now)}`))
+    }
+    /** The wishes: from the daily prize on some days of the year, asked for on any. */
+    const wishCards = () => !game.wishes && !wishing(now) ? null : stack2(
+      title('Deseos', `Tenés ${num(game.wishes)}`),
+      dim(`${wishing(now) ? `Estos días, el premio diario trae ${WISH.daily}. ` : ''}Cada deseo es un intento. Si no se cumple, quedan ${WISH.potions} pociones.`),
+      card(...WISHES.map(w => row(w.icon, w.label, game.wishes ? button(`deseo-${w.id}`, 'Pedir', () => goWish($, w.id)) : null, `${String(Math.round(1000 * w.chance) / 10).replace('.', ',')}% de chance`))),
     )
     const party = partyNow(now)
     const feastCard = () => {
-      if (!party) return null
+      if (!party) return game.wishes || wishing(now) ? callCard(row('estrella', 'Deseos', button('ver-fiesta', 'Entrar', () => { bagTab = 'fiesta'; redraw() }, true), game.wishes ? `Tenés ${num(game.wishes)} para pedir` : 'Vienen con el premio diario')) : null
       const { n } = feastOf(game, party)
       return callCard(row(party.icon, party.label, button('ver-fiesta', 'Entrar', () => { bagTab = 'fiesta'; redraw() }, true), `${num(n)} ${party.token[n === 1 ? 0 : 1]}`))
     }
     const feastPage = () => {
-      if (!party) return stack2(title('Fiestas'), dim('Ahora no hay ninguna. Son Los enamorados en febrero, Pascua, La amistad en julio, La primavera en septiembre, Noche de brujas en octubre y Navidad.'))
+      if (!party) return stack2(wishCards(), title('Fiestas'), dim('Ahora no hay ninguna. Son Los enamorados en febrero, El aniversario en marzo, Pascua, La amistad en julio, Festival del caballo en agosto, La primavera en septiembre, Noche de brujas en octubre y Navidad.'))
       const feast = feastOf(game, party)
       const many = party.token[1]
       return stack2(
+        wishCards(),
         title(party.label, `Termina en ${clock(party.ends - now)}`),
         card(row(party.icon, `Tenés ${num(feast.n)} ${party.token[feast.n === 1 ? 0 : 1]}`, null, 'Aparecen al cazar, aventurarse, trabajar, cultivar, entrenar y cobrar misiones')),
         title('Cambiar'),
@@ -5088,6 +5143,13 @@ export const register: Register = on => {
             {mates.length + crew.asks.length === 0 && dim('Todavía no tenés amigos acá. Pasales tu apodo o agregalos con el suyo.')}
           </Box>
           {field('agregar', 'Agregar: ', 'Su apodo', 'Agregar', nick => readCrew($, 'agregar', { nick }))}
+          {mates.length > 0 && stack2(
+            title('Tabla', 'Entre tus amigos'),
+            card(
+              line(...(Object.keys(TABLES) as TableName[]).map(by => button(`tabla-${by}`, TABLES[by].label, () => { tableBy = by; redraw() }, by === tableBy))),
+              ...tableOf(crew, tableBy).map((p, i) => row(i < 3 ? 'copa' : '', `${i + 1}º ${p.id === crew!.me ? 'Vos' : p.nick}`, <Text weight={p.id === crew!.me ? 'semibold' : undefined}>{TABLES[tableBy].text(p)}</Text>)),
+            ),
+          )}
           {!open && game.area === 10 && title(DUO.name, 'De a dos')}
           {!open && game.area === 10 && (ready ? good('Estás listo. Tocá a un amigo para invitarlo.') : dim(`Cada uno necesita la espada y la armadura extremas y una llave de ${num(DUO.key)} monedas.`))}
         </Box>

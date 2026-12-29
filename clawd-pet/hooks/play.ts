@@ -16,6 +16,8 @@ import { brewOn, isBrew, isTravelGift, isUltra, VOID } from './extras.ts'
 import { isCalled } from './events.ts'
 import { betCap, GIANT, handOf, isBet, newTable, playBet, playTable } from './bets.ts'
 import { perkOf, practice } from './careers.ts'
+import { CAREER_UP, careerOfWeek } from './turns.ts'
+import { arrive, ascendPet, makeWish, welcome } from './game.ts'
 import { findThings } from './finds.ts'
 import { cashCups, ownsTitle } from './cups.ts'
 import { dyeCost, HAT_LIST, isColor, isHat, ownsHat, SKIN } from './looks.ts'
@@ -43,7 +45,7 @@ function refund(before: Game, after: Game | null, spent: Items, random: () => nu
 /** Una apuesta que terminó. `back` incluye lo apostado. */
 const settled = (paid: Game, bet: number, back: number, text: string): Done => {
   const after = tally({ ...paid, coins: paid.coins + back }, 'apuesta')
-  return { bet, back, text, game: back > bet ? tally(after, 'apuestaGanada') : after }
+  return { bet, back, text, game: back > bet ? advance(tally(after, 'apuestaGanada'), 'ganarApuesta', '') : after }
 }
 /** Las cartas y las piezas que aparecen peleando, al cobrar una misión o al vencer un dragón. */
 function gather(done: Done | null, act: string, random: () => number): Done | null {
@@ -64,7 +66,7 @@ function startled(done: Done | null, act: string, now: number, random: () => num
   return kind ? { ...done, oddity: kind, game: { ...done.game, odd: { kind, until: now + ODD_MS } } } : done
 }
 /** La experiencia de oficio que deja cada jugada. */
-function schooled(before: Game, done: Done | null, act: string, args: Record<string, unknown>): Done | null {
+function schooled(before: Game, done: Done | null, act: string, args: Record<string, unknown>, now: number): Done | null {
   if (!done) return null
   const n = amount(args.n)
   const [id, xp] = act === 'trabajar' ? ['trabajador', 12] as const
@@ -75,7 +77,7 @@ function schooled(before: Game, done: Done | null, act: string, args: Record<str
           : act === 'vender' ? ['mercader', Math.min(150, (Math.min(n, before.items[args.item as Item] ?? 0) * priceOf(args.item as Item)) / (40 * before.area ** 2))] as const
             : act === 'encantar' ? ['encantador', 25] as const
               : act === 'abrir' ? ['cajero', 20 * (1 + BOXES.indexOf(args.box as BoxId))] as const : ['cajero', 0] as const
-  const { game, rose } = practice(done.game, id, xp)
+  const { game, rose } = practice(done.game, id, id === careerOfWeek(now) ? xp * CAREER_UP : xp)
   return { ...done, game, ...(rose ? { rose } : {}) }
 }
 
@@ -89,7 +91,7 @@ export const stakeGiant = (game: Game, bet: unknown, now: number): Game | null =
   const paid = game.area >= GIANT.area ? stake(game, bet, now) : null
   return paid && tally(paid, 'apuesta')
 }
-export const winGiant = (game: Game, pot: number): Game => tally({ ...game, coins: game.coins + pot }, 'apuestaGanada')
+export const winGiant = (game: Game, pot: number): Game => advance(tally({ ...game, coins: game.coins + pot }, 'apuestaGanada'), 'ganarApuesta', '')
 
 const ACTS: Record<string, Act> = {
   cazar: outing('cazar'),
@@ -191,6 +193,9 @@ const ACTS: Record<string, Act> = {
   adoptar: (game, _, __, random) => befriend(game, random),
   pasear: (game, _, now) => some(walkPets(game, now)),
   recibir: (game, _, now, random) => welcomePets(game, now, random),
+  ascenderMascota: (game, { id }) => some(ascendPet(game, amount(id))),
+  bienvenida: (game, _, now) => welcome(game, now),
+  desear: (game, { id }, now, random) => makeWish(game, id, now, random),
   fusionar: (game, { a, b }, _, random) => fusePets(game, amount(a), amount(b), random),
   soltar: (game, { id }) => some(freePet(game, amount(id))),
   torneo: (game, { rivals }, now, random) => petContest(game, Array.isArray(rivals) ? rivals : [], now, random),
@@ -248,11 +253,17 @@ const ACTS: Record<string, Act> = {
   },
 }
 /** La jugada, o null si no se puede. */
-export function play(game: Game, act: string, args: Record<string, unknown>, now: number, random: () => number = Math.random): Done | null {
+export function play(before: Game, act: string, args: Record<string, unknown>, now: number, random: () => number = Math.random): Done | null {
   if (!Object.hasOwn(ACTS, act)) return null
+  const game = arrive(before, now)
   // lo que viene después cuenta igual, sea solo o en pareja
   const as = likeOf(act)
-  return startled(visited(gather(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), as, args), as, now, random), as, args), as, random), as, now, random), as, now, random)
+  return startled(visited(gather(foraged(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), as, args), as, now, random), as, args, now), act, args, random), as, random), as, now, random), as, now, random)
+}
+/** Las bayas épicas aparecen recogiendo y, muy de vez en cuando, peleando. */
+function foraged(done: Done | null, act: string, args: Record<string, unknown>, random: () => number): Done | null {
+  const chance = !done || done.died ? 0 : act === 'trabajar' && args.job === 'recoger' ? 0.08 : act === 'cazar' ? 0.003 : act === 'aventura' ? 0.03 : 0
+  return done && chance && done.game.horse && random() < chance ? { ...done, berry: 1, game: { ...done.game, berries: done.game.berries + 1 } } : done
 }
 export const likeOf = (act: string) => (act === 'cazarJuntos' ? 'cazar' : act)
 /** Lo que la jugada le suma a la misión; `mission` avisa que con esta quedó lista. */

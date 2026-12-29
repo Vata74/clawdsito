@@ -13,7 +13,7 @@ import type { LotteryView } from './lottery.ts'
 import type { BossView } from './xmas.ts'
 export const CREW_URL = 'https://roufiqhgiugmurwuxtqy.supabase.co/functions/v1/clawd'
 /** `friend` es falso para quien solo comparte una pelea: el amigo de un amigo. */
-export type Friend = { badge: string; back: string; wed: '' | 'si' | 'pide' | 'pedido'; id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; candy: boolean; title: string; travels: number; pet: string; petTier: number; horse: number; horseLevel: number; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
+export type Friend = { cups: number; badge: string; back: string; wed: '' | 'si' | 'pide' | 'pedido'; id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; candy: boolean; title: string; travels: number; pet: string; petTier: number; horse: number; horseLevel: number; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
 export type OpenDuel = { id: number; status: 'espera' | 'pelea'; mine: boolean; other: number; weapons: Weapon[]; picked: Weapon | ''; chosen: boolean; left: number }
 export type PastDuel = { id: number; other: number; hit: number; back: number; weapon: Weapon | ''; against: Weapon | ''; xp: number; coins: number }
 export type DuoFight = {
@@ -57,7 +57,7 @@ export function asCrew(raw: any): Crew | null {
     me: count(raw.me), nick: text(raw.nick, 20), name: text(raw.group.name, 30),
     players: raw.players.slice(0, 60).map((p: any) => ({
       id: count(p?.id), friend: p?.friend !== false, nick: text(p?.nick, 20), level: count(p?.level), area: count(p?.area), attack: count(p?.attack), defense: count(p?.defense),
-      life: count(p?.life), max: count(p?.max), ready: p?.ready === true, candy: p?.candy === true, title: text(p?.title, 20), travels: count(p?.travels), pet: text(p?.pet, 12), petTier: count(p?.petTier), horse: count(p?.horse), horseLevel: count(p?.horseLevel), can: p?.can === true, key: p?.key === true,
+      life: count(p?.life), max: count(p?.max), ready: p?.ready === true, candy: p?.candy === true, title: text(p?.title, 20), travels: count(p?.travels), pet: text(p?.pet, 12), petTier: count(p?.petTier), horse: count(p?.horse), horseLevel: count(p?.horseLevel), cups: count(p?.cups), can: p?.can === true, key: p?.key === true,
       name: text(p?.name, 12), badge: typeof p?.badge === 'string' && Object.hasOwn(BADGES, p.badge) ? p.badge : '', back: isBack(p?.back) ? p.back : '', color: isColor(p?.color) ? p.color : '', hat: isHat(p?.hat) ? p.hat : '', wed: ['si', 'pide', 'pedido'].includes(p?.wed) ? p.wed : '', doing: text(p?.doing, 40), ago: count(p?.ago), duelWait: count(p?.duelWait),
     })),
     asks: list(raw.asks).map((p: any) => ({ id: count(p?.id), nick: text(p?.nick, 20), mine: p?.mine === true })),
@@ -90,5 +90,16 @@ export function asCrew(raw: any): Crew | null {
 }
 /** Uno y sus amigos, del mejor al menos avanzado. */
 export const ranking = (crew: Crew) => crew.players.filter(p => p.friend).sort((a, b) => b.area - a.area || b.level - a.level || a.nick.localeCompare(b.nick))
+/** Las tablas: por qué se ordenan los amigos y qué se muestra. */
+export const TABLES = {
+  nivel: { label: 'Nivel', of: (p: Friend) => p.area * 10_000 + p.level, text: (p: Friend) => `Nivel ${p.level}, área ${p.area}` },
+  fuerza: { label: 'Fuerza', of: (p: Friend) => p.attack + p.defense, text: (p: Friend) => `${p.attack + p.defense}` },
+  caballo: { label: 'Caballo', of: (p: Friend) => p.horse * 1000 + p.horseLevel, text: (p: Friend) => (p.horse ? `Rango ${p.horse}, nivel ${p.horseLevel}` : 'Sin caballo') },
+  mascota: { label: 'Mascota', of: (p: Friend) => p.petTier, text: (p: Friend) => (p.petTier ? `Rango ${p.petTier}` : 'Sin mascota') },
+  viajes: { label: 'Viajes', of: (p: Friend) => p.travels, text: (p: Friend) => `${p.travels}` },
+  logros: { label: 'Logros', of: (p: Friend) => p.cups, text: (p: Friend) => `${p.cups}` },
+} as const
+export type TableName = keyof typeof TABLES
+export const tableOf = (crew: Crew, by: TableName) => crew.players.filter(p => p.friend).sort((a, b) => TABLES[by].of(b) - TABLES[by].of(a) || a.nick.localeCompare(b.nick))
 export const agoText = (ms: number) => (ms < 15 * 60_000 ? 'ahora' : ms < 3_600_000 ? `hace ${Math.floor(ms / 60_000)} min` : ms < 86_400_000 ? `hace ${Math.floor(ms / 3_600_000)} h` : `hace ${Math.floor(ms / 86_400_000)} d`)
 export type { DuoMove, Role }

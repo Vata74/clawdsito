@@ -39,12 +39,12 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/gremio` | El gremio: asaltar juntos y cobrar cada semana |
 | `/loteria`, `/loteria 3` | El pozo del día, y comprar boletos |
 | `/santevil` | Pegarle al jefe que comparten todos en Navidad |
-| `/banco` | Guarda monedas, que dan más experiencia |
+| `/banco` | Guarda y saca monedas; las guardadas dan más experiencia |
 | `/alquimia` | Pociones que mejoran a Clawd por dos horas |
 | `/retos` | La misión épica, el ultraentrenamiento, la cima y el vacío |
-| `/mejoras` | Mejoras que paga uno y aprovechan todos |
+| `/mejoras` | Mejoras que paga uno y aprovechan todos, el monstruo del día y el oficio de la semana |
 | `/codigo CLAWD` | Cobra un código de regalo |
-| `/fiesta` | La fiesta del momento: enamorados, Pascua, amistad, primavera o brujas |
+| `/fiesta` | La fiesta del momento (enamorados, aniversario, Pascua, amistad, caballo, primavera o brujas) y los deseos |
 | `/coleccion` | Las cartas de los monstruos y los artefactos |
 | `/minijefe`, `/arena` | Llaman a los amigos a pelear juntos |
 | `/mision` | Pide una misión, muestra cómo va o la cobra |

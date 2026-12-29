@@ -17,8 +17,10 @@ export function easter(year: number): number {
 type Party = { label: string; token: readonly [string, string]; icon: string; when: (year: number) => readonly [number, number] }
 export const PARTIES: Record<string, Party> = {
   amor: { label: 'Los enamorados', token: ['corazón', 'corazones'], icon: 'corazon', when: y => [at(y, 2, 10), at(y, 2, 18)] },
+  aniversario: { label: 'El aniversario', token: ['vela', 'velas'], icon: 'torta', when: y => [at(y, 3, 15), at(y, 3, 20)] },
   pascua: { label: 'Pascua', token: ['huevo', 'huevos'], icon: 'huevo', when: y => [easter(y) - 6 * DAY, easter(y) + 3 * DAY] },
   amistad: { label: 'La amistad', token: ['mate', 'mates'], icon: 'mate', when: y => [at(y, 7, 16), at(y, 7, 24)] },
+  caballos: { label: 'Festival del caballo', token: ['herradura', 'herraduras'], icon: 'herradura', when: y => [at(y, 8, 5), at(y, 8, 21)] },
   primavera: { label: 'La primavera', token: ['flor', 'flores'], icon: 'florcita', when: y => [at(y, 9, 17), at(y, 9, 25)] },
   brujas: { label: 'Noche de brujas', token: ['calabaza', 'calabazas'], icon: 'calabaza', when: y => [at(y, 10, 25), at(y, 11, 3)] },
 }

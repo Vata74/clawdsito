@@ -2,7 +2,8 @@
  * El caballo: se compra, se entrena con monedas, se cría con el de un amigo para subir de rango y corre
  * carreras. Corre también en el servidor. No importa nada de game.ts, que lo usa a él.
  */
-export type Horse = { tier: number; level: number; kind: HorseKind; tries: number }
+/** `epic`: la epicidad, de 0 a 100, que sube criando con bayas épicas. */
+export type Horse = { tier: number; level: number; kind: HorseKind; tries: number; epic?: number }
 export type HorseKind = keyof typeof HORSES
 /** Qué mejora cada tipo; `scale`, cuánto de la mejora entera le toca. */
 export const HORSES = {
@@ -16,14 +17,17 @@ const KINDS = Object.keys(HORSES) as HorseKind[]
 export const HORSE = { price: 500, top: 10, feed: 5 } as const
 /** La chance de subir a cada rango, desde el segundo, y en qué intento sale seguro. */
 export const BREED = [[1, 1], [0.6, 3], [0.3, 5], [0.15, 8], [0.1, 12], [0.06, 18], [0.04, 25], [0.03, 35], [0.02, 50]] as const
+/** Como en Epic RPG: cada punto mejora 0,5% lo que da el caballo, y cada 5 puntos, 4% lo que suma su rango. Pasados los 50 cuesta mucho más. */
+export const EPICNESS = { top: 100, soft: 50, half: 40 } as const
+export const epicChance = (horse: Horse, berries: number) => ((horse.epic ?? 0) >= EPICNESS.top ? 0 : (berries / (berries + EPICNESS.half)) * ((horse.epic ?? 0) >= EPICNESS.soft ? 0.2 : 1))
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
 export const levelCap = (tier: number) => 10 + 10 * tier
 export function asHorse(raw: any): Horse | null {
   const tier = Math.min(HORSE.top, count(raw?.tier))
-  return tier && Object.hasOwn(HORSES, raw.kind) ? { tier, kind: raw.kind, level: Math.min(levelCap(tier), Math.max(1, count(raw.level))), tries: count(raw.tries) } : null
+  return tier && Object.hasOwn(HORSES, raw.kind) ? { tier, kind: raw.kind, level: Math.min(levelCap(tier), Math.max(1, count(raw.level))), tries: count(raw.tries), ...(count(raw.epic) ? { epic: Math.min(EPICNESS.top, count(raw.epic)) } : {}) } : null
 }
 /** Cuánto suma, en partes de uno, para lo que mejora ese tipo. */
-export const horseBoost = (horse: Horse | null | undefined, kind: HorseKind) => (horse?.kind === kind ? (horse.level * (1.5 + 0.2 * horse.tier) * HORSES[kind].scale) / 100 : 0)
+export const horseBoost = (horse: Horse | null | undefined, kind: HorseKind) => (horse?.kind === kind ? (horse.level * (1.5 + 0.2 * horse.tier * (1 + 0.04 * Math.floor((horse.epic ?? 0) / 5))) * (1 + 0.005 * (horse.epic ?? 0)) * HORSES[kind].scale) / 100 : 0)
 export const horseText = (horse: Horse) => `+${(100 * horseBoost(horse, horse.kind)).toFixed(1).replace('.', ',').replace(',0', '')}% de ${HORSES[horse.kind].gives}`
 export const trainCost = (horse: Horse) => 300 * horse.level ** 3
 const kindFor = (random: () => number, not?: HorseKind) => { const all = KINDS.filter(k => k !== not); return all[Math.min(all.length - 1, Math.floor(random() * all.length))]! }

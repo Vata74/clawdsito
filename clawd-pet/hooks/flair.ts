@@ -16,6 +16,8 @@ export const BADGES: Record<string, Badge> = {
   album: { label: 'Álbum lleno', icon: 'carta', how: 'Juntar todas las cartas', has: g => cardsOf(g) >= CARDS_ALL },
   curioso: { label: 'Curioso', icon: 'mision', how: 'Resolver 10 cosas raras', has: count('raro', 10) },
   amor: { label: 'Enamorado', icon: 'corazon', how: 'En la fiesta de los enamorados', has: feast('amor') },
+  aniversario: { label: 'De aniversario', icon: 'torta', how: 'En la fiesta del aniversario', has: feast('aniversario') },
+  caballos: { label: 'Jinete', icon: 'herradura', how: 'En el festival del caballo', has: feast('caballos') },
   pascua: { label: 'De Pascua', icon: 'huevo', how: 'En la fiesta de Pascua', has: feast('pascua') },
   amistad: { label: 'Buen amigo', icon: 'mate', how: 'En la fiesta de la amistad', has: feast('amistad') },
   primavera: { label: 'Florecido', icon: 'florcita', how: 'En la fiesta de la primavera', has: feast('primavera') },

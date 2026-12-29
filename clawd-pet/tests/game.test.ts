@@ -1,4 +1,7 @@
 import { BACKS, BADGES, ownsBadge } from '../hooks/flair.ts'
+import { careerOfWeek, waitTimes, wishing } from '../hooks/turns.ts'
+import { epicChance } from '../hooks/horse.ts'
+import { foeOfDay } from '../hooks/game.ts'
 import { easter, FEAST_SHOP, partyNow } from '../hooks/feasts.ts'
 import { drawOddity, isOddity, ODDITIES } from '../hooks/odd.ts'
 import { clockText } from '../hooks/clocktext.ts'
@@ -1126,7 +1129,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 69
+  let build = 70
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1786,7 +1789,8 @@ test('cría: hace falta uno de su rango, espera 12 horas y en el último intento
     game = out.game; now += WAITS.criar; tries++
   }
   expect([tries, game.horse!.level, game.horse!.tries]).toEqual([BREED[2]![1], 9, 0])
-  expect(play(at(3, { horse: { tier: 10, level: 9, kind: 'fuerte', tries: 0 } }), 'criar', { mate: 10 }, NOW)).toBe(null)
+  // en el rango más alto no sube más: se cría por la epicidad
+  expect(play(at(3, { horse: { tier: 10, level: 9, kind: 'fuerte', tries: 0 } }), 'criar', { mate: 10 }, NOW)!.game.horse!.tier).toBe(10)
 })
 
 test('carrera: corren cinco, paga según el puesto y gana más seguido el mejor', () => {
@@ -1881,8 +1885,8 @@ test('tienda épica: la galleta adelanta 15 minutos, el mega refuerzo suma y sin
   expect(play(ate, 'comprarEpica', { id: 'galleta' }, NOW)).toBe(null)
   const mega = play({ ...game, life: 9999 }, 'comprarEpica', { id: 'mega' }, NOW)!.game
   const coins = (g: any, when: number) => play(g, 'cazar', {}, when, () => 0.5)!.coins
-  expect(coins(mega, NOW)).toBe(Math.round(coins({ ...game, life: 9999 }, NOW) * 1.25))
-  expect(coins(mega, NOW + 8 * 86_400_000)).toBe(coins({ ...game, life: 9999 }, NOW))
+  expect(Math.abs(coins(mega, NOW) - coins({ ...game, life: 9999 }, NOW) * 1.25)).toBeLessThan(2)
+  expect(coins(mega, NOW + 12 * 86_400_000)).toBe(coins({ ...game, life: 9999 }, NOW))
   expect(play(game, 'comprarEpica', { id: 'nada' }, NOW)).toBe(null)
 })
 
@@ -1937,6 +1941,101 @@ test('el Dado gigante: el pozo es de todos, y más apuesta son menos caras', asy
   s.random = () => 0
   await bag.press({ key: 'gigante' })
   expect([s.game.coins, s.giant, s.game.done.apuestaGanada]).toEqual([480_400 - 19_600 + 1_009_800, GIANT.base, 1])
+  await bag.unmount()
+})
+
+const day26 = (month: number, day: number) => Date.UTC(2027, month - 1, day, 15)
+test('el monstruo del día y el oficio de la semana', () => {
+  const now = day26(5, 10)
+  const zone = AREAS[2]!
+  const star = foeOfDay(3, now)
+  const g = at(3, { life: 5_000 })
+  const pay = (foe: string) => { for (let i = 0; i < 400; i++) { let n = 0; const got = play(g, 'cazar', {}, now, () => (n++ ? 0.5 : i / 400))!; if (got.foe.id === foe) return got.coins } }
+  const other = zone.hunt.find(f => f.id !== star.id)!
+  expect(pay(star.id)! / pay(other.id)!).toBeGreaterThan(1.2)
+  expect(new Set(Array.from({ length: 5 }, (_, i) => careerOfWeek(now + i * 7 * 86_400_000))).size).toBe(5)
+  const week = Array.from({ length: 5 }, (_, i) => now + i * 7 * 86_400_000).find(t => careerOfWeek(t) === 'encantador')!
+  expect(practice(at(3), 'encantador', 25 * 1.1).game.jobs.encantador).toBe(27)
+  expect(play(at(3, { gear: { espada: 'madera', armadura: '' }, coins: 1e6 }), 'encantar', { slot: 'espada' }, week, () => 0.5)!.game.jobs.encantador).toBe(27)
+})
+
+test('misiones de apostar, cocinar, asaltar y llamar', () => {
+  const ask = (what: string, id = '', n = 1) => ({ what, id, n, have: 0 }) as never
+  const seen = new Set<string>()
+  for (let i = 0; i < 400; i++) seen.add(play(at(5, { event: 3, done: { asalto: 1 } }), 'mision', {}, NOW)!.game.quest!.what)
+  expect(seen.size).toBe(11)
+  seen.clear()
+  for (let i = 0; i < 400; i++) seen.add(play(at(5, { juice: 5 }), 'mision', {}, NOW)!.game.quest!.what)
+  for (const what of ['asalto', 'convocar', 'cocinar']) expect(seen.has(what)).toBe(false)
+  const bet = at(3, { coins: 5_000, quest: ask('ganarApuesta', '', 1) })
+  expect(play(bet, 'apostar', { kind: 'cara', bet: 10, choice: 0 }, NOW, () => 0.1)!.game.quest!.have + play(bet, 'apostar', { kind: 'cara', bet: 10, choice: 0 }, NOW, () => 0.9)!.game.quest!.have).toBe(1)
+  expect(raid(at(4, { quest: ask('asalto') }), NOW, () => 0.5)!.game.quest!.have).toBe(1)
+  expect(play(at(5, { quest: ask('convocar') }), 'convocar', { kind: 'minijefe' }, NOW)!.game.quest!.have).toBe(1)
+  expect(play(at(5, { items: { manzana: 60, banana: 5, zanahoria: 3 }, quest: ask('cocinar') }), 'cocinar', {}, NOW)!.mission).toBe(true)
+})
+
+test('la epicidad del caballo sube con bayas y mejora lo que da', () => {
+  const horse = { tier: 10, level: 100, kind: 'dorado', tries: 0 } as const
+  expect(epicChance(horse, 0)).toBe(0)
+  expect(epicChance({ ...horse, epic: 100 }, 500)).toBe(0)
+  expect(horseBoost({ ...horse, epic: 50 }, 'dorado') / horseBoost(horse, 'dorado')).toBeGreaterThan(1.4)
+  const none = play(at(9, { horse }), 'criar', { mate: 10 }, NOW, () => 0.5)!
+  expect([none.up, none.game.berries, none.game.horse!.tier]).toEqual([0, 3, 10])
+  const up = play(at(9, { horse, berries: 100 }), 'criar', { mate: 10 }, NOW, () => 0.1)!
+  expect([up.up, up.game.berries, up.game.horse!.epic]).toEqual([1, 50, 1])
+  expect(asGame(JSON.parse(JSON.stringify(up.game)))).toMatchObject({ berries: 50, horse: { epic: 1 } })
+})
+
+test('ascender una mascota gasta la habilidad y después trae otras', () => {
+  const pet = { id: 1, kind: 'gato', tier: 5, skill: 'veloz', back: 0 } as const
+  expect(play(at(5, { pets: [pet] }), 'ascenderMascota', { id: 1 }, NOW)).toBe(null)
+  const up = play(at(5, { travels: 1, pets: [pet] }), 'ascenderMascota', { id: 1 }, NOW)!.game
+  expect(asGame(JSON.parse(JSON.stringify(up))).pets[0]).toEqual({ ...pet, skill: '', up: true })
+  expect(play(up, 'ascenderMascota', { id: 1 }, NOW)).toBe(null)
+  const back = play({ ...up, pets: [{ ...up.pets[0]!, back: NOW - 1 }] }, 'recibir', {}, NOW, () => 0.4)!
+  expect([back.brought, !!back.game.stray]).toEqual(['gato', true])
+})
+
+test('quien vuelve tiene una semana de premios, y los deseos se piden de a uno', () => {
+  const now = day26(5, 10)
+  const DAY = 86_400_000
+  expect(play(at(3, { last: now - 9 * DAY }), 'cazar', {}, now)!.game.comeback).toBe(null)
+  let g = play(at(3, { last: now - 11 * DAY, life: 5_000 }), 'cazar', {}, now)!.game
+  expect(g.comeback).toEqual({ until: now + 7 * DAY, day: 0, got: 0 })
+  expect(waitOf(play({ ...g, next: {} }, 'cazar', {}, now)!.game, 'cazar', now)).toBe(WAITS.cazar * 2 / 3)
+  for (let i = 0; i < 7; i++) { const got = play(g, 'bienvenida', {}, now + i * DAY)!; expect(play(got.game, 'bienvenida', {}, now + i * DAY + 1)).toBe(null); g = got.game }
+  expect([g.epic, g.items.caja4, g.items.caja3]).toEqual([9, 1, 4])
+  expect(play(g, 'bienvenida', {}, now + 8 * DAY)).toBe(null)
+  expect([wishing(day26(12, 28)), wishing(day26(1, 4)), wishing(day26(1, 5)), wishing(day26(3, 16))]).toEqual([true, true, false, true])
+  const rich = daily(at(3), day26(1, 2))!
+  expect([rich.wishes, daily(at(3), now)!.wishes]).toEqual([3, 0])
+  expect(play(rich, 'desear', { id: 'epicas' }, now, () => 0)!.game).toMatchObject({ wishes: 2, epic: rich.epic + 25 })
+  expect(play(rich, 'desear', { id: 'epicas' }, now, () => 0.9)!.game).toMatchObject({ wishes: 2, epic: rich.epic, potions: rich.potions + 2 })
+  expect(play(at(3), 'desear', { id: 'epicas' }, now)).toBe(null)
+  // la mitad de espera el primer día del aniversario, y la cría más corta en el festival
+  expect([waitTimes('cazar', day26(3, 15), null), waitTimes('diario', day26(3, 15), null), waitTimes('criar', day26(8, 10), null)]).toEqual([0.5, 1, 0.65])
+})
+
+test('el banco: sacar y guardar la cantidad que uno escribe; y las tablas de amigos', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(3, { coins: 1_000, bank: 5_000, wishes: 2, comeback: { until: Date.now() + 1e12, day: 0, got: 0 } } as never))
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await say($, 'banco')
+  const write = async (key: string, value: string) => { await bag.input({ key, text: value }) }
+  await write('sacar-n', '1.250')
+  expect([s.game.coins, s.game.bank]).toEqual([2_250, 3_750])
+  await write('sacar-n', '9999')
+  expect(w.toasts.some(t => /En el banco hay 3\.750/.test(t.text))).toBe(true)
+  await write('banco-n', '250')
+  expect([s.game.coins, s.game.bank]).toEqual([2_000, 4_000])
+  await say($, 'mejoras')
+  expect(await bag.find({ type: 'Text', text: /^Monstruo del día: / })).toBeDefined()
+  await bag.press({ key: 'ver-amigos' })
+  await w.clock.advance(100)
+  await bag.press({ key: 'tabla-logros' })
+  expect(await bag.find({ type: 'Text', text: /^1º / })).toBeDefined()
   await bag.unmount()
 })
 

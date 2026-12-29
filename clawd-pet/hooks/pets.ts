@@ -6,17 +6,19 @@ export const PETS = {
 export type PetKind = keyof typeof PETS
 export const SKILLS = { veloz: 'Veloz: tarda 3 horas en vez de 4', forzudo: 'Forzuda: trae 50% más monedas', olfato: 'Buen olfato: encuentra el doble de cajas' } as const
 export type Skill = keyof typeof SKILLS | ''
-/** `back`: cuándo vuelve del paseo, o 0 si está en casa. */
-export type Pet = { id: number; kind: PetKind; tier: number; skill: Skill; back: number }
+/** `back`: cuándo vuelve del paseo, o 0 si está en casa. `up`: ascendida, a veces vuelve con otra. */
+export type Pet = { id: number; kind: PetKind; tier: number; skill: Skill; back: number; up?: true }
 /** Una que apareció: `left` son los mimos que quedan antes de decidir. */
 export type Stray = { kind: PetKind; tier: number; love: number; food: number; left: number }
 export const PET = { most: 6, top: 10, trip: 4 * 3_600_000, fast: 3 * 3_600_000, chance: 0.12 } as const
+/** Ascender gasta la habilidad. Después, cada rango suma 10% de chance de que vuelva del paseo con otra mascota. */
+export const ASCEND = { tier: 5, per: 0.1 } as const
 const n0 = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
 const isKind = (k: unknown): k is PetKind => typeof k === 'string' && Object.hasOwn(PETS, k)
 const isSkill = (k: unknown): k is Skill => k === '' || (typeof k === 'string' && Object.hasOwn(SKILLS, k))
 const tierIn = (n: unknown) => Math.min(PET.top, Math.max(1, n0(n)))
 export const asPets = (raw: unknown): Pet[] => (Array.isArray(raw) ? raw : []).filter(p => isKind(p?.kind) && n0(p.id))
-  .map(p => ({ id: n0(p.id), kind: p.kind, tier: tierIn(p.tier), skill: isSkill(p.skill) ? p.skill : '' as Skill, back: n0(p.back) })).slice(0, PET.most)
+  .map(p => ({ id: n0(p.id), kind: p.kind, tier: tierIn(p.tier), skill: isSkill(p.skill) ? p.skill : '' as Skill, back: n0(p.back), ...(p.up === true ? { up: true as const } : {}) })).slice(0, PET.most)
 export const asStray = (s: any): Stray | null => (isKind(s?.kind) ? { kind: s.kind, tier: tierIn(s.tier), love: Math.min(100, n0(s.love)), food: Math.min(100, n0(s.food)), left: Math.min(5, n0(s.left)) } : null)
 const int = (from: number, to: number, random: () => number) => from + Math.floor(random() * (to - from + 1))
 export function newStray(random: () => number): Stray {

@@ -811,6 +811,21 @@ function beaten() {
   return out
 }
 
+/** Mareado después de perder: se bambolea con los ojos en cruz y dos signos de pregunta arriba. */
+function lost() {
+  const mark = (g, x, y, c) => art(g, x, y, ['.www.', 'ww.ww', '...ww', '..ww.', '.....', '..ww.'], { w: c })
+  return Array.from({ length: 24 }, (_, i) => {
+    const g = blank(), a = i / 24 * 2 * Math.PI, lean = Math.round(1.6 * Math.sin(a)), top = 24 + (i % 12 > 5 ? 1 : 0)
+    const head = body(g, { lean, top })
+    for (const x of [17, 25]) {
+      rect(g, x + 1 + lean, top + 2, 2, 2, C.skin)
+      for (const [j, k] of [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]]) dot(g, x + lean + j, top + 2 + k, C.eye)
+    }
+    for (const [n, c] of [[0, 'spark'], [1, 'sparkLight']]) mark(g, 13 + 9 * n + lean, Math.round(7 + 1.6 * Math.sin(2 * a + n * Math.PI)), c)
+    return { g, head }
+  })
+}
+
 /** Lo encontrado salta de los escombros por arriba de Clawd, que lo ataja con su salto oficial. */
 function loot(ore, { art: drawing, key }, ground) {
   return Array.from({ length: 16 }, (_, i) => {
@@ -897,6 +912,7 @@ DRAGONS.forEach((draw, i) => { for (const kind of ['Fight', 'Guard', 'Win']) CLI
 // el de Navidad: 21, para que los de las áreas que falten sigan la cuenta
 for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon21`] = { fps: 12, frames: round(O('dragon', ['gemLight', 'red', 'redDark', 'gemLight'], 1), kind), blocks: true }
 for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_rival`] = { fps: 12, frames: kind === 'Fight' ? beaten() : round(rival, kind), blocks: true }
+CLIPS.Lost = { fps: 12, frames: lost(), blocks: true }
 const WHERE = { tronco: GROUND.stump, epico: GROUND.stump, super: GROUND.stump, mega: GROUND.stump, hiper: GROUND.stump, ultra: GROUND.stump, pez: GROUND.pond, dorado: GROUND.pond, pezepico: GROUND.pond, rubi: GROUND.rocks }
 for (const [name, drawing] of Object.entries({ ...THINGS, moneda: ICONS.moneda })) CLIPS[`Loot_${name}`] = { fps: 12, frames: loot(name, drawing, WHERE[name] ?? (() => {})), blocks: true }
 
@@ -949,7 +965,7 @@ function runs(from, to, enc) {
 const sprites = {}, heads = {}, seen = {}
 // las animaciones de antes que ya no existen, o que ahora van en bloques
 for (const dir of ['frames', ...Object.keys(HATS).map(k => `frames-hat/${k}`)]) for (const name of fs.readdirSync(`${ROOT}/${dir}`))
-  if (/^(Hunt|Fight|Guard|Win|Loot)_/.test(name)) fs.rmSync(`${ROOT}/${dir}/${name}`, { recursive: true, force: true })
+  if (/^((Hunt|Fight|Guard|Win|Loot)_|Lost$)/.test(name)) fs.rmSync(`${ROOT}/${dir}/${name}`, { recursive: true, force: true })
 for (const [name, { fps, frames, blocks }] of Object.entries(CLIPS)) {
   const flat = frames.map(f => f.g.flat())
   const palette = [...new Set(flat.flat().filter(Boolean))]

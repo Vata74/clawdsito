@@ -1,3 +1,4 @@
+import { sceneryOf, scenerySvg } from '../hooks/scenery.ts'
 import { buyCool, cashBack, horseTop, payTask, supremeScore } from '../hooks/game.ts'
 import { COOL_SHOP, SUPREME } from '../hooks/extras.ts'
 import { pastTop, pastValue } from '../hooks/careers.ts'
@@ -1145,7 +1146,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 79
+  let build = 80
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -3262,4 +3263,49 @@ test('cada regalo se anima aunque sea igual al anterior, y la misión dice fabri
   }
   // una imagen repetida quedaría en su último cuadro
   expect([menu.size, menu.has(undefined as never), above.size]).toEqual([3, false, 3])
+})
+
+// --- 0.80 ---
+test('la animación que ven los amigos se compra con épicas y se cambia sin pagar de nuevo', () => {
+  const poor = at(3, { epic: 2 })
+  expect(play(poor, 'comprarAnimacion', { id: 'saludo' }, NOW)).toBe(null)
+  const one = play(at(3, { epic: 20 }), 'comprarAnimacion', { id: 'breakdance' }, NOW)!.game
+  expect([one.dance, one.dances, one.epic]).toEqual(['breakdance', ['breakdance'], 10])
+  expect([play(one, 'comprarAnimacion', { id: 'breakdance' }, NOW), play(one, 'animacion', { id: 'confeti' }, NOW), play(one, 'comprarAnimacion', { id: '__proto__' }, NOW)]).toEqual([null, null, null])
+  const still = play(one, 'animacion', { id: '' }, NOW)!.game
+  expect([still.dance, play(still, 'animacion', { id: 'breakdance' }, NOW)!.game.dance, still.epic]).toEqual(['', 'breakdance', 10])
+  expect([asGame({ dance: 'nada', dances: ['hula', 'nada'] }).dance, asGame({ dances: ['hula', 'nada'] }).dances, profileOf(one, NOW).dance]).toEqual(['', ['hula'], 'breakdance'])
+})
+test('animaciones en Personalizar y en la lista de amigos, y el fondo arriba del chat', async ($, on) => {
+  const mine = at(3, { epic: 30, back: 'noche', backs: ['noche'] })
+  const w = world(on, mine)
+  const s = server(on, w, mine)
+  s.beto = { ...s.beto, dance: 'confeti' } as never
+  await boot($)
+  await w.clock.advance(100)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
+  const arts = async (of: any): Promise<string[]> => (await of.findAll({ type: 'Svg' })).map((x: any) => x.props.source)
+  expect((await arts(band)).some(x => x.includes('#cfd6f5') && x.includes('mask'))).toBe(true)
+  await bag.press({ key: 'ver-look' })
+  await bag.press({ key: 'parte-animacion' })
+  // todas en la misma pantalla: ninguna pesa tanto como para dejarla vacía
+  const all = (await arts(bag)).filter(x => x.includes('keyTimes'))
+  expect(all.length).toBe(9)
+  for (const art of all) expect(art.length).toBeLessThan(40_000)
+  await bag.press({ key: 'comprar-animacion-hula' })
+  expect([s.game.dance, s.game.epic]).toEqual(['hula', 27])
+  await bag.press({ key: 'animacion-nada' })
+  expect(s.game.dance).toBe('')
+  await bag.press({ key: 'ver-amigos' })
+  await w.clock.advance(100)
+  expect((await arts(bag)).filter(x => x.includes('keyTimes')).length).toBe(1)
+})
+test('cada fondo es un paisaje con detalle, del tamaño pedido y liviano', () => {
+  for (const id of ['noche', 'bosque', 'mar', 'desierto', 'rosa', 'volcan', 'vacio']) for (const [w, h] of [[30, 30], [342, 31]] as const) {
+    const grid = sceneryOf(id, w, h)
+    expect([grid.length, grid.every(r => r.length === w && r.every(c => /^#[0-9a-f]{6}$/.test(c)))]).toEqual([h, true])
+    expect(new Set(grid.flat()).size).toBeGreaterThan(4)
+    expect(scenerySvg(id, w, h).length).toBeLessThan(12_000)
+  }
 })

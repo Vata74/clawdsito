@@ -54,7 +54,7 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/areas` | Lo que se desbloquea en cada área |
 | `/mision` | Pide una misión, muestra cómo va o la cobra |
 | `/navidad` | Regalos, árbol y calendario, del 1 de diciembre al 5 de enero |
-| `/personalizar` | Color, sombrero y nombre |
+| `/personalizar` | Color, sombrero, fondo, animación, insignia y nombre |
 | `/clawdsito help` | Todos los demás |
 
 ### Mascotas

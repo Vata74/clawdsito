@@ -5,7 +5,7 @@ import { mixed, shadeOf } from './looks.ts'
  * A clip of Clawd to play here: each frame a string of pairs, colour and length, that fill its rows from
  * left to right. The colours 'skin' and 'shade' take the one being mixed; a blank shows what is behind.
  */
-export type Film = { key: string; fps: number; loop: boolean; wide: number; floor: number; sky: string; ground: string; colors: string[]; frames: string[] }
+export type Film = { key: string; fps: number; loop: boolean; wide: number; colors: string[]; frames: string[] }
 type Bars = { color: string }
 type Mix = { part: number }
 type Reel = { film: Film; ms: number; at: number; color: string | undefined }
@@ -93,8 +93,7 @@ const Twin: ClientModule<Bars & { film: Film }, Reel> = ({ color, film }, surfac
   let x = 0
   for (let i = 0; i < frame.length; i += 2) {
     const run = frame.charCodeAt(i + 1) - CODE
-    const behind = rows.length <= film.floor ? film.sky : film.ground
-    rows.at(-1)!.push([frame[i] === ' ' ? behind : paint(film.colors[frame.charCodeAt(i) - CODE]!), run])
+    rows.at(-1)!.push([frame[i] === ' ' ? '' : paint(film.colors[frame.charCodeAt(i) - CODE]!), run])
     x += run
     if (x >= film.wide && i + 2 < frame.length) { rows.push([]); x = 0 }
   }

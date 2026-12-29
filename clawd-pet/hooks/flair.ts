@@ -37,4 +37,17 @@ export const BACKS: Record<string, { label: string; price: number; sky: string; 
   volcan: { label: 'Volcán', price: 8, sky: '#5a2320', ground: '#e0632f' },
   vacio: { label: 'Vacío', price: 12, sky: '#2b1744', ground: '#7a4fb0' },
 }
+/** Lo que hace Clawd en la lista de los amigos, en vez de quedarse quieto. */
+export const DANCES: Record<string, { label: string; price: number; clip: string }> = {
+  saludo: { label: 'Saludo', price: 3, clip: 'wave' },
+  hula: { label: 'Hula hula', price: 3, clip: 'hula' },
+  baile: { label: 'Baile', price: 5, clip: 'danceOnce' },
+  saltos: { label: 'Saltos', price: 5, clip: 'startHop' },
+  calma: { label: 'Meditación', price: 5, clip: 'meditate' },
+  compu: { label: 'Con la compu', price: 8, clip: 'laptop' },
+  breakdance: { label: 'Breakdance', price: 10, clip: 'breakSpin' },
+  confeti: { label: 'Confeti', price: 12, clip: 'confettiCine' },
+  brillo: { label: 'Brillo', price: 15, clip: 'sparkCine' },
+}
+export const isDance = (id: unknown): id is string => typeof id === 'string' && Object.hasOwn(DANCES, id)
 export const isBack = (id: unknown): id is string => typeof id === 'string' && Object.hasOwn(BACKS, id)

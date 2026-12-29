@@ -6,7 +6,7 @@ import {
   buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
   buyRing, buyTickets, freeTicket, chored, claimChores, meetMerchant, takeOffer, timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly,
 } from './game.ts'
-import { buyBack, buyFeast, isProvoked, partying, provoke, resolveOdd } from './game.ts'
+import { buyBack, buyDance, buyFeast, isProvoked, partying, provoke, resolveOdd } from './game.ts'
 import { ownsBadge } from './flair.ts'
 import { drawOddity, ODD_MS } from './odd.ts'
 import type { Company, Game, Job } from './game.ts'
@@ -285,6 +285,8 @@ const ACTS: Record<string, Act> = {
   elegir: (game, { i }, now, random) => (typeof i === 'number' ? resolveOdd(game, i, now, random) : null),
   insignia: (game, { id }) => (id === '' || ownsBadge(game, id) ? { game: { ...game, badge: id as string } } : null),
   comprarFondo: (game, { id }) => some(buyBack(game, id)),
+  comprarAnimacion: (game, { id }) => some(buyDance(game, id)),
+  animacion: (game, { id }) => (id === '' || game.dances.includes(id as string) ? { game: { ...game, dance: id as string } } : null),
   fondo: (game, { id }) => (id === '' || game.backs.includes(id as string) ? { game: { ...game, back: id as string } } : null),
   fiesta: (game, { id }, now) => some(buyFeast(game, id, now)),
   mision: (game, _, now, random) => some(takeQuest(game, now, random)),

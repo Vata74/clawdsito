@@ -1,4 +1,5 @@
-import { BACKS, BADGES, isBack, ownsBadge } from './flair.ts'
+import { scenerySvg, sceneryOf } from './scenery.ts'
+import { BACKS, BADGES, DANCES as NUMBERS, isBack, isDance, ownsBadge } from './flair.ts'
 import { FEAST_SHOP, feastOf, partyNow } from './feasts.ts'
 import { isOddity, ODDITIES } from './odd.ts'
 import { BOON, buyFeast, PROVOKE, WORLD, type Boon, type Provoked } from './game.ts'
@@ -227,15 +228,13 @@ function portrait(hat: string, color: string): string {
   return (portraits[key] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 11 30 30" shape-rendering="crispEdges">${groups}</svg>`)
 }
 
-/** That drawing with a sky and a floor behind. */
+/** That drawing with its landscape behind. */
 function backed(source: string, back: string): string {
-  const it = isBack(back) ? BACKS[back]! : null
   const box = /viewBox="([\d.-]+) ([\d.-]+) ([\d.-]+) ([\d.-]+)"[^>]*>/.exec(source)
-  if (!it || !box) return source
+  if (!isBack(back) || !box) return source
   const [x, y, w, h] = box.slice(1, 5).map(Number) as [number, number, number, number]
   const at = box.index + box[0].length
-  const floor = Math.round(h * 0.78)
-  return `${source.slice(0, at)}<rect x="${x}" y="${y}" width="${w}" height="${floor}" fill="${it.sky}"/><rect x="${x}" y="${y + floor}" width="${w}" height="${h - floor}" fill="${it.ground}"/>${source.slice(at)}`
+  return `${source.slice(0, at)}<g transform="translate(${x} ${y})">${scenerySvg(back, w, h)}</g>${source.slice(at)}`
 }
 
 // --- terminal sub-pixels: a cell is 2x2 of them, each half a column wide and half a row tall ---
@@ -538,29 +537,74 @@ function svg(name: string, flip: boolean): string {
 /** The same drawing as a picture of its own: the app reuses a picture it already showed, and one played once would stay on its last frame. */
 const anew = (source: string, id: number | string) => source.replace('<svg ', `<svg data-n="${id}" `)
 
+type Garb = { hat: string; color: string }
 /**
- * A fight, and then its end, on and on: the winner dances, and to the one who lost, beside their own dizzy Clawd.
+ * Some clips one after the other, on and on, as the inside of an SVG. Each frame says only when it shows, and each
+ * run of colour is one line: it weighs a third of what `svgOf` makes, for the drawings that hold many.
+ */
+function reel(clips: string[], look: Garb, step: number, begin = 0): string {
+  const shots = clips.flatMap(name => {
+    const c = clipOf(name)
+    const a = dressed(c.sp, look.hat, look.color)
+    return a.frames.slice(c.start, c.end + 1).filter((_, i) => i % step === 0).map(frame => ({ frame, colors: a.colors, ms: (step * 1000) / c.fps }))
+  })
+  const all = shots.reduce((ms, s) => ms + s.ms, 0)
+  let at = 0
+  return `<g transform="translate(0 .5)" stroke-width="1">${shots.map(({ frame, colors, ms }, i) => {
+    const [from, to] = [at / all, (at + ms) / all].map(t => +t.toFixed(4)) as [number, number]
+    at += ms
+    const lines: Record<number, string> = {}
+    for (let y = 0; y < CH; y++) for (let x = 0, end = 0; x < CW; x = end) {
+      const v = frame[y * CW + x]!
+      while (end < CW && frame[y * CW + end] === v) end++
+      if (v !== 255) lines[v] = `${lines[v] ?? ''}M${x} ${y}h${end - x}`
+    }
+    const body = Object.entries(lines).map(([v, d]) => `<path stroke="#${colors[+v]!.toString(16).padStart(6, '0')}" d="${d}"/>`).join('')
+    const last = i === shots.length - 1
+    const [values, times] = i === 0 ? ['visible;hidden', `0;${to}`] : last ? ['hidden;visible', `0;${from}`] : ['hidden;visible;hidden', `0;${from};${to}`]
+    return `<g visibility="${i ? 'hidden' : 'visible'}">${shots.length > 1 ? `<animate attributeName="visibility" values="${values}" keyTimes="${times}" dur="${Math.round(all)}ms" begin="${begin}ms" calcMode="discrete" repeatCount="indefinite"/>` : ''}${body}</g>`
+  }).join('')}</g>`
+}
+const reels: Record<string, string> = {}
+/** What a Clawd does in the friends' list, in its own colour and hat. */
+function dancing(dance: string, look: Garb): string {
+  const key = `${dance}|${look.hat}|${look.color}`
+  if (reels[key]) return reels[key]!
+  let step = 1
+  let out = reel([NUMBERS[dance]!.clip], look, step)
+  while (out.length > 24_000 && step < 4) out = reel([NUMBERS[dance]!.clip], look, ++step)
+  return (reels[key] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="3 6 34 34" shape-rendering="crispEdges">${out}</svg>`)
+}
+
+/**
+ * A fight, and then its end, on and on: who wins breakdances; to who loses, dizzy, the other jumps and throws confetti.
  * It turns by itself, for a menu scrolled down is not drawn again.
  */
-function encore(name: string, winner?: { hat: string; color: string }): string {
+function encore(name: string, winner?: Garb): string {
   const own = { hat: hatOn() ?? '', color: colorOn() }
   const key = `${name}|${own.hat}${own.color}${foeKey(name)}|${winner?.hat}${winner?.color}`
   if (svgCache[key]) return svgCache[key]!
-  const at = `begin="${Math.round(clipMs(name) + 700)}ms" fill="freeze"`
+  const ms = Math.round(clipMs(name) + 700)
+  const at = `begin="${ms}ms" fill="freeze"`
+  const fight = svg(name, false)
   const both = (step: number) => {
-    const act = (clip: string, look: { hat: string; color: string }, x: number, flip = false) => {
-      const c = { ...clipOf(clip), loop: true }
-      const source = svgOf(clip, flip, step, c, dressed(c.sp, look.hat, look.color))
-      return `<g transform="translate(${x - AX} 0)">${source.slice(source.indexOf('>') + 1, -'</svg>'.length)}</g>`
-    }
-    const end = winner ? act('Dizzy', own, 12) + act('danceOnce', winner, CW - 12, true) : act('danceOnce', own, CW / 2)
-    return svg(name, false).replace(/(<svg[^>]*>)(.*)<\/svg>$/s, (_, open, fight) =>
-      `${open}<g>${fight}<set attributeName="display" to="none" ${at}/></g><g display="none">${end}<set attributeName="display" to="inline" ${at}/></g></svg>`)
+    const act = (clips: string[], look: Garb, x: number, flip = false) => `<g transform="translate(${flip ? x + AX : x - AX} 0)${flip ? ' scale(-1 1)' : ''}">${reel(clips, look, step, ms)}</g>`
+    const end = winner ? act(['Lost'], own, 11) + act(['startHop', 'confettiCine'], winner, 32, true) : act(['breakSpin'], own, CW / 2)
+    return fight.replace(/(<svg[^>]*>)(.*)<\/svg>$/s, (_, open, first) =>
+      `${open}<g>${first}<set attributeName="display" to="none" ${at}/></g><g display="none">${end}<set attributeName="display" to="inline" ${at}/></g></svg>`)
   }
   let step = 1
   let out = both(step)
   while (out.length > 125_000 && step < 8) out = both(++step)
-  return (svgCache[key] = out.length > 125_000 ? svg(name, false) : out)
+  return (svgCache[key] = out.length > 125_000 ? fight : out)
+}
+
+/** A back, faint, along the lane where Clawd strolls, its pixels as big as Clawd's: it fades at the top and at both ends, so it has no edges. */
+function laneBack(back: string, width: number, height: number): string {
+  const [w, h] = [Math.ceil(width / DESKTOP_SCALE), Math.ceil(height / DESKTOP_SCALE)]
+  const fade = (id: string, along: string, list: [number, number][]) =>
+    `<linearGradient id="${id}" ${along}>${list.map(([at, alpha]) => `<stop offset="${at}" stop-color="#fff" stop-opacity="${alpha}"/>`).join('')}</linearGradient><mask id="${id}m"><rect width="${w}" height="${h}" fill="url(#${id})"/></mask>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges"><defs>${fade('u', 'x2="0" y2="1"', [[0, 0], [0.35, 0.5], [1, 0.6]])}${fade('e', '', [[0, 0], [0.15, 1], [0.85, 1], [1, 0]])}</defs><g mask="url(#em)"><g mask="url(#um)">${scenerySvg(back, w, h)}</g></g></svg>`
 }
 
 /** One clip for the menu to play itself while its colour is being mixed: the skin is left for it to paint. */
@@ -570,14 +614,20 @@ function filmOf(name: string, flip: boolean, back: string): Film {
   if (film?.key === key) return film
   const c = clipOf(name)
   const a = dressed(c.sp, hatOn(), '')
-  const behind = isBack(back) ? BACKS[back]! : { sky: '', ground: '' }
+  // the landscape goes into the frames themselves, its colours after Clawd's
+  const behind = isBack(back) ? sceneryOf(back, CW, SVG_ROWS, true) : null
+  const tones = [...new Set(behind?.flat() ?? [])]
   const draw = (frame: Uint8Array) => {
-    let out = pair(-1, CW).repeat(-svgTop())
-    for (let y = 0; y < CH; y++) {
-      const at = (x: number) => { const from = flip ? 2 * BODY_LEFT + 23 - x : x; return from < 0 || from >= CW ? 255 : frame[y * CW + from]! }
+    let out = ''
+    for (let y = svgTop(); y < CH; y++) {
+      const at = (x: number) => {
+        const from = flip ? 2 * BODY_LEFT + 23 - x : x
+        const own = y < 0 || from < 0 || from >= CW ? 255 : frame[y * CW + from]!
+        return own !== 255 ? own : behind ? a.colors.length + tones.indexOf(behind[y - svgTop()]![x]!) : -1
+      }
       for (let x = 0, end = 0; x < CW; x = end) {
         while (end < CW && at(end) === at(x)) end++
-        out += pair(at(x) === 255 ? -1 : at(x), end - x)
+        out += pair(at(x), end - x)
       }
     }
     return out
@@ -586,8 +636,8 @@ function filmOf(name: string, flip: boolean, back: string): Film {
   const shoot = () => a.frames.slice(c.start, c.end + 1).filter((_, i) => i % step === 0).map(draw)
   let frames = shoot()
   while (frames.join('').length > 80_000 && step < 8) { step++; frames = shoot() }
-  const colors = a.colors.map(n => { const hex = `#${n.toString(16).padStart(6, '0')}`; return SKIN_TONES[hex] ?? hex })
-  return (film = { key, fps: c.fps / step, loop: c.loop, wide: CW, floor: Math.round(SVG_ROWS * 0.78), sky: behind.sky, ground: behind.ground, colors, frames })
+  const colors = a.colors.map(n => { const hex = `#${n.toString(16).padStart(6, '0')}`; return SKIN_TONES[hex] ?? hex }).concat(tones)
+  return (film = { key, fps: c.fps / step, loop: c.loop, wide: CW, colors, frames })
 }
 
 // --- what Clawd does when: the app's own clips, scheduled the way clawd-quest does ---
@@ -601,6 +651,7 @@ function clipOf(name: string): Clip {
   if (name === 'stand') return { sp: 'Swaying', start: 0, end: 0, fps: 1, loop: true }
   const last = (sp: string) => anim(sp).frames.length - 1
   if (name === 'glance') return { sp: 'Turning', start: 5, end: 10, fps: 14, loop: false } // eyes to the way it is facing
+  if (name === 'breakSpin') return { sp: 'BreakDancing', start: 14, end: 80, fps: 14, loop: false } // the steps, the handstand, the spin and the jump
   if (name === 'laptop') return { sp: 'Laptop', start: 2, end: 33, fps: 12, loop: true }
   if (name === 'desktop') return { sp: 'Desktop', start: 2, end: 75, fps: 12, loop: true }
   if (GAME_SPRITES[name]) return { sp: name, start: 0, end: last(name), fps: anim(name).fps, loop: false }
@@ -2190,7 +2241,7 @@ let crewMovedAt = 0 // when the shared fight last changed
 let naming = false // the menu's name field is open
 const TWIN_PX = 86
 const [TWIN_COLUMNS, TWIN_ROWS] = [10.24, 4.3] // the same, in the panel's cells
-let lookPart: 'color' | 'sombreros' | 'fondo' | 'insignia' | 'nombre' = 'color'
+let lookPart: 'color' | 'sombreros' | 'fondo' | 'animacion' | 'insignia' | 'nombre' = 'color'
 let tryTimer: Timer | undefined
 let crewDoing = '' // what Clawd did last, for the friends to see
 let copied = false // Google's code is on the clipboard
@@ -2340,7 +2391,7 @@ function takeNews($: Dollar, before: Crew | null, old: Seen, level: number) {
       const p = crew!.players.find(p => p.id === d.other)
       foeLook = p ? { hat: p.hat, color: p.color } : null
     }
-    if (d) act($, d.hit > d.back ? 'Win_rival' : d.hit < d.back ? 'Fight_rival' : 'Guard_rival', d.hit > d.back ? or('confettiCine', 'startHop') : d.hit < d.back ? 'Dizzy' : undefined, 'en duelo…', () => {
+    if (d) act($, d.hit > d.back ? 'Win_rival' : d.hit < d.back ? 'Fight_rival' : 'Guard_rival', d.hit > d.back ? 'breakSpin' : d.hit < d.back ? 'Lost' : undefined, 'en duelo…', () => {
       say($, d.hit > d.back ? `¡gané! +${num(d.coins)} monedas` : d.hit < d.back ? 'uf, me ganó' : 'empatamos', d.hit < d.back ? '#e06c5a' : '#77c3ab', 5000)
       leveled($, level)
     })
@@ -3675,10 +3726,16 @@ export const register: Register = on => {
       rangeRight = Math.max(0, Math.min(DESKTOP_RANGE, total - textCells(readout) - petCells - 2 - BAG_CELLS))
       keepInRange()
       desktop = { at: Math.round(x), caption: captionText() }
+      const [laneWide, laneTall] = [(rangeRight + petCells) * DESKTOP_CELL_PX, hudRows.length > 0 ? Math.round(LANE_PX * 1.7) : LANE_PX]
       // the lane where Clawd strolls: beside the one text row, or beside the whole block with hud-pane's rows
       const lane = (
         <Box position="relative" flexGrow={1} flexShrink={1} minWidth={0}>
           <Svg source={LANE_SPACER} alt="" width={1} height={LANE_PX} />
+          {isBack(game.back) && (
+            <Box position="absolute" top={0} bottom={0} left={0} alignItems="flex-end" overflow="hidden">
+              <Svg source={laneBack(game.back, laneWide, laneTall)} alt="" width={laneWide} height={laneTall} />
+            </Box>
+          )}
           {/* the frame stands on the lane's bottom and rises above it: spilling below would give the card something to scroll */}
           <Box position="absolute" top={0} bottom={0} left={Math.round(x)} alignItems="flex-end" justifyContent="center" overflow="visible">
             <Svg key={`pet-${playing}-${playingAt}`} source={anew(svg(playing, facing < 0), playingAt)} alt={`${nameOf()}: ${caption}`} width={petPx} height={Math.round(SVG_ROWS * scale)} />
@@ -3905,6 +3962,12 @@ export const register: Register = on => {
       if (e.surface === 'terminal') return null
       const { Svg } = $.ui.resolve(e)
       return <Svg source={backed(portrait(hat, color), back)} alt="" width={size} height={size} />
+    }
+    /** A Clawd as its friends see it: doing what it was bought, or still. */
+    const friendly = (p: Garb & { back: string; dance: string }, size: number) => {
+      if (e.surface === 'terminal' || !isDance(p.dance)) return face(p.hat, p.color, size, p.back)
+      const { Svg } = $.ui.resolve(e)
+      return <Svg source={backed(dancing(p.dance, p), p.back)} alt="" width={size} height={size} />
     }
     /** The very clip Clawd is playing above the prompt. */
     const twin = () => {
@@ -4352,6 +4415,14 @@ export const register: Register = on => {
       ...Object.entries(BACKS).map(([id, b]) => row(face(hatOn() ?? '', colorOn(), 36, id), b.label,
         game.back === id ? good('✓ En uso') : game.backs.includes(id) ? button(`fondo-${id}`, 'Usar', () => trade($, 'fondo', { id })) : game.epic >= b.price ? pay(`comprar-fondo-${id}`, b.price, () => trade($, 'comprarFondo', { id }), 'epica') : cost(b.price, 'epica'))),
     )
+    const dancePart = () => {
+      const own = { hat: hatOn() ?? '', color: colorOn(), back: game.back }
+      return stack2(title('Animación', 'La ven tus amigos'), card(
+        row(friendly({ ...own, dance: '' }, 44), 'Quieto', game.dance ? button('animacion-nada', 'Usar', () => trade($, 'animacion', { id: '' })) : good('✓ En uso')),
+        ...Object.entries(NUMBERS).map(([id, it]) => row(friendly({ ...own, dance: id }, 44), it.label,
+          game.dance === id ? good('✓ En uso') : game.dances.includes(id) ? button(`animacion-${id}`, 'Usar', () => trade($, 'animacion', { id })) : game.epic >= it.price ? pay(`comprar-animacion-${id}`, it.price, () => trade($, 'comprarAnimacion', { id }), 'epica') : cost(it.price, 'epica'))),
+      ))
+    }
     const badgePart = () => {
       const all = Object.entries(BADGES)
       const own = all.filter(([id]) => ownsBadge(game, id))
@@ -4366,8 +4437,8 @@ export const register: Register = on => {
     }
     const looks = () => (
       <Box flexDirection="column" rowGap={1}>
-        {line(...([['color', 'Color'], ['sombreros', 'Sombreros'], ['fondo', 'Fondo'], ['insignia', 'Insignia'], ['nombre', 'Nombre']] as const).map(([part, label]) => button(`parte-${part}`, label, () => { lookPart = part; $.ui.invalidate('ui.render') }, lookPart === part)))}
-        {lookPart === 'color' ? colorPart() : lookPart === 'sombreros' ? hatPart() : lookPart === 'fondo' ? backPart() : lookPart === 'insignia' ? badgePart() : namePart()}
+        {line(...([['color', 'Color'], ['sombreros', 'Sombreros'], ['fondo', 'Fondo'], ['animacion', 'Animación'], ['insignia', 'Insignia'], ['nombre', 'Nombre']] as const).map(([part, label]) => button(`parte-${part}`, label, () => { lookPart = part; $.ui.invalidate('ui.render') }, lookPart === part)))}
+        {lookPart === 'color' ? colorPart() : lookPart === 'sombreros' ? hatPart() : lookPart === 'fondo' ? backPart() : lookPart === 'animacion' ? dancePart() : lookPart === 'insignia' ? badgePart() : namePart()}
       </Box>
     )
 
@@ -5660,7 +5731,7 @@ export const register: Register = on => {
               <Text weight="bold" color={won ? 'success' : lost ? 'error' : undefined}>{won ? 'Ganaste el duelo' : lost ? 'Perdiste el duelo' : 'Empate'}</Text>
               {closer('cerrar-duelo', () => { duelOver = null; redraw() })}
             </Box>,
-            scene(won ? 'Win_rival' : lost ? 'Fight_rival' : 'Guard_rival', `duelo-${over.id}`, 240, 30, won ? encore('Win_rival') : lost && winner ? encore('Fight_rival', winner) : undefined),
+            scene(won ? 'Win_rival' : lost ? 'Fight_rival' : 'Guard_rival', `duelo-${over.id}`, 240, 40, won ? encore('Win_rival') : lost && winner ? encore('Fight_rival', winner) : undefined),
             versus(corner(me, myName, arm(over.weapon), won ? 'success' : undefined, over.hit), corner(rivalOf(over.other), friendOf(over.other), arm(over.against), lost ? 'success' : undefined, over.back)),
             won && <Box flexDirection="row" justifyContent="center" alignItems="center" columnGap={1}>{icon('moneda', 18)}<Text size="footnote" weight="semibold">{`+${num(over.coins)}`}</Text><Text size="footnote" weight="semibold">{`+${num(over.xp)} XP`}</Text></Box>,
           )
@@ -5762,7 +5833,7 @@ export const register: Register = on => {
             {crewError !== '' && <Text color="warning">{crewError}</Text>}
             {giftFor === p.id ? giftCard(p) : [
               <Box flexDirection="column" alignItems="center" rowGap="xs">
-                {face(p.hat, p.color, 88, p.back)}
+                {friendly(p, 88)}
                 <Box flexDirection="row" columnGap={1} alignItems="center">{p.badge && icon(BADGES[p.badge]!.icon, 20)}<Text size="heading" weight="bold">{p.nick}</Text></Box>
                 {p.badge && dim(`Insignia: ${BADGES[p.badge]!.label}`)}
                 <Text size="footnote" dimColor>{`${p.title ? `${p.title}. ` : ''}Nivel ${p.level}, área ${p.area}${p.travels ? `, ${p.travels} ${p.travels === 1 ? 'viaje' : 'viajes'}` : ''}`}</Text>
@@ -5791,7 +5862,7 @@ export const register: Register = on => {
       if (shownFriend) return friendPage(shownFriend)
       const friendRow = (p: Crew['players'][number]) => press(`amigo-${p.id}`, `${p.nick}, nivel ${p.level}, área ${p.area}`, () => { friendOn = p.id; giftFor = dropFor = 0; redraw() }, (
         <Box flexDirection="column" width="100%" paddingX="sm" paddingY="xs" borderStyle="round" borderColor="promptBorder">
-          {row(face(p.hat, p.color, 40, p.back), p.nick, status(p), `Nivel ${p.level}, área ${p.area}`)}
+          {row(friendly(p, 44), p.nick, status(p), `Nivel ${p.level}, área ${p.area}`)}
         </Box>
       ))
       return (

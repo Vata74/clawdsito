@@ -11,6 +11,8 @@ import { ownsBadge } from './flair.ts'
 import { drawOddity, ODD_MS } from './odd.ts'
 import type { Company, Game, Job } from './game.ts'
 import { canHard } from './game.ts'
+import { faceEternal, forgeEternal, openEternal, strikeEternal } from './deep.ts'
+import { isBlow } from './eternity.ts'
 import { ascend, brew, moveBank, openBank, openVoid, payWaves, ultraTrain, wave } from './deep.ts'
 import { brewOn, isBrew, isTravelGift, isUltra, VOID } from './extras.ts'
 import { isCalled } from './events.ts'
@@ -184,6 +186,10 @@ const ACTS: Record<string, Act> = {
   oleada: (game, _, now, random) => wave(game, now, random),
   retirarse: game => (game.waves ? payWaves(game) : null),
   vacio: game => some(openVoid(game)),
+  abrirEterno: (game, _, now) => some(openEternal(game, now)),
+  pelearEterno: (game, _, now) => some(faceEternal(game, now)),
+  golpeEterno: (game, { move }, _, random) => (isBlow(move) ? strikeEternal(game, move, random) : null),
+  forjar: (game, { slot, n }, _, random) => (slot === 'espada' || slot === 'armadura' ? forgeEternal(game, slot, Math.min(10, amount(n)), random) : null),
   ascender: game => some(ascend(game)),
   boletos: (game, { n }, now) => (amount(n) ? some(buyTickets(game, amount(n), now)) : null),
   trueque: (game, _, now) => takeOffer(game, now),

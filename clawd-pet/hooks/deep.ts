@@ -2,6 +2,7 @@
 import { CAREER_NAMES, CAREER_TOP, careerOf } from './careers.ts'
 import { ALCHEMY, BANK, BREWS, type Brew, lastWave, ULTRA, type UltraMove, VOID, voidCost, waveForce, wavePrize } from './extras.ts'
 import { addItems, attackOf, defenseOf, type Game, has, learn, maxLife, rested, tally, trainXp, travelXp, waitOf } from './game.ts'
+import { type Blow, blow, beast, ETERNAL, eternalLife, eternalOf, forge, MILESTONE, openCost, type Slot2 } from './eternity.ts'
 import { AREAS } from './world.ts'
 import type { Item, Items } from './world.ts'
 
@@ -62,3 +63,28 @@ export function openVoid(game: Game): Game | null {
 /** Los que le faltan llevar al máximo para ascender. */
 export const leftToAscend = (game: Game) => CAREER_NAMES.filter(id => careerOf(game, id).level < CAREER_TOP)
 export const ascend = (game: Game): Game | null => (!game.ascended && game.travels > 0 && !leftToAscend(game).length ? { ...game, ascended: true, epic: game.epic + 50 } : null)
+
+// --- la ETERNIDAD ---
+export function openEternal(game: Game, now: number): Game | null {
+  const e = eternalOf(game)
+  if (!e || e.until > now || e.flames < openCost(e)) return null
+  return tally({ ...game, eternal: { ...e, flames: e.flames - openCost(e), until: now + ETERNAL.open } }, 'eternidad')
+}
+/** Empezar una pelea gasta la espera, se gane o no. */
+export function faceEternal(game: Game, now: number): Game | null {
+  const e = eternalOf(game)
+  if (!e || e.fight || e.until <= now || e.n >= ETERNAL.top || waitOf(game, 'eterno', now) > 0) return null
+  return rested({ ...game, eternal: { ...e, fight: { hp: beast(e.n).hp, life: eternalLife(e), text: '' } } }, 'eterno', now)
+}
+export function strikeEternal(game: Game, move: Blow, random: () => number): { game: Game; end: 'sigue' | 'gana' | 'pierde'; flames: number; epic: number } | null {
+  const out = game.eternal && blow(game.eternal, move, random)
+  if (!out) return null
+  const epic = out.end === 'gana' && out.eternal.n % MILESTONE.each === 0 ? MILESTONE.epic : 0
+  const next = { ...game, epic: game.epic + epic, eternal: out.eternal }
+  return { end: out.end, flames: out.flames, epic, game: out.end === 'gana' ? tally(next, 'eterno') : next }
+}
+export function forgeEternal(game: Game, slot: Slot2, times: number, random: () => number): { game: Game; tries: number; moved: number } | null {
+  const e = eternalOf(game)
+  const out = e && forge(e, slot, times, random)
+  return out && { tries: out.tries, moved: out.moved, game: { ...game, eternal: out.eternal } }
+}

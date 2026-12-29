@@ -42,6 +42,7 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/banco` | Guarda y saca monedas; las guardadas dan más experiencia |
 | `/alquimia` | Pociones que mejoran a Clawd por dos horas |
 | `/retos` | La misión épica, el ultraentrenamiento, la cima y el vacío |
+| `/eternidad` | Los dragones eternos y su equipo, después de vencer dos veces en la cima |
 | `/mejoras` | Mejoras que paga uno y aprovechan todos, el monstruo del día y el oficio de la semana |
 | `/codigo CLAWD` | Cobra un código de regalo |
 | `/fiesta` | La fiesta del momento (enamorados, aniversario, Pascua, amistad, caballo, primavera o brujas) y los deseos |

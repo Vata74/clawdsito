@@ -7,6 +7,7 @@ import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 import { CANDY, leastIn, dungeonOf, mostIn } from './dragons.ts'
 import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent, isMeet, meetChance, phraseOf, saidRight } from './events.ts'
 import { leftToAscend, WAVES_AREA } from './deep.ts'
+import { beast, type Blow, BLOWS, canForge, ETERNAL, ETERNAL_WINS, eternalBoost, eternalHit, eternalLife, eternalOf, forgeCost, forgeOdds, MILESTONE, openCost, setTier, tierOfStep } from './eternity.ts'
 import { ALCHEMY, BANK, bankBoost, bankGoal, type Brew, BREW_NAMES, BREWS, brewOn, coolBoost, HARD, lastWave, TRAVEL_GIFTS, type TravelGift, ULTRA, type UltraMove, VOID, voidCost, WAVES, WAYS, WED } from './extras.ts'
 import { LOTTERY, roundEnds, ticketsOf } from './lottery.ts'
 import { type Artifact, ARTIFACT_NAMES, ARTIFACTS, cardBoost, cardName, CARDS_ALL, cardsOf, type Found as Finds, PIECES, SETS } from './finds.ts'
@@ -1729,7 +1730,7 @@ const COMMANDS = [
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
-  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['mejoras', 'Mejoras para todos los que juegan'], ['fiesta', 'La fiesta del momento'], ['codigo', 'Usa un código de regalo'], ['banco', 'Guarda monedas, que dan más experiencia'], ['alquimia', 'Prepara pociones que mejoran a Clawd por dos horas'], ['retos', 'La misión épica, el ultraentrenamiento, la cima y el vacío'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas de los monstruos y los artefactos'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
+  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['mejoras', 'Mejoras para todos los que juegan'], ['eternidad', 'Los dragones eternos'], ['fiesta', 'La fiesta del momento'], ['codigo', 'Usa un código de regalo'], ['banco', 'Guarda monedas, que dan más experiencia'], ['alquimia', 'Prepara pociones que mejoran a Clawd por dos horas'], ['retos', 'La misión épica, el ultraentrenamiento, la cima y el vacío'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas de los monstruos y los artefactos'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
 ] as const
 
 // 'partida' and 'game' are where the first version of the game kept its save: read once, then left
@@ -1941,7 +1942,7 @@ async function goTrip($: Dollar, kind: 'cazar' | 'aventura', together = false): 
   const drop = listItems(items)
   const found = Object.keys(items)[0]
   void jot($, kind === 'cazar' ? 'batalla' : 'aventura', died ? `Cayó contra ${foe.name}` : `Venció a ${foe.name}`, [
-    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), out.epic && (['+1 épica', 'cosa'] as Bit), ...itemBits(items), ...foundBits(out.found)]),
+    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), out.epic && (['+1 épica', 'cosa'] as Bit), out.flames && ([`+${out.flames} ${out.flames === 1 ? 'llama' : 'llamas'}`, 'cosa'] as Bit), ...itemBits(items), ...foundBits(out.found)]),
   ])
   act($, `${kind === 'cazar' ? 'Hunt' : 'Win'}_${foe.id}`, died ? 'Dizzy' : found ? `Loot_${found}` : 'startHop', kind === 'cazar' ? 'cazando…' : 'de aventura…', () => {
     say($, died ? 'uf, me ganó' : `+${num(coins)} monedas${drop ? ` +${drop}` : ''}${foundText(out.found)}`, died ? '#e06c5a' : '#77c3ab', 5000)
@@ -2103,7 +2104,7 @@ async function celebrate($: Dollar, done: Promise<unknown>, text: () => string) 
   kick($)
 }
 
-type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio' | 'coleccion' | 'banco' | 'alquimia' | 'retos' | 'mejoras' | 'fiesta'
+type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio' | 'coleccion' | 'banco' | 'alquimia' | 'retos' | 'eternidad' | 'mejoras' | 'fiesta'
 let bagTab: Tab = 'jugar'
 let selling = false // the backpack sells instead of counting
 /** Puts something on Clawd to see how it looks; nothing is bought, and it comes off by itself. */
@@ -2530,6 +2531,31 @@ async function goVoid($: Dollar) {
   tell($, `Se abrió el vacío ${game.voids}. Se elige en Jugar, donde pelear.`)
   void jot($, 'nivel', `Abrió el vacío ${game.voids}`, [], 'vacio')
   react($, or('confettiCine', 'startHop'))
+  kick($)
+}
+let eternalOver = '' // how the last eternal fight went
+let forged = '' // and the last time the gear was worked on
+async function goEternal($: Dollar, act: 'abrirEterno' | 'pelearEterno' | 'golpeEterno' | 'forjar', args: Record<string, unknown> = {}) {
+  const out = await trade($, act, args)
+  if (!out) return
+  if (act === 'abrirEterno') {
+    void jot($, 'nivel', 'Abrió la ETERNIDAD', [], 'llama')
+    tell($, 'Se abrió la ETERNIDAD por 3 días.')
+    react($, or('confettiCine', 'startHop'))
+    return kick($)
+  }
+  if (act === 'pelearEterno') { eternalOver = ''; return }
+  if (act === 'forjar') {
+    forged = `${out.tries} ${out.tries === 1 ? 'intento' : 'intentos'}: ${out.moved > 0 ? `subió ${out.moved}` : out.moved < 0 ? `bajó ${-out.moved}` : 'quedó igual'}.`
+    return react($, out.moved > 0 ? 'startHop' : 'Dizzy')
+  }
+  if (out.end === 'sigue') return
+  const won = out.end === 'gana'
+  const n = game.eternal!.n + (won ? 0 : 1)
+  eternalOver = won ? `¡Venció al dragón eterno ${n}! +${out.flames} llamas${out.epic ? ` y +${out.epic} monedas épicas` : ''}.` : `Cayó contra el dragón eterno ${n}. No pierde nada.`
+  void jot($, 'dragon', won ? `Venció al dragón eterno ${n}` : `Cayó contra el dragón eterno ${n}`, won ? [[`+${out.flames} llamas`, 'cosa'], ...(out.epic ? [[`+${out.epic} épicas`, 'cosa'] as Bit] : [])] : [], 'llama')
+  tell($, eternalOver)
+  react($, won ? or('confettiCine', 'startHop') : 'Dizzy')
   kick($)
 }
 async function goAscend($: Dollar) {
@@ -3206,7 +3232,7 @@ export const register: Register = on => {
     await openBag($, 'look')
     return { text: 'Abierto en el panel.' }
   })
-  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio', 'coleccion', 'banco', 'alquimia', 'retos', 'mejoras', 'fiesta'] }, async ($, e) => {
+  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio', 'coleccion', 'banco', 'alquimia', 'retos', 'eternidad', 'mejoras', 'fiesta'] }, async ($, e) => {
     if (e.command === 'historial') await loadDiary($)
     await openBag($, e.command === 'menu' ? 'jugar' : (e.command as Tab))
     return { text: `Abierto en el panel. Tenés ${num(game.coins)} monedas.` }
@@ -4548,6 +4574,8 @@ export const register: Register = on => {
             row('vacio', game.voids < VOID.length ? `Abrir el vacío ${game.voids + 1}` : 'Todo abierto', game.voids < VOID.length && game.coins >= offering.coins && has(game, offering.items) ? button('vacio', 'Abrir', () => goVoid($), true) : null, 'Más allá del área 15: monstruos más duros, y a veces monedas épicas'),
             game.voids < VOID.length && stack(need(game.coins >= offering.coins, `${num(offering.coins)} monedas`, `tenés ${num(game.coins)}`), ...(Object.entries(offering.items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), `tenés ${num(game.items[item] ?? 0)}`))),
           )}
+          {title('ETERNIDAD')}
+          {card(row('llama', 'Dragones eternos', eternalOf(game) ? button('ver-eternidad', 'Entrar', () => { bagTab = 'eternidad'; redraw() }, true) : null, eternalOf(game) ? `Venció ${eternalOf(game)!.n} de ${ETERNAL.top}` : `Vencer ${ETERNAL_WINS} veces en la cima`))}
           {title('Ascender', game.ascended ? 'Listo' : '')}
           {card(
             row('estrella', game.ascended ? 'Ya ascendió' : 'Las mejores herramientas, siempre', !game.ascended && game.travels > 0 && !left.length ? button('ascender', 'Ascender', () => goAscend($), true) : null, game.ascended ? 'Trabaja en cualquier área como en la 15, y a veces trae el doble' : 'Trabaja en cualquier área como en la 15. Además, 50 monedas épicas'),
@@ -4557,6 +4585,50 @@ export const register: Register = on => {
           {later.length > 0 && title('Más adelante')}
           {later.length > 0 && card(...later.map(([picture, name, when]) => row(picture, name, null, when)))}
         </Box>
+      )
+    }
+    const eternalPage = () => {
+      const it = eternalOf(game)
+      if (!it) return stack2(title('ETERNIDAD'), card(row('llama', 'Todavía cerrada', null, 'Se llega venciendo dos veces al dragón de la cima'), need(false, `Vencer en la cima ${ETERNAL_WINS} veces`, `lleva ${game.done.calabozo16 ?? 0}`)))
+      const isOpen = it.until > now
+      const { hp, hit } = beast(it.n)
+      const price = openCost(it)
+      const wait = waitOf(game, 'eterno', now)
+      const foe = it.fight
+      const piece = (slot: 'espada' | 'armadura') => {
+        const step = it[slot]
+        const { tier, level } = tierOfStep(step)
+        const { up, down } = forgeOdds(step)
+        const able = !foe && canForge(step) && it.flames >= forgeCost(step)
+        return card(
+          row(slot, `${slot === 'espada' ? 'Espada eterna' : 'Armadura eterna'}, rango ${tier}`, null, slot === 'espada' ? `Pega ${num(eternalHit(it))}` : `Aguanta ${num(eternalLife(it))}`),
+          meter(`Nivel ${level}`, level, ETERNAL.levels, `${level}/${ETERNAL.levels}`, '#8c6fc9'),
+          canForge(step) ? dim(`Cada intento cuesta ${tier} ${tier === 1 ? 'llama' : 'llamas'}: sube ${Math.round(100 * up)}% de las veces${down ? ` y baja ${Math.round(100 * down)}%` : ''}`) : good('Al máximo'),
+          able && line(button(`forjar-${slot}`, 'Mejorar', () => goEternal($, 'forjar', { slot, n: 1 }), true), it.flames >= 2 * tier && button(`forjar10-${slot}`, 'Hasta 10 veces', () => goEternal($, 'forjar', { slot, n: 10 }))),
+        )
+      }
+      return stack2(
+        title('ETERNIDAD', `${it.n} de ${ETERNAL.top} dragones`),
+        card(
+          row('llama', 'Llamas eternas', <Text weight="semibold">{num(it.flames)}</Text>, `Las sueltan los monstruos al cazar y en las aventuras${isOpen ? '. Ahora, el doble' : ''}`),
+          isOpen ? good(`✓ Abierta: quedan ${clock(it.until - now)}`) : row('vacio', 'Abrirla 3 días', it.flames >= price ? button('abrir-eterno', 'Abrir', () => goEternal($, 'abrirEterno'), true) : null, `Cuesta ${price} llamas. Abierta, se pelea y caen más llamas`),
+        ),
+        (isOpen || foe) && it.n < ETERNAL.top && title(`Dragón eterno ${it.n + 1}`, foe ? '' : 'Cada 2 horas'),
+        foe ? card(
+          meter('Dragón', foe.hp, hp, `${num(foe.hp)}/${num(hp)}`, '#8c6fc9'),
+          meter(nameOf(), foe.life, eternalLife(it), `${num(foe.life)}/${num(eternalLife(it))}`, foe.life < eternalLife(it) * 0.3 ? '#e06c5a' : '#77c3ab'),
+          foe.text !== '' && dim(foe.text),
+          ...(Object.keys(BLOWS) as Blow[]).map((move, i) => row('', BLOWS[move].label, button(`eterno-${move}`, 'Usar', () => goEternal($, 'golpeEterno', { move }), i === 0), `${BLOWS[move].chance === 1 ? 'Nunca falla' : `Acierta ${Math.round(100 * BLOWS[move].chance)}%`}, saca ${num(Math.round(eternalHit(it) * BLOWS[move].times))}`)),
+        ) : isOpen && it.n < ETERNAL.top && card(
+          row('dragon', `${num(hp)} de vida, pega ${num(hit)}`, wait > 0 ? dim(`En ${clock(wait)}`) : button('pelear-eterno', 'Pelear', () => goEternal($, 'pelearEterno'), true), `Cada uno es más fuerte. Cada ${MILESTONE.each}, ${MILESTONE.epic} monedas épicas`),
+        ),
+        !foe && eternalOver !== '' && <Text size="footnote">{eternalOver}</Text>,
+        it.n >= ETERNAL.top && good('✓ Venció a todos los dragones eternos'),
+        title('Equipo eterno', `Conjunto de rango ${setTier(it)}`),
+        dim(`Solo sirve acá. El conjunto suma ${Math.round(100 * eternalBoost({ eternal: it }))}% de monedas y experiencia en todas las peleas; manda la pieza de menor rango.`),
+        piece('espada'),
+        piece('armadura'),
+        forged !== '' && <Text size="footnote">{forged}</Text>,
       )
     }
     const careers = () => (
@@ -5191,7 +5263,7 @@ export const register: Register = on => {
             {updateError !== '' && <Text size="footnote">{updateError}</Text>}
           </Box>
         )}
-        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage, coleccion: album, banco: bankPage, alquimia: potions, retos: feats, mejoras: boons, fiesta: feastPage }[bagTab]()}
+        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage, coleccion: album, banco: bankPage, alquimia: potions, retos: feats, eternidad: eternalPage, mejoras: boons, fiesta: feastPage }[bagTab]()}
       </Box>
     )
     // A click on nothing would give the focus to the root of the drawing, and the app hands it back at every

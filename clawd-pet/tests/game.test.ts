@@ -1,4 +1,5 @@
 import { BACKS, BADGES, ownsBadge } from '../hooks/flair.ts'
+import { eternalBoost, newEternal, setTier } from '../hooks/eternity.ts'
 import { careerOfWeek, waitTimes, wishing } from '../hooks/turns.ts'
 import { epicChance } from '../hooks/horse.ts'
 import { foeOfDay } from '../hooks/game.ts'
@@ -1129,7 +1130,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 70
+  let build = 71
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -2415,6 +2416,50 @@ test('el modo difícil se abre en el área 13, y el vacío y la cima al vencer a
   expect([top.done.calabozo16, top.epic, top.area, top.fight]).toEqual([1, 50, 15, null])
   const again = play(at(15, { juice: 4, potions: 3 }), 'viajeTiempo', { gift: 'jugos' }, NOW)!.game
   expect([again.juice, again.potions, play(at(15), 'viajeTiempo', { gift: 'cajas' }, NOW)!.game.items, play(at(11, { juice: 4 }), 'viajeTiempo', { gift: 'jugos' }, NOW)!.game.juice]).toEqual([4, 0, { caja4: 3 }, 0])
+})
+
+test('la ETERNIDAD: se abre con llamas, se pelea por turnos y el equipo se mejora', () => {
+  const HOURS = 3_600_000
+  expect([play(at(15, { done: { calabozo16: 1 } }), 'abrirEterno', {}, NOW), play(at(15, { done: { calabozo16: 2 } }), 'abrirEterno', {}, NOW)]).toEqual([null, null])
+  // los monstruos sueltan llamas, también después de viajar en el tiempo
+  const hero = at(3, { level: 90, life: 5_000, travels: 1, done: { calabozo16: 2 } })
+  expect([play(hero, 'cazar', {}, NOW, () => 0.1)!.flames, play(hero, 'aventura', {}, NOW, () => 0.5)!.game.eternal!.flames, play(at(3, { life: 5_000 }), 'cazar', {}, NOW, () => 0.1)!.game.eternal]).toEqual([1, 3, null])
+  const rich = { ...hero, eternal: { ...newEternal(), flames: 60 } }
+  expect(play(rich, 'pelearEterno', {}, NOW)).toBe(null)
+  let g = play(rich, 'abrirEterno', {}, NOW)!.game
+  expect([g.eternal!.flames, g.eternal!.until, play(g, 'abrirEterno', {}, NOW)]).toEqual([50, NOW + 72 * HOURS, null])
+  expect(play(g, 'aventura', {}, NOW, () => 0.5)!.flames).toBe(6)
+  g = play(g, 'pelearEterno', {}, NOW)!.game
+  expect([g.eternal!.fight, play(g, 'pelearEterno', {}, NOW), play(g, 'golpeEterno', { move: 'constructor' }, NOW), play(g, 'forjar', { slot: 'espada', n: 1 }, NOW)]).toEqual([{ hp: 100, life: 100, text: '' }, null, null, null])
+  expect(asGame(JSON.parse(JSON.stringify(g))).eternal).toEqual(g.eternal)
+  let out = play(g, 'golpeEterno', { move: 'morder' }, NOW, () => 0.5)!
+  expect([out.end, out.game.eternal!.fight!.hp, out.game.eternal!.fight!.life]).toEqual(['sigue', 76, 82])
+  while (out.end === 'sigue') out = play(out.game, 'golpeEterno', { move: 'morder' }, NOW, () => 0.5)!
+  expect([out.end, out.flames, out.game.eternal!.n, out.game.done.eterno, play(out.game, 'pelearEterno', {}, NOW + HOURS)]).toEqual(['gana', 4, 1, 1, null])
+  // el décimo paga monedas épicas, y caer no quita nada
+  const tenth = { ...g, eternal: { ...g.eternal!, n: 9, fight: { hp: 1, life: 5, text: '' } } }
+  expect(play(tenth, 'golpeEterno', { move: 'morder' }, NOW)!.game.epic).toBe(g.epic + 25)
+  const fallen = play(tenth, 'golpeEterno', { move: 'potencia' }, NOW, () => 0.9)!
+  expect([fallen.end, fallen.game]).toEqual(['pierde', { ...tenth, eternal: { ...tenth.eternal, fight: null } }])
+  // mejorar: gasta tantas llamas como el rango y para al cambiar de rango
+  const last = { ...rich, eternal: { ...newEternal(), espada: 18, armadura: 20, flames: 60 } }
+  const up = play(last, 'forjar', { slot: 'espada', n: 99 }, NOW, () => 0)!
+  expect([up.tries, up.game.eternal!.espada, up.game.eternal!.flames]).toEqual([2, 20, 58])
+  expect(play({ ...last, eternal: { ...last.eternal, espada: 199 } }, 'forjar', { slot: 'espada', n: 1 }, NOW)).toBe(null)
+  expect([setTier(last.eternal), setTier(up.game.eternal), eternalBoost({ eternal: null })]).toEqual([1, 2, 0])
+  expect(timeTravel({ ...up.game, area: 15 })!.eternal).toEqual(up.game.eternal)
+})
+
+test('la ETERNIDAD en el menú', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(15, { life: 500, done: { calabozo15: 1, calabozo16: 2 }, eternal: { ...newEternal(), flames: 60 } } as never))
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await say($, 'eternidad')
+  for (const key of ['forjar10-espada', 'abrir-eterno', 'pelear-eterno', 'eterno-morder']) { await bag.press({ key }); await w.clock.advance(100) }
+  expect([s.game.eternal!.until > 0, s.game.eternal!.fight !== null]).toEqual([true, true])
+  await bag.unmount()
 })
 
 test('la misión épica: se sigue o se retira, sin pociones, y caer paga la mitad', () => {

@@ -199,6 +199,8 @@ const ICONS = {
   calabaza: { art: ['....l....', '...l.....', '.ggggggg.', 'ggkgggkgg', 'gkkkgkkkG', 'ggggggggG', 'gkgkgkgkG', '.gkkkkkG.', '..GGGGG..'], key: { l: 'leafDark', g: 'skin', G: 'shade', k: 'eye' } },
   cima: { art: ['....rrr..', '....rr...', '....k....', '...www...', '..wwGww..', '..wgGgG..', '.gggGggG.', '.ggGGGgG.', 'gggGGGggG'], key: { r: 'red', k: 'woodDark', w: 'gemLight', g: 'rockLight', G: 'rockDark' } },
   vacio: { art: ['..ggggG..', '.gkkkkkG.', 'gkkwkkkkG', 'gkkkkwkkG', 'gkwkkkkkG', 'gkkkkkwkG', 'gkkkwkkkG', '.gkkkkkG.', '..gGGGG..'], key: { g: 'plumLight', G: 'plum', k: 'coalDark', w: 'gemLight' } },
+  torta: { art: ['....a....', '....y....', '...www...', '..wwwww..', '.wpwpwpw.', '.ppppppp.', '.bbbbbbb.', '.wwwwwww.', '.bbbbbbb.', 'ccccccccc'], key: { a: 'spark', y: 'fishLight', w: 'gemLight', p: 'plumLight', b: 'wood', c: 'metal' } },
+  llama: { art: ['....p....', '...pp....', '...ppp.p.', '.p.pPpp..', '.pppPPpp.', 'ppPPwPPp.', 'pPPwwwPpp', 'pPwwywwPp', '.pPwyyPp.', '..ppPpp..'], key: { p: 'plum', P: 'plumLight', w: 'gemLight', y: 'spark' } },
   moneda: { art: ['..www..', '.wgggG.', 'wggGggG', 'wgGgggG', 'wggGggG', '.gggGG.', '..GGG..'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark' } },
   mochila: {
     art: ['....kkkk....', '...kk..kk...', '..wggggggG..', '.wggggggggG.', '.gggggggggG.', '.GGGGyyGGGG.', 'kgggGyyGgggk', 'kgggggggggGk', 'kgwwwwwwwgGk', 'kgwggggggGGk', '.gwggggggGG.', '.gGGGGGGGGG.'],

@@ -191,6 +191,12 @@ const ICONS = {
   epica: { art: ['..www..', '.wgggG.', 'wggwggG', 'wgwGwgG', 'wggwggG', '.gggGG.', '..GGG..'], key: { w: 'plumLight', g: 'plum', G: 'plumDark' } },
   banco: { art: ['....w....', '..wgggG..', 'wgggygggG', 'GGGGGGGGG', '.w.w.w.w.', '.g.g.g.g.', '.g.g.g.g.', '.G.G.G.G.', 'wggggggGG'], key: { w: 'sparkLight', g: 'rockLight', G: 'rockDark', y: 'spark' } },
   matraz: { art: ['..kkk..', '..l.l..', '..l.l..', '..l.l..', '.l...l.', '.lggGl.', 'lgwggGl', 'lggggGl', '.lllll.'], key: { k: 'woodDark', l: 'fishLight', w: 'leafLight', g: 'leaf', G: 'leafDark' } },
+  rueda: { art: ['..rrryy..', '.rrryyyy.', 'rrrryyyyg', 'lrrrkyggg', 'llllkgggg', 'lllpkrggg', 'llppprrrg', '.pppprrr.', '..ppprr..'], key: { r: 'red', y: 'spark', g: 'leaf', l: 'fishLight', p: 'plum', k: 'eye' } },
+  cepillo: { art: ['.......kk', '......kk.', '.....kk..', '..kkkk...', '.kKKKk...', '.kkkkkk..', '.w.w.w.w.', '.w.w.w.w.'], key: { k: 'wood', K: 'woodDark', w: 'gemLight' } },
+  huevo: { art: ['..ww..', '.wggG.', 'wrgrgr', 'gggggG', 'yyyyyy', 'gggggG', '.rgrG.', '..GG..'], key: { w: 'gemLight', g: 'sparkLight', G: 'spark', r: 'red', y: 'plumLight' } },
+  mate: { art: ['.....m.', '....m..', '.ggm...', 'gGGGGg.', 'kKKKKk.', 'kkkkkk.', 'kkkkkk.', '.kkkk..', '..kk...'], key: { m: 'metal', g: 'leafLight', G: 'leaf', k: 'wood', K: 'woodDark' } },
+  florcita: { art: ['.pp.pp.', 'pPppPp.', '.pyyp..', 'pPyyPp.', '.pp.pp.', '..l....', '..lLl..', '..lL...'], key: { p: 'plumLight', P: 'plum', y: 'spark', l: 'leaf', L: 'leafDark' } },
+  calabaza: { art: ['....l....', '...l.....', '.ggggggg.', 'ggkgggkgg', 'gkkkgkkkG', 'ggggggggG', 'gkgkgkgkG', '.gkkkkkG.', '..GGGGG..'], key: { l: 'leafDark', g: 'skin', G: 'shade', k: 'eye' } },
   cima: { art: ['....rrr..', '....rr...', '....k....', '...www...', '..wwGww..', '..wgGgG..', '.gggGggG.', '.ggGGGgG.', 'gggGGGggG'], key: { r: 'red', k: 'woodDark', w: 'gemLight', g: 'rockLight', G: 'rockDark' } },
   vacio: { art: ['..ggggG..', '.gkkkkkG.', 'gkkwkkkkG', 'gkkkkwkkG', 'gkwkkkkkG', 'gkkkkkwkG', 'gkkkwkkkG', '.gkkkkkG.', '..gGGGG..'], key: { g: 'plumLight', G: 'plum', k: 'coalDark', w: 'gemLight' } },
   moneda: { art: ['..www..', '.wgggG.', 'wggGggG', 'wgGgggG', 'wggGggG', '.gggGG.', '..GGG..'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark' } },
@@ -862,6 +868,10 @@ export const GAME_SPRITES: Record<string, Sprite> = Object.fromEntries(Object.en
 }))
 /** Las que tienen imágenes en frames/; las demás van en bloques en la terminal. */
 export const PICTURED: ReadonlySet<string> = new Set(${JSON.stringify(Object.entries(CLIPS).filter(([, c]) => !c.blocks).map(([n]) => n))})
+export { ICONS } from './icons.ts'
+`)
+// aparte: ningún módulo puede pasar de 1 MB
+fs.writeFileSync(`${ROOT}/hooks/icons.ts`, `// Generado por tools/gen_game.mjs. No editar a mano.
 /** Los íconos de la mochila, el mismo dibujo que en la animación. */
 export const ICONS: Record<string, string> = ${JSON.stringify(Object.fromEntries(Object.entries(ICONS).map(([k, v]) => [k, svg(v)])))}
 `)

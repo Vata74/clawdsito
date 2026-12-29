@@ -1,3 +1,7 @@
+import { BACKS, BADGES, isBack, ownsBadge } from './flair.ts'
+import { FEAST_SHOP, feastOf, partyNow } from './feasts.ts'
+import { isOddity, ODDITIES } from './odd.ts'
+import { BOON, buyFeast, PROVOKE, WORLD, type Boon, type Provoked } from './game.ts'
 import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
 import { CANDY, leastIn, dungeonOf, mostIn } from './dragons.ts'
@@ -206,6 +210,17 @@ function portrait(hat: string, color: string): string {
     return moves > 1 ? `<g visibility="${i ? 'hidden' : 'visible'}"><animate attributeName="visibility" values="${values}" dur="${moves * 130}ms" calcMode="discrete" repeatCount="indefinite"/>${body}</g>` : body
   }).join('')
   return (portraits[key] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 11 30 30" shape-rendering="crispEdges">${groups}</svg>`)
+}
+
+/** That drawing with a sky and a floor behind. */
+function backed(source: string, back: string): string {
+  const it = isBack(back) ? BACKS[back]! : null
+  const box = /viewBox="([\d.-]+) ([\d.-]+) ([\d.-]+) ([\d.-]+)"[^>]*>/.exec(source)
+  if (!it || !box) return source
+  const [x, y, w, h] = box.slice(1, 5).map(Number) as [number, number, number, number]
+  const at = box.index + box[0].length
+  const floor = Math.round(h * 0.78)
+  return `${source.slice(0, at)}<rect x="${x}" y="${y}" width="${w}" height="${floor}" fill="${it.sky}"/><rect x="${x}" y="${y + floor}" width="${w}" height="${h - floor}" fill="${it.ground}"/>${source.slice(at)}`
 }
 
 /** Clawd standing with that hat, for the colour mixer: what is skin is left for it to paint. */
@@ -1716,7 +1731,7 @@ const COMMANDS = [
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
-  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['banco', 'Guarda monedas, que dan más experiencia'], ['alquimia', 'Prepara pociones que mejoran a Clawd por dos horas'], ['retos', 'La misión épica, el ultraentrenamiento, la cima y el vacío'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas de los monstruos y los artefactos'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
+  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['mejoras', 'Mejoras para todos los que juegan'], ['fiesta', 'La fiesta del momento'], ['codigo', 'Usa un código de regalo'], ['banco', 'Guarda monedas, que dan más experiencia'], ['alquimia', 'Prepara pociones que mejoran a Clawd por dos horas'], ['retos', 'La misión épica, el ultraentrenamiento, la cima y el vacío'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas de los monstruos y los artefactos'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
 ] as const
 
 // 'partida' and 'game' are where the first version of the game kept its save: read once, then left
@@ -1841,6 +1856,7 @@ async function trade($: Dollar, act: string, args: Record<string, unknown> = {})
   }
   if (out?.offer) { const o = offerOf(game, clockNow()); if (o) tell($, `Pasó un mercader: da ${countOf(o.get, o.m, num(o.m))} por ${countOf(o.give, o.n, num(o.n))}. Está en Jugar, por una hora.`) }
   if (out?.stray) tell($, `¡Apareció ${PETS[out.stray as PetKind].one}! Está en Jugar, en Mascotas.`)
+  if (out?.oddity && isOddity(out.oddity)) { oddOver = null; tell($, `¡${ODDITIES[out.oddity].label}! ${ODDITIES[out.oddity].text} Elegí qué hacer en Jugar.`) }
   if (out?.mission) tell($, '¡Misión cumplida! El premio está en Jugar, en el menú.')
   $.ui.invalidate('ui.render')
   return out
@@ -2093,7 +2109,7 @@ async function celebrate($: Dollar, done: Promise<unknown>, text: () => string) 
   kick($)
 }
 
-type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio' | 'coleccion' | 'banco' | 'alquimia' | 'retos'
+type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio' | 'coleccion' | 'banco' | 'alquimia' | 'retos' | 'mejoras' | 'fiesta'
 let bagTab: Tab = 'jugar'
 let selling = false // the backpack sells instead of counting
 /** Puts something on Clawd to see how it looks; nothing is bought, and it comes off by itself. */
@@ -2124,13 +2140,17 @@ let crewSeenAt = 0 // when the friends' tab was last drawn
 let crewMovedAt = 0 // when the shared fight last changed
 let naming = false // the menu's name field is open
 const TWIN_PX = 86
-let lookPart: 'color' | 'sombreros' | 'nombre' = 'color'
+let lookPart: 'color' | 'sombreros' | 'fondo' | 'insignia' | 'nombre' = 'color'
 let tryTimer: Timer | undefined
 let crewDoing = '' // what Clawd did last, for the friends to see
 let copied = false // Google's code is on the clipboard
-type Seen = { duo: number; party: number; dueled: number; gifted: number; event: number; meet: number; boss: number; lotto: number }
+type Seen = { dice: number; duo: number; party: number; dueled: number; gifted: number; event: number; meet: number; boss: number; lotto: number }
 let seen: Seen = { duo: 0, party: 0, dueled: 0, gifted: 0, event: 0, meet: 0, boss: 0, lotto: 0 }
-const seenIn = (g: Game): Seen => ({ duo: g.duo, party: g.party, dueled: g.dueled, gifted: g.gifted, event: g.event, meet: g.meet, boss: g.xmas?.boss ?? 0, lotto: g.lotto.last })
+let worldWas: Record<string, number> = {}
+let diceOver: Crew['dices'][number] | null = null
+let diceFor = 0
+let codeSaid = ''
+const seenIn = (g: Game): Seen => ({ dice: 0, duo: g.duo, party: g.party, dueled: g.dueled, gifted: g.gifted, event: g.event, meet: g.meet, boss: g.xmas?.boss ?? 0, lotto: g.lotto.last })
 let friendOn = 0 // the friend whose page is open in the menu
 let giftFor = 0 // the friend a gift is being picked for
 let gift: { what: GiftKind; n: number } | null = null
@@ -2144,7 +2164,7 @@ let wedFor = 0 // the friend whose wedding is being decided
 let dropFor = 0
 const myTurn = () => crew?.party?.status === 'pelea' && crew.party.turn === crew.me
 /** What waits for this player's answer. */
-const calls = () => Number(crew?.fight?.status === 'espera' && !crew.fight.mine) + Number(!!crew?.duel && (crew.duel.status === 'espera' ? !crew.duel.mine : !crew.duel.picked)) + Number(myTurn()) + Number(!crew?.party && !!crew?.lobbies.length) + (crew?.asks.filter(a => !a.mine).length ?? 0) + (account ? game.boxes.length : 0) + openEvents().length
+const calls = () => Number(!!crew?.dice && !crew.dice.mine) + Number(crew?.fight?.status === 'espera' && !crew.fight.mine) + Number(!!crew?.duel && (crew.duel.status === 'espera' ? !crew.duel.mine : !crew.duel.picked)) + Number(myTurn()) + Number(!crew?.party && !!crew?.lobbies.length) + (crew?.asks.filter(a => !a.mine).length ?? 0) + (account ? game.boxes.length : 0) + openEvents().length
 const friendOf = (id: number) => crew?.players.find(p => p.id === id)?.nick ?? 'tu amigo'
 
 /** One request about the friends; what came back is kept and drawn. Resolves to an error to tell, or ''. */
@@ -2166,7 +2186,7 @@ async function hearCrew($: Dollar, got: any) {
   if (crew) {
     const old = seen
     const latest = (key: keyof Seen, ids: number[]) => Math.max(old[key], ...ids)
-    seen = { duo: latest('duo', [crew.ended?.id ?? 0]), party: latest('party', crew.parties.map(p => p.id)), dueled: latest('dueled', crew.duels.map(d => d.id)), gifted: latest('gifted', crew.gifts.map(g => g.id)), event: latest('event', crew.eventsOver.filter(x => !isMeet(x.kind)).map(x => x.id)), meet: latest('meet', crew.eventsOver.filter(x => isMeet(x.kind)).map(x => x.id)), boss: latest('boss', crew.bossOver.map(b => b.id)), lotto: latest('lotto', [game.lotto.last]) }
+    seen = { dice: latest('dice', crew.dices.map(d => d.id)), duo: latest('duo', [crew.ended?.id ?? 0]), party: latest('party', crew.parties.map(p => p.id)), dueled: latest('dueled', crew.duels.map(d => d.id)), gifted: latest('gifted', crew.gifts.map(g => g.id)), event: latest('event', crew.eventsOver.filter(x => !isMeet(x.kind)).map(x => x.id)), meet: latest('meet', crew.eventsOver.filter(x => isMeet(x.kind)).map(x => x.id)), boss: latest('boss', crew.bossOver.map(b => b.id)), lotto: latest('lotto', [game.lotto.last]) }
     if (JSON.stringify(seen) !== JSON.stringify(old)) await $.store.set(SEEN, seen).catch(() => {})
     fightMoved($, before?.fight)
     fightEnded($, old)
@@ -2174,6 +2194,16 @@ async function hearCrew($: Dollar, got: any) {
     takeNews($, before, old, level)
     eventsMoved($, before, old, level)
     prizesCame($, before, old)
+    if (before) for (const kind of Object.keys(WORLD) as Boon[]) if ((game.world[kind] ?? 0) > clockNow() && (worldWas[kind] ?? 0) < clockNow()) tell($, `Mejora para todos: ${WORLD[kind].about.toLowerCase()} por ${clockText(game.world[kind]! - clockNow())}.`)
+    worldWas = game.world
+    for (const d of crew.dices) {
+      if (d.id <= old.dice) continue
+      const [mine, theirs] = [d.own, d.theirs].map(r => r.reduce((a, b) => a + b, 0)) as [number, number]
+      diceOver = d
+      void jot($, 'duelo', `Dados con ${friendOf(d.other)}: ${mine} contra ${theirs}`, [mine > theirs ? coinsBit(d.bet) : [`−${num(d.bet)} monedas`, 'vida']], 'dado', `dados-${d.id}`)
+      tell($, mine > theirs ? `Ganaste ${num(d.bet)} monedas a los dados contra ${friendOf(d.other)}.` : `${friendOf(d.other)} te ganó ${num(d.bet)} monedas a los dados.`)
+    }
+    if (crew.dice && !crew.dice.mine && crew.dice.id !== before?.dice?.id) tell($, `${friendOf(crew.dice.other)} te desafía a los dados por ${num(crew.dice.bet)} monedas. Está en Amigos.`)
     for (const a of crew.guildAsks) if (!before?.guildAsks.some(b => b.id === a.id)) tell($, `Te invitaron al gremio ${a.name}. Está en Jugar, en Gremio.`)
   }
   $.ui.invalidate('ui.render')
@@ -2364,6 +2394,38 @@ async function goBet($: Dollar, kind: Bet | 'veintiuno', args: Record<string, un
   }
   $.ui.invalidate('ui.render')
   kick($)
+}
+/** What the last oddity came to, until it is closed. */
+let oddOver: { label: string; text: string; bits: Bit[]; won: boolean } | null = null
+async function goOdd($: Dollar, i: number) {
+  await syncClock($)
+  const kind = game.odd?.kind
+  const out = kind && await trade($, 'elegir', { i })
+  if (!kind || !out) return
+  const { label, icon } = ODDITIES[kind]
+  const bits = [coinsBit(out.coins), xpBit(out.xp), out.epic > 0 && ([`+${out.epic} épicas`, 'cosa'] as Bit), ...itemBits(out.items), out.lost > 0 && ([`−${num(out.lost)} de vida`, 'vida'] as Bit)].filter(b => b !== false) as Bit[]
+  oddOver = { label, text: out.text, bits, won: out.won }
+  void jot($, 'aventura', `${label}: ${String(out.text).replace(/\.$/, '').toLowerCase()}`, bits, icon)
+  react($, out.won ? 'startHop' : 'Dizzy')
+  leveled($, out.was)
+  kick($)
+}
+async function goFeast($: Dollar, id: string, label: string) {
+  if (!(await trade($, 'fiesta', { id }))) return
+  void jot($, 'premio', label, [], 'regalo')
+  tell($, `Listo: ${label.toLowerCase()}.`)
+  react($, 'startHop')
+}
+async function goCode($: Dollar, code: string): Promise<string> {
+  if (!code.trim()) return 'Falta el código: /codigo CLAWD.'
+  const before = game
+  const error = await readCrew($, 'codigo', { code })
+  if (error) return error
+  const bits = [coinsBit(game.coins - before.coins), game.epic > before.epic && ([`+${game.epic - before.epic} épicas`, 'cosa'] as Bit)]
+  void jot($, 'premio', 'Código de regalo', bits, 'regalo')
+  react($, 'startHop')
+  tell($, '¡Código cobrado! El premio ya está en tu partida.')
+  return '¡Código cobrado!'
 }
 async function goCups($: Dollar) {
   const out = await trade($, 'logros')
@@ -3123,11 +3185,12 @@ export const register: Register = on => {
     await openBag($, 'look')
     return { text: 'Abierto en el panel.' }
   })
-  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio', 'coleccion', 'banco', 'alquimia', 'retos'] }, async ($, e) => {
+  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio', 'coleccion', 'banco', 'alquimia', 'retos', 'mejoras', 'fiesta'] }, async ($, e) => {
     if (e.command === 'historial') await loadDiary($)
     await openBag($, e.command === 'menu' ? 'jugar' : (e.command as Tab))
     return { text: `Abierto en el panel. Tenés ${num(game.coins)} monedas.` }
   })
+  on('command.run', { command: 'codigo' }, async ($, e) => ({ text: await goCode($, e.args) }))
   on('command.run', { command: 'musica' }, async ($, e) => {
     await readMusic($)
     if (!song) return { text: 'No encuentro ningún reproductor con música.' }
@@ -3581,21 +3644,21 @@ export const register: Register = on => {
         <Box flexShrink={1} minWidth={0}><Text size="caption" dimColor wrap="truncate">{`${DANGER[kind].label}: ${text}`}</Text></Box>
       </Box>
     )
-    const face = (hat: string, color: string, size: number) => {
+    const face = (hat: string, color: string, size: number, back = '') => {
       if (e.surface === 'terminal') return null
       const { Svg } = $.ui.resolve(e)
-      return <Svg source={portrait(hat, color)} alt="" width={size} height={size} />
+      return <Svg source={backed(portrait(hat, color), back)} alt="" width={size} height={size} />
     }
     /** The very clip Clawd is playing above the prompt. */
     const twin = () => {
       if (e.surface === 'terminal') return null
-      if (!playing) return face(hatOn() ?? '', colorOn(), 44) // the band has not drawn yet
+      if (!playing) return face(hatOn() ?? '', colorOn(), 44, game.back) // the band has not drawn yet
       const { Svg } = $.ui.resolve(e)
-      return <Svg key={`twin-${playing}-${playingAt}`} source={svg(playing, facing < 0)} alt="" width={TWIN_PX} height={Math.round((TWIN_PX * SVG_ROWS) / CW)} />
+      return <Svg key={`twin-${playing}-${playingAt}-${game.back}`} source={backed(svg(playing, facing < 0), game.back)} alt="" width={TWIN_PX} height={Math.round((TWIN_PX * SVG_ROWS) / CW)} />
     }
     const friendFace = (id: number, size: number) => {
       const p = crew?.players.find(p => p.id === id)
-      return p ? face(p.hat, p.color, size) : icon('clawd', size)
+      return p ? face(p.hat, p.color, size, p.back) : icon('clawd', size)
     }
     const dim = (text: string) => <Text dimColor size="footnote">{text}</Text>
     const good = (text: string) => <Text color="success" size="footnote">{text}</Text>
@@ -3851,6 +3914,7 @@ export const register: Register = on => {
             ),
             game.life < max && game.potions === 0 && !game.items.pan && dim(`Para curarlo, comprá una poción en la tienda: ${POTION} monedas.`),
           )}
+          {oddCard()}
           {title('Pelear', 'Al morir se pierde un nivel')}
           {game.area > 1 && (() => {
             const places = [...AREAS.slice(0, game.area).map((_, i) => `Área ${i + 1}`), ...(game.area === AREAS.length ? VOID.slice(0, game.voids).map((_, i) => `Vacío ${i + 1}`) : [])]
@@ -3880,6 +3944,7 @@ export const register: Register = on => {
           ) : game.area >= 2 ? card(row('reloj', 'Entrenar', action('entrenar', 'entrenar', 'Entrenar', () => goTrain($)), 'Una pregunta fácil a cambio de experiencia')) : null}
           {offerCard()}
           {questCard()}
+          {feastCard()}
           {xmasCard()}
           {account && crew && title('Con amigos', 'Los eventos se juegan solos')}
           {eventCards()}
@@ -3900,6 +3965,7 @@ export const register: Register = on => {
             press('ver-caballo', 'Caballo', () => { bagTab = 'caballo'; redraw() }, tile('caballo', 'Caballo', game.horse ? `Nivel ${game.horse.level}` : `${HORSE.price} monedas`)),
             press('ver-mascotas', 'Mascotas', () => { bagTab = 'mascotas'; redraw() }, tile('gato', 'Mascotas', game.stray ? 'Hay una' : petsHome() ? 'Volvieron' : `${game.pets.length} de ${PET.most}`, !!game.stray || petsHome())),
             press('ver-gremio', 'Gremio', () => { bagTab = 'gremio'; redraw() }, tile('castillo', 'Gremio', crew?.guild?.name ?? (crew?.guildAsks.length ? 'Te invitaron' : 'Con amigos'), !!crew?.guildAsks.length || guildPays() > 0)),
+            press('ver-mejoras', 'Mejoras', () => { bagTab = 'mejoras'; redraw() }, tile('estrella', 'Mejoras', worldOn().length ? `${worldOn().length} en curso` : 'Para todos', worldOn().length > 0)),
             press('ver-coleccion', 'Colección', () => { bagTab = 'coleccion'; redraw() }, tile('carta', 'Colección', `${cardsOf(game)} de ${CARDS_ALL}`)),
           ])}
           {title('Premios')}
@@ -3999,10 +4065,27 @@ export const register: Register = on => {
       line(button('nombre', naming ? 'Cancelar' : 'Cambiar el nombre', () => { naming = !naming; $.ui.invalidate('ui.render') })),
       naming && <Input key="nombre-nuevo" label="Nombre: " placeholder="Bruno" submitLabel="guardar" autoFocus onSubmit={async (value: string) => { naming = false; await rename($, value); $.ui.invalidate('ui.render') }} />,
     )
+    const backPart = () => card(
+      row(face(hatOn() ?? '', colorOn(), 36), 'Sin fondo', game.back ? button('fondo-nada', 'Usar', () => trade($, 'fondo', { id: '' })) : good('✓ En uso')),
+      ...Object.entries(BACKS).map(([id, b]) => row(face(hatOn() ?? '', colorOn(), 36, id), b.label,
+        game.back === id ? good('✓ En uso') : game.backs.includes(id) ? button(`fondo-${id}`, 'Usar', () => trade($, 'fondo', { id })) : game.epic >= b.price ? pay(`comprar-fondo-${id}`, b.price, () => trade($, 'comprarFondo', { id }), 'epica') : cost(b.price, 'epica'))),
+    )
+    const badgePart = () => {
+      const all = Object.entries(BADGES)
+      const own = all.filter(([id]) => ownsBadge(game, id))
+      return (
+        <Box flexDirection="column" rowGap={1}>
+          {dim('Se ve al lado del nombre, también en el menú de tus amigos.')}
+          {own.length > 0 && card(...own.map(([id, b]) => row(b.icon, b.label, button(`insignia-${id}`, game.badge === id ? 'Sacar' : 'Usar', () => trade($, 'insignia', { id: game.badge === id ? '' : id }), game.badge === id))))}
+          {own.length < all.length && title('Por ganar', `${own.length} de ${all.length}`)}
+          {own.length < all.length && card(...all.filter(([id]) => !ownsBadge(game, id)).map(([, b]) => row(b.icon, b.label, null, b.how)))}
+        </Box>
+      )
+    }
     const looks = () => (
       <Box flexDirection="column" rowGap={1}>
-        {line(...([['color', 'Color'], ['sombreros', 'Sombreros'], ['nombre', 'Nombre']] as const).map(([part, label]) => button(`parte-${part}`, label, () => { lookPart = part; $.ui.invalidate('ui.render') }, lookPart === part)))}
-        {lookPart === 'color' ? colorPart() : lookPart === 'sombreros' ? hatPart() : namePart()}
+        {line(...([['color', 'Color'], ['sombreros', 'Sombreros'], ['fondo', 'Fondo'], ['insignia', 'Insignia'], ['nombre', 'Nombre']] as const).map(([part, label]) => button(`parte-${part}`, label, () => { lookPart = part; $.ui.invalidate('ui.render') }, lookPart === part)))}
+        {lookPart === 'color' ? colorPart() : lookPart === 'sombreros' ? hatPart() : lookPart === 'fondo' ? backPart() : lookPart === 'insignia' ? badgePart() : namePart()}
       </Box>
     )
 
@@ -4116,6 +4199,12 @@ export const register: Register = on => {
           const left = it.id === 'mega' && game.mega > now ? `. Le quedan ${clockText(game.mega - now)}` : ''
           return row(it.icon, it.label, cookie > 0 ? dim(`En ${clockText(cookie)}`) : !buyEpic(game, it.id, now) ? cost(it.price, 'epica') : pay(`epica-${it.id}`, it.price, () => trade($, 'comprarEpica', { id: it.id }), 'epica'), it.about + left)
         }))}
+        {title('Llamar un evento')}
+        {dim('Aparece al momento y tus amigos se pueden sumar.')}
+        {card(...(Object.keys(PROVOKE) as Provoked[]).map(kind => row(EVENTS[kind].icon, EVENTS[kind].label, crew?.players.some(p => p.friend && p.id !== crew!.me) && game.epic >= PROVOKE[kind] ? pay(`provocar-${kind}`, PROVOKE[kind], () => trade($, 'provocar', { kind }), 'epica') : cost(PROVOKE[kind], 'epica'))))}
+        {account && title('Código de regalo')}
+        {account && codeSaid !== '' && dim(codeSaid)}
+        {account && <Input key="codigo" label="Código: " placeholder="El que te pasaron" submitLabel="Usar" onSubmit={async (value: string) => { codeSaid = await goCode($, value); redraw() }} />}
         {title('Cajas', boxWait > 0 ? `Otra en ${clockText(boxWait)}` : 'Una cada 3 horas')}
         {card(...BOXES.map(box => row(box, nameOfItem(box), boxWait > 0 && game.level >= BOX_LOOT[box].level ? cost(BOX_LOOT[box].price) : buy(`comprar-${box}`, BOX_LOOT[box].price, () => trade($, 'caja', { box }), game.level < BOX_LOOT[box].level ? `Desde nivel ${BOX_LOOT[box].level}` : ''), boxText(box))))}
         {title('Refuerzos', 'Uno por vez')}
@@ -4505,6 +4594,45 @@ export const register: Register = on => {
       return <Svg source={treeArt(x!)} alt={`Árbol de Navidad, ${treeOf(x!)}%`} width={Math.round((size * 20) / 21)} height={size} />
     }
     /** Opens the way in from Jugar, and says if there is something to claim. */
+    const oddCard = () => {
+      if (oddOver) return card(
+        <Box flexDirection="row" justifyContent="space-between" alignItems="center"><Text weight="semibold">{oddOver.label}</Text>{closer('cerrar-rareza', () => { oddOver = null; redraw() })}</Box>,
+        <Text color={oddOver.won ? 'success' : undefined}>{oddOver.text}</Text>,
+        oddOver.bits.length > 0 && dim(oddOver.bits.map(b => b[0]).join(', ')),
+      )
+      if (!game.odd || game.odd.until <= now) return null
+      const { label, icon: picture, text, choices } = ODDITIES[game.odd.kind]
+      return callCard(row(picture, label, dim(`Se va en ${clockText(game.odd.until - now)}`), text), line(...choices.map((c, i) => button(`rareza-${i}`, c.label, () => goOdd($, i)))))
+    }
+    const worldOn = () => (Object.keys(WORLD) as Boon[]).filter(kind => (game.world[kind] ?? 0) > now)
+    const boons = () => stack2(
+      title('Mejoras para todos'),
+      dim('Las paga uno y las aprovechan todos los que juegan. Duran 2 horas, y se pueden alargar.'),
+      crewError !== '' && <Text color="warning">{crewError}</Text>,
+      card(...(Object.keys(WORLD) as Boon[]).map(kind => {
+        const { label, icon: picture, about } = WORLD[kind]
+        const left = (game.world[kind] ?? 0) - now
+        return row(picture, label, crew && game.epic >= BOON.price && left <= BOON.most - BOON.ms ? pay(`mejora-${kind}`, BOON.price, () => readCrew($, 'mejorar', { kind }), 'epica') : cost(BOON.price, 'epica'), left > 0 ? `${about}. Quedan ${clockText(left)}` : about)
+      })),
+      !crew && dim('Hace falta entrar con tu cuenta, en Amigos.'),
+    )
+    const party = partyNow(now)
+    const feastCard = () => {
+      if (!party) return null
+      const { n } = feastOf(game, party)
+      return callCard(row(party.icon, party.label, button('ver-fiesta', 'Entrar', () => { bagTab = 'fiesta'; redraw() }, true), `${num(n)} ${party.token[n === 1 ? 0 : 1]}`))
+    }
+    const feastPage = () => {
+      if (!party) return stack2(title('Fiestas'), dim('Ahora no hay ninguna. Son Los enamorados en febrero, Pascua, La amistad en julio, La primavera en septiembre, Noche de brujas en octubre y Navidad.'))
+      const feast = feastOf(game, party)
+      const many = party.token[1]
+      return stack2(
+        title(party.label, `Termina en ${clockText(party.ends - now)}`),
+        card(row(party.icon, `Tenés ${num(feast.n)} ${party.token[feast.n === 1 ? 0 : 1]}`, null, 'Aparecen al cazar, aventurarse, trabajar, cultivar, entrenar y cobrar misiones')),
+        title('Cambiar'),
+        card(...FEAST_SHOP.map(it => row(it.badge ? party.icon : it.icon, it.label, (it.badge && game.parties.includes(party.id)) || (feast.got[it.id] ?? 0) >= it.most ? good('✓ Listo') : buyFeast(game, it.id, now) ? button(`fiesta-${it.id}`, `${it.price} ${many}`, () => goFeast($, it.id, it.label)) : dim(`${it.price} ${many}`), it.most > 1 ? `${feast.got[it.id] ?? 0} de ${it.most}` : 'Una sola vez'))),
+      )
+    }
     const xmasCard = () => {
       if (!x) return null
       const closed = x.gifts.reduce((a, b) => a + b)
@@ -4742,6 +4870,22 @@ export const register: Register = on => {
         <Box flexDirection="row" justifyContent="space-between" alignItems="center">{a}<Text weight="bold" dimColor>VS</Text>{b}</Box>
       )
       const rivalOf = (id: number) => crew!.players.find(p => p.id === id)
+      /** Dice against a friend: waiting to be rolled, or how the last ones came out. */
+      const diceCard = () => {
+        const d = crew!.dice
+        if (d) return callCard(
+          row('dado', d.mine ? `Dados con ${friendOf(d.other)}` : `${friendOf(d.other)} te desafía a los dados`, null, `Por ${num(d.bet)} monedas cada uno${d.mine ? '. Falta que acepte' : ''}`),
+          line(!d.mine && button('dados-tirar', 'Tirar', () => readCrew($, 'dados', { what: 'tirar', dice: d.id }), true), button('dados-no', d.mine ? 'Cancelar' : 'Rechazar', () => readCrew($, 'dados', { what: 'cerrar', dice: d.id }))),
+        )
+        const o = diceOver
+        if (!o) return null
+        const [mine, theirs] = [o.own, o.theirs].map(r => r.reduce((a, b) => a + b, 0)) as [number, number]
+        return card(
+          <Box flexDirection="row" justifyContent="space-between" alignItems="center"><Text weight="bold" color={mine > theirs ? 'success' : 'error'}>{mine > theirs ? `Ganaste ${num(o.bet)} monedas` : `Perdiste ${num(o.bet)} monedas`}</Text>{closer('cerrar-dados', () => { diceOver = null; redraw() })}</Box>,
+          row('dado', myName, <Text weight="semibold">{`${o.own.join(' y ')}: ${mine}`}</Text>),
+          row('dado', friendOf(o.other), <Text weight="semibold">{`${o.theirs.join(' y ')}: ${theirs}`}</Text>),
+        )
+      }
       const duelCard = () => {
         const d = crew!.duel
         if (!d) {
@@ -4833,6 +4977,7 @@ export const register: Register = on => {
         const both = ready && p.ready && !open
         const deeds = [
           !crew!.duel && (rest ? tile('pelea', 'Duelo', `En ${clockText(rest)}`) : press(`duelo-${p.id}`, 'Duelo', async () => { duelOver = null; const error = await readCrew($, 'duelo', { other: p.id }); if (!error) { friendOn = 0; redraw() } }, tile('pelea', 'Duelo', 'Desafiar'))),
+          !crew!.dice && press(`dados-${p.id}`, 'Dados', () => { diceFor = diceFor === p.id ? 0 : p.id; redraw() }, tile('dado', 'Dados', 'Apostar', diceFor === p.id)),
           press(`regalar-${p.id}`, 'Regalar', () => { giftFor = p.id; gift = null; redraw() }, tile('regalo', 'Regalar', 'Elegir qué')),
           canInvite(p) && press(`invitar-${p.id}`, 'Invitar al grupo', async () => { const error = await readCrew($, 'invitar', { other: p.id, ...(crew?.party?.dungeon === CANDY ? { dungeon: CANDY } : {}) }); if (!error) { friendOn = 0; redraw() } }, tile('dragon', 'Dragón', 'En grupo')),
           p.wed === 'si' ? press(`casados-${p.id}`, 'Tu pareja', () => { wedFor = p.id; redraw() }, tile('anillo', 'Tu pareja', 'Cazan juntos', true))
@@ -4851,12 +4996,14 @@ export const register: Register = on => {
               {status(p)}
             </Box>
             {giftFor !== p.id && crew!.duel && duelCard()}
+            {giftFor !== p.id && crew!.dice?.other === p.id && diceCard()}
             {giftFor !== p.id && presents(p.id)}
             {crewError !== '' && <Text color="warning">{crewError}</Text>}
             {giftFor === p.id ? giftCard(p) : [
-              <Box flexDirection="column" alignItems="center">
-                {face(p.hat, p.color, 88)}
-                <Text size="heading" weight="bold">{p.nick}</Text>
+              <Box flexDirection="column" alignItems="center" rowGap="xs">
+                {face(p.hat, p.color, 88, p.back)}
+                <Box flexDirection="row" columnGap={1} alignItems="center">{p.badge && icon(BADGES[p.badge]!.icon, 20)}<Text size="heading" weight="bold">{p.nick}</Text></Box>
+                {p.badge && dim(`Insignia: ${BADGES[p.badge]!.label}`)}
                 <Text size="footnote" dimColor>{`${p.title ? `${p.title}. ` : ''}Nivel ${p.level}, área ${p.area}${p.travels ? `, ${p.travels} ${p.travels === 1 ? 'viaje' : 'viajes'}` : ''}`}</Text>
                 {p.petTier > 0 && Object.hasOwn(PETS, p.pet) && <Box flexDirection="row" columnGap={1} alignItems="center">{icon(p.pet, 20)}<Text size="footnote" dimColor>{`${PETS[p.pet as PetKind].label} de rango ${p.petTier}`}</Text></Box>}
               </Box>,
@@ -4865,6 +5012,10 @@ export const register: Register = on => {
               wedFor === p.id && card(
                 row('anillo', p.wed === 'si' ? `Separarse de ${p.nick}` : p.wed === 'pedido' ? 'Retirar el pedido' : `Pedirle casamiento a ${p.nick}`, null, p.wed === 'si' ? 'Dejan de cazar en pareja. El anillo no vuelve' : p.wed === 'pedido' ? 'El anillo no vuelve' : `El anillo sale ${num(WED.price)} monedas y no se devuelve. Casados cazan en pareja: pegan más fuerte y ganan los dos`),
                 line(p.wed === '' && game.coins < WED.price ? dim(`Te faltan ${num(WED.price - game.coins)} monedas`) : button('boda', p.wed === 'si' ? 'Sí, separarme' : p.wed === 'pedido' ? 'Sí, retirarlo' : 'Pedírselo', () => wedding(p.id, p.wed === '' ? 'pedir' : 'separarse'), p.wed === ''), button('boda-cerrar', 'Cancelar', () => { wedFor = 0; redraw() })),
+              ),
+              diceFor === p.id && !crew!.dice && card(
+                row('dado', `Dados contra ${p.nick}`, null, 'Dos dados cada uno. Los dos ponen lo mismo y el que suma más se lleva todo'),
+                line(...betSizes(Math.min(game.area, p.area)).map(bet => game.coins >= bet && button(`dados-por-${bet}`, num(bet), async () => { diceOver = null; const error = await readCrew($, 'dados', { what: 'pedir', other: p.id, bet }); if (!error) { diceFor = friendOn = 0; redraw() } }))),
               ),
               grid(3, deeds),
               <Box flexDirection="row" justifyContent="center">
@@ -4879,13 +5030,14 @@ export const register: Register = on => {
       if (shownFriend) return friendPage(shownFriend)
       const friendRow = (p: Crew['players'][number]) => press(`amigo-${p.id}`, `${p.nick}, nivel ${p.level}, área ${p.area}`, () => { friendOn = p.id; giftFor = dropFor = 0; redraw() }, (
         <Box flexDirection="column" width="100%" paddingX="sm" paddingY="xs" borderStyle="round" borderColor="promptBorder">
-          {row(face(p.hat, p.color, 40), p.nick, status(p), `Nivel ${p.level}, área ${p.area}`)}
+          {row(face(p.hat, p.color, 40, p.back), p.nick, status(p), `Nivel ${p.level}, área ${p.area}`)}
         </Box>
       ))
       return (
         <Box flexDirection="column" rowGap={1}>
           {eventCards()}
           {presents()}
+          {diceCard()}
           {duelCard()}
           {fightCard()}
           {crew.party ? partyCard(crew.party) : lobbyCards()}
@@ -4909,7 +5061,7 @@ export const register: Register = on => {
           <Box flexDirection="row" columnGap={1} alignItems="center">
             {twin()}
             <Box flexDirection="column">
-              <Text weight="bold" size="heading" color={tint()}>{nameOf()}</Text>
+              <Box flexDirection="row" columnGap={1} alignItems="center"><Text weight="bold" size="heading" color={tint()}>{nameOf()}</Text>{ownsBadge(game, game.badge) && icon(BADGES[game.badge]!.icon, 18)}</Box>
               {dim(`Nivel ${game.level}, área ${game.area}`)}
               {button('ver-look', 'Personalizar', () => { bagTab = 'look'; $.ui.invalidate('ui.render') }, bagTab === 'look')}
             </Box>
@@ -4939,7 +5091,7 @@ export const register: Register = on => {
             {updateError !== '' && <Text size="footnote">{updateError}</Text>}
           </Box>
         )}
-        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage, coleccion: album, banco: bankPage, alquimia: potions, retos: feats }[bagTab]()}
+        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage, coleccion: album, banco: bankPage, alquimia: potions, retos: feats, mejoras: boons, fiesta: feastPage }[bagTab]()}
       </Box>
     )
     // A click on nothing would give the focus to the root of the drawing, and the app hands it back at every

@@ -7,7 +7,8 @@ import { DUEL_PICK, DUEL_WAIT, drawWeapons, duelHit, duelPrize, giftCap, type We
 import { CANDY, leastIn, PARTY, dungeonOf, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
 import { drawEvent, EVENT, isCalled, isMeet, MEETS, nextMeet, phraseOf, placeIn, saidRight, type EventKind } from '../clawd-pet/hooks/events.ts'
-import { asGame, bestPet, cashBoss, cashGuild, cashLotto, fortify, hitBoss, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, learn, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
+import { rollOff, betCap } from '../clawd-pet/hooks/bets.ts'
+import { asGame, BOON, cashCode, isBoon, isProvoked, payBoon, bestPet, cashBoss, cashGuild, cashLotto, fortify, hitBoss, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, learn, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
 import { type GuildView, goalsMet, GUILD, raidLoss, sigilGain, weekOf } from '../clawd-pet/hooks/guild.ts'
 import { WED } from '../clawd-pet/hooks/extras.ts'
 import { likeOf, play } from '../clawd-pet/hooks/play.ts'
@@ -33,7 +34,7 @@ const clean = (raw: unknown, max: number) => (typeof raw === 'string' ? raw.norm
 const count = (raw: unknown, max: number) => (typeof raw === 'number' && Number.isFinite(raw) ? Math.min(max, Math.max(0, Math.floor(raw))) : 0)
 
 type Player = { id: number; group_id: number; nick: string }
-type Me = { account: number; device: number; version: number; game: Game; player: Player | null; closed: boolean }
+type Me = { world?: Record<string, number>; account: number; device: number; version: number; game: Game; player: Player | null; closed: boolean }
 type Fight = { id: number; group_id: number; attacker: number; defender: number; host: number; status: string; state: Duo; version: number; updated_at: string }
 const PLAYER = 'id,group_id,nick'
 const one = (x: any) => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null))
@@ -49,7 +50,7 @@ const inGroup = (me: Me): Player => me.player ?? refuse('Primero elegí tu apodo
 /** Cambia la partida sobre su última versión; null si no se puede. Con `gift`, el regalo sale en el mismo paso. */
 async function change<T extends { game: Game }>(me: Me, how: (game: Game) => T | null, gift: Record<string, unknown> | null = null): Promise<T | null> {
   for (let i = 0; i < 6; i++) {
-    const out = how(me.game)
+    const out = how(me.world ? { ...me.game, world: me.world } : me.game)
     if (!out) return null
     if (ok(await db.rpc('clawd_save', { who: me.account, seen: me.version, play: out.game, gift }))) {
       me.version++
@@ -89,6 +90,11 @@ async function spouseOf(me: Me): Promise<Me | null> {
   return { account: account.id, device: 0, version: account.version, game: asGame(account.game), player: p, closed: true }
 }
 const inBond = (id: number) => `low.eq.${id},high.eq.${id}`
+/** Hasta cuándo dura cada mejora que alguien pagó para todos. */
+const worldNow = async () => Object.fromEntries((ok(await db.from('boons').select('kind,until').gt('until', new Date().toISOString())) as { kind: string; until: string }[]).map(b => [b.kind, Date.parse(b.until)]))
+type Dice = { id: number; host: number; guest: number; bet: number; status: string; rolls: { host: number[]; guest: number[] } | null; created_at: string }
+const openDice = async (id: number) => ok(await db.from('dice').select('*').or(inDuel(id)).eq('status', 'espera').gt('created_at', new Date(Date.now() - 3_600_000).toISOString()).order('id', { ascending: false }).limit(1).maybeSingle()) as Dice | null
+const diceView = (d: Dice, id: number) => ({ id: d.id, mine: d.host === id, other: d.host === id ? d.guest : d.host, bet: d.bet, own: d.rolls?.[d.host === id ? 'host' : 'guest'] ?? [], theirs: d.rolls?.[d.host === id ? 'guest' : 'host'] ?? [] })
 async function join(account: number, groupId: number, nick: string): Promise<Player> {
   const { count: n, error } = await db.from('players').select('id', { count: 'exact', head: true }).eq('group_id', groupId)
   if (error) throw error
@@ -218,10 +224,11 @@ async function setMeet(now: number) {
 /** Cada tanto una jugada trae un evento, si esa persona tiene amigos y no trajo otro hace poco. */
 async function happen(me: Me, act: string, args: any): Promise<EventKind | null> {
   const called = act === 'convocar' && isCalled(args?.kind) ? args.kind : null
-  const kind = me.player && (called ?? drawEvent(act, args?.job))
+  const wanted = act === 'provocar' && isProvoked(args?.kind) ? args.kind : called
+  const kind = me.player && (wanted ?? drawEvent(act, args?.job))
   if (!me.player || !kind) return null
   const { id, group_id } = me.player
-  const [recent, bonds] = called ? [[], [{ accepted: true }]] : await Promise.all([
+  const [recent, bonds] = wanted ? [[], [{ accepted: true }]] : await Promise.all([
     db.from('events').select('id').eq('host', id).gt('created_at', new Date(Date.now() - EVENT.gap).toISOString()).limit(1).then(ok),
     bondsOf(id),
   ])
@@ -284,6 +291,8 @@ async function quitParty(id: number) {
 
 /** Cierra lo vencido y anota en la partida lo que terminó: peleas, duelos y regalos, una sola vez cada uno. */
 async function settle(me: Me) {
+  me.world = await worldNow()
+  me.game = { ...me.game, world: me.world }
   if (!me.player) return
   const { id } = me.player
   const [party, , f] = await Promise.all([openParty(id), openDuel(id).then(lateDuel), openFight(id)])
@@ -348,13 +357,15 @@ async function view(me: Me, body: any = {}) {
     db.from('players').select('id,nick').in('id', bonds.filter(b => !b.accepted).map(otherIn)).then(ok),
     db.from('duels').select('host,guest,updated_at').or(`host.in.(${ids}),guest.in.(${ids})`).eq('status', 'fin').gt('updated_at', recent).then(ok),
   ])
-  const [guilds, events, eventsOver, lottery, boss, bossOver] = await Promise.all([
+  const [guilds, events, eventsOver, lottery, boss, bossOver, dice, dices] = await Promise.all([
     guildView(id, [...friends].filter(x => x !== id), Date.now()),
     db.from('events').select('*').or(`host.in.(${[...friends]}),host.is.null`).gt('ends_at', new Date().toISOString()).order('id').limit(10).then(ok),
     endedEvents(id, seen('event'), seen('meet')),
     lotteryView(id, who => (friends.has(who) ? (people as any[]).find(p => p.id === who)?.nick ?? '' : ''), Date.now()),
     bossNow(Date.now()),
     beatenBosses(id, seen('boss')),
+    openDice(id),
+    db.from('dice').select('*').or(inDuel(id)).eq('status', 'fin').gt('id', seen('dice')).gt('created_at', new Date(Date.now() - 86_400_000).toISOString()).order('id').limit(5).then(ok),
   ])
   const now = Date.now()
   if (!(events as Happening[]).some(x => x.host === null)) await setMeet(now)
@@ -377,7 +388,7 @@ async function view(me: Me, body: any = {}) {
       picked: duel.state.picks[id] ?? '', chosen: !!duel.state.picks[duel.host === id ? duel.guest : duel.host], left: Math.max(0, Date.parse(duel.updated_at) + DUEL_PICK - now),
     } : null,
     duels: (duels as Duel[]).map(d => pastDuel(d, id)),
-    gifts,
+    gifts, dice: dice && diceView(dice, id), dices: (dices as Dice[]).map(d => diceView(d, id)),
     events: (events as Happening[]).filter(x => !isMeet(x.kind) || me.game.area >= MEETS[x.kind]).map(x => ({ id: x.id, kind: x.kind, host: x.host ?? 0, people: x.players.length, joined: x.players.includes(id), left: Math.max(0, Date.parse(x.ends_at) - now) })),
     eventsOver: (eventsOver as Happening[]).slice(-3).map(x => ({ ...pastEvent(x, id), ...cashEvent({ ...me.game, event: 0, meet: 0 }, pastEvent(x, id)), game: undefined })),
     fight: f && role ? {
@@ -498,7 +509,8 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     const spouse = body.act === 'cazarJuntos' ? await spouseOf(me) ?? refuse('Para cazar en pareja hay que casarse, desde la página de un amigo.') : null
     if (spouse) args.mate = profileOf(spouse.game, 0)
     // lo que depende de los amigos lo pone el servidor, no quien pide
-    if (body.act === 'convocar') inGroup(me)
+    if (body.act === 'convocar' || body.act === 'provocar') inGroup(me)
+    if (body.act === 'provocar' && !(await bondsOf(me.player!.id)).some(b => b.accepted)) refuse('Primero agregá a un amigo: los eventos son para compartir.')
     if (body.act === 'criar') args.mate = (await friendOf(me, args.other)).game.horse?.tier ?? 0
     if (body.act === 'carrera') args.rivals = await rivalsOf(me, game => game.horse)
     if (body.act === 'torneo') args.rivals = await rivalsOf(me, bestPet)
@@ -530,6 +542,62 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
       }
     }
     return view(me, body)
+  },
+  /** Dados contra un amigo. Nadie paga hasta que se tiran; ahí se revisa que los dos tengan lo apostado. */
+  async dados(body) {
+    const me = await meOf(body.secret, body.build)
+    const my = inGroup(me)
+    await settle(me)
+    const open = await openDice(my.id)
+    if (body.what === 'pedir') {
+      const other = await friendOf(me, body.other)
+      const most = betCap(Math.min(me.game.area, other.game.area))
+      const bet = count(body.bet, 1e12)
+      if (!bet || bet > most) refuse(`Se puede apostar de 1 a ${num(most)} monedas.`)
+      if (me.game.coins < bet) refuse('No te alcanzan las monedas.')
+      if (other.game.coins < bet) refuse(`A ${other.nick} no le alcanzan las monedas.`)
+      if (open) refuse('Ya tenés unos dados sin tirar.')
+      if (await openDice(other.id)) refuse(`${other.nick} ya tiene unos dados sin tirar.`)
+      ok(await db.from('dice').insert({ host: my.id, guest: other.id, bet }).select('id'))
+      return view(me, body)
+    }
+    if (!open || open.id !== body.dice) return refuse('Esos dados ya no están.')
+    const close = async (next: Partial<Dice>) => ok(await db.from('dice').update(next).match({ id: open.id, status: 'espera' }).select('id'))!.length > 0
+    if (body.what !== 'tirar') { await close({ status: 'cancelada' }); return view(me, body) }
+    if (open.guest !== my.id) return refuse('Falta que acepte la otra persona.')
+    const p: any = ok(await db.from('players').select(`${PLAYER},accounts(id,version,game)`).eq('id', open.host).single())
+    const account = one(p.accounts)
+    const host: Me = { account: account.id, device: 0, version: account.version, game: asGame(account.game), player: p, closed: true }
+    if (me.game.coins < open.bet) refuse('No te alcanzan las monedas.')
+    if (host.game.coins < open.bet) { await close({ status: 'cancelada' }); refuse(`A ${p.nick} ya no le alcanzan las monedas.`) }
+    const [a, b] = rollOff(secretLuck)
+    const won = a[0]! + a[1]! > b[0]! + b[1]!
+    if (!(await close({ status: 'fin', rolls: { host: a, guest: b } }))) return view(me, body)
+    const [winner, loser] = won ? [host, me] : [me, host]
+    // primero paga el que perdió: así nunca aparecen monedas de la nada
+    if (await change(loser, game => { const paid = spend(game, open.bet); return paid && { game: paid } })) await change(winner, game => ({ game: { ...game, coins: game.coins + open.bet } }))
+    return view(me, body)
+  },
+  /** Una mejora para todos los que juegan. Si ya hay una igual, se alarga. */
+  async mejorar(body) {
+    const me = await meOf(body.secret, body.build)
+    inGroup(me)
+    await settle(me)
+    if (!isBoon(body.kind)) return refuse('Esa mejora no existe.')
+    if ((me.world![body.kind] ?? 0) - Date.now() > BOON.most - BOON.ms) refuse('Esa mejora ya está al máximo. Probá más tarde.')
+    if (!(await change(me, game => { const paid = payBoon(game); return paid && { game: paid } }))) refuse(`Sale ${BOON.price} monedas épicas.`)
+    ok(await db.rpc('clawd_boon', { what: body.kind, plus: BOON.ms }))
+    return view(me, body)
+  },
+  /** Un código de regalo: cada cuenta lo usa una vez. */
+  async codigo(body) {
+    const me = await meOf(body.secret, body.build)
+    await settle(me)
+    const code = clean(body.code, 30).toUpperCase().replace(/\s/g, '')
+    const it: any = code && ok(await db.from('codes').select('id,prize').eq('code', code).gt('until', new Date().toISOString()).maybeSingle())
+    if (!it) return refuse('Ese código no existe o ya venció.')
+    if (!(await change(me, game => { const after = cashCode(game, it.id, it.prize); return after && { game: after } }))) refuse('Ese código ya lo usaste.')
+    return { ...(await view(me, body)), out: it.prize }
   },
   /** Un golpe a Santevil, el jefe que comparten todos en Navidad. */
   async santevil(body) {

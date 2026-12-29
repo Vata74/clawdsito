@@ -6,7 +6,9 @@ import {
   buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
   buyRing, buyTickets, chored, claimChores, meetMerchant, takeOffer, timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
 } from './game.ts'
-import { reachOf } from './game.ts'
+import { buyBack, buyFeast, isProvoked, partying, provoke, reachOf, resolveOdd } from './game.ts'
+import { ownsBadge } from './flair.ts'
+import { drawOddity, ODD_MS } from './odd.ts'
 import type { Company, Game, Job } from './game.ts'
 import { canHard } from './game.ts'
 import { ascend, brew, moveBank, openBank, openVoid, payWaves, ultraTrain, wave } from './deep.ts'
@@ -54,6 +56,12 @@ function gather(done: Done | null, act: string, random: () => number): Done | nu
 function visited(done: Done | null, act: string, now: number, random: () => number): Done | null {
   const met = done && !done.died && (act === 'cazar' || act === 'aventura' || act === 'trabajar') ? meetMerchant(done.game, now, random) : null
   return met ? { ...done, game: met, offer: true } : done
+}
+/** Una rareza puede aparecer si no hay otra sin resolver. */
+function startled(done: Done | null, act: string, now: number, random: () => number): Done | null {
+  if (!done || done.died || done.game.fight || (done.game.odd && done.game.odd.until > now)) return done
+  const kind = drawOddity(act, done.game.area, random)
+  return kind ? { ...done, oddity: kind, game: { ...done.game, odd: { kind, until: now + ODD_MS } } } : done
 }
 /** La experiencia de oficio que deja cada jugada. */
 function schooled(before: Game, done: Done | null, act: string, args: Record<string, unknown>): Done | null {
@@ -193,6 +201,12 @@ const ACTS: Record<string, Act> = {
     const { table, back, text } = playTable(game.table, stand === true, random)
     return back === null ? { game: { ...game, table } } : { ...settled({ ...game, table: null }, table.bet, back, text), table }
   },
+  provocar: (game, { kind }) => (isProvoked(kind) ? some(provoke(game, kind)) : null),
+  elegir: (game, { i }, now, random) => (typeof i === 'number' ? resolveOdd(game, i, now, random) : null),
+  insignia: (game, { id }) => (id === '' || ownsBadge(game, id) ? { game: { ...game, badge: id as string } } : null),
+  comprarFondo: (game, { id }) => some(buyBack(game, id)),
+  fondo: (game, { id }) => (id === '' || game.backs.includes(id as string) ? { game: { ...game, back: id as string } } : null),
+  fiesta: (game, { id }, now) => some(buyFeast(game, id, now)),
   mision: (game, _, now, random) => some(takeQuest(game, now, random)),
   dejarMision: (game, _, now) => some(dropQuest(game, now)),
   cobrarMision: (game, _, now) => cashQuest(game, now),
@@ -224,7 +238,7 @@ export function play(game: Game, act: string, args: Record<string, unknown>, now
   if (!Object.hasOwn(ACTS, act)) return null
   // lo que viene después cuenta igual, sea solo o en pareja
   const as = likeOf(act)
-  return visited(gather(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), as, args), as, now, random), as, args), as, random), as, now, random)
+  return startled(visited(gather(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), as, args), as, now, random), as, args), as, random), as, now, random), as, now, random)
 }
 export const likeOf = (act: string) => (act === 'cazarJuntos' ? 'cazar' : act)
 /** Lo que la jugada le suma a la misión; `mission` avisa que con esta quedó lista. */
@@ -237,6 +251,6 @@ function toward(done: Done | null, act: string, args: Record<string, unknown>): 
 /** En Navidad, lo que además se encontró; quien cae peleando no trae nada. */
 function decorate(raw: Done | null, act: string, now: number, random: () => number): Done | null {
   const done = raw && !raw.died && (act !== 'contestar' || raw.won) ? { ...raw, game: chored(raw.game, act, now) } : raw
-  const more = done && !done.died ? festive(done.game, act, now, random) : null
+  const more = done && !done.died ? festive(done.game, act, now, random) ?? (act !== 'contestar' || done.won ? partying(done.game, act, now, random) : null) : null
   return more ? { ...done, ...more } : done
 }

@@ -1,0 +1,36 @@
+/** Lo que se muestra al lado del nombre: insignias ganadas y fondos comprados. Corre también en el servidor. */
+import { CARDS_ALL, cardsOf } from './finds.ts'
+type Seen = { done: Record<string, number>; travels: number; ascended: boolean; bank: number | null; cards: Record<string, number>; parties: string[] }
+type Badge = { label: string; icon: string; how: string; has: (game: Seen) => boolean }
+const count = (what: string, n: number) => (game: Seen) => (game.done[what] ?? 0) >= n
+const feast = (id: string) => (game: Seen) => game.parties.includes(id)
+export const BADGES: Record<string, Badge> = {
+  dragones: { label: 'Cazadragones', icon: 'dragon', how: 'Vencer al quinto dragón', has: count('calabozo5', 1) },
+  viajero: { label: 'Viajero', icon: 'reloj', how: 'Viajar en el tiempo', has: g => g.travels > 0 },
+  cima: { label: 'En la cima', icon: 'cima', how: 'Vencer al Dragón Épico', has: count('calabozo16', 1) },
+  ascendido: { label: 'Ascendido', icon: 'estrella', how: 'Ascender', has: g => g.ascended },
+  duelista: { label: 'Duelista', icon: 'daga', how: 'Ganar 20 duelos', has: count('dueloGanado', 20) },
+  capitan: { label: 'Del gremio', icon: 'castillo', how: 'Asaltar 40 veces', has: count('asalto', 40) },
+  oleadas: { label: 'Imparable', icon: 'espada', how: 'Llegar a la oleada 15', has: count('oleada', 15) },
+  banquero: { label: 'Banquero', icon: 'banco', how: 'Guardar un millón en el banco', has: g => (g.bank ?? 0) >= 1e6 },
+  album: { label: 'Álbum lleno', icon: 'carta', how: 'Juntar todas las cartas', has: g => cardsOf(g) >= CARDS_ALL },
+  curioso: { label: 'Curioso', icon: 'mision', how: 'Resolver 10 cosas raras', has: count('raro', 10) },
+  amor: { label: 'Enamorado', icon: 'corazon', how: 'En la fiesta de los enamorados', has: feast('amor') },
+  pascua: { label: 'De Pascua', icon: 'huevo', how: 'En la fiesta de Pascua', has: feast('pascua') },
+  amistad: { label: 'Buen amigo', icon: 'mate', how: 'En la fiesta de la amistad', has: feast('amistad') },
+  primavera: { label: 'Florecido', icon: 'florcita', how: 'En la fiesta de la primavera', has: feast('primavera') },
+  brujas: { label: 'Embrujado', icon: 'calabaza', how: 'En la noche de brujas', has: feast('brujas') },
+}
+export const ownsBadge = (game: Seen, id: unknown): id is string => typeof id === 'string' && Object.hasOwn(BADGES, id) && BADGES[id]!.has(game)
+
+/** Los fondos van detrás de Clawd: el color del cielo y el del piso. */
+export const BACKS: Record<string, { label: string; price: number; sky: string; ground: string }> = {
+  noche: { label: 'Noche', price: 3, sky: '#26305c', ground: '#171d38' },
+  bosque: { label: 'Bosque', price: 3, sky: '#2f6b57', ground: '#1f4a34' },
+  mar: { label: 'Mar', price: 3, sky: '#7cc4e0', ground: '#2f7fae' },
+  desierto: { label: 'Desierto', price: 5, sky: '#f2c98a', ground: '#c98f4a' },
+  rosa: { label: 'Chicle', price: 5, sky: '#f3b6cf', ground: '#cf7fa3' },
+  volcan: { label: 'Volcán', price: 8, sky: '#5a2320', ground: '#e0632f' },
+  vacio: { label: 'Vacío', price: 12, sky: '#2b1744', ground: '#7a4fb0' },
+}
+export const isBack = (id: unknown): id is string => typeof id === 'string' && Object.hasOwn(BACKS, id)

@@ -15,6 +15,7 @@ export const RING_SHOP = [
   { id: 'caja2', label: 'Caja muy rara', icon: 'caja2', price: 12, about: 'Sin límite de nivel ni espera' },
   { id: 'carta', label: 'Carta nueva', icon: 'carta', price: 15, about: 'Una que falte, de un área abierta' },
   { id: 'caja3', label: 'Caja épica', icon: 'caja3', price: 25, about: 'Sin límite de nivel ni espera' },
+  { id: 'cepillo', label: 'Cepillo', icon: 'cepillo', price: 40, about: 'Para siempre: cada mimo a una mascota vale por dos' },
 ] as const
 /** El sigilo, de 0 a 95: el porcentaje que el gremio se salva de perder cuando lo asaltan. */
 export const SIGIL_TOP = 95

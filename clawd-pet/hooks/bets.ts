@@ -4,7 +4,10 @@ export const BETS = {
   dados: { label: 'Dados', icon: 'dado', about: 'Dos dados contra dos: el mayor paga el doble', pick: ['Tirar'] },
   vasos: { label: 'Vasos', icon: 'vaso', about: 'La moneda está en uno de tres: paga 2,8 veces', pick: ['1', '2', '3'] },
   rueda: { label: 'Tragamonedas', icon: 'cereza', about: 'Tres iguales pagan 11 veces; dos devuelven la apuesta', pick: ['Girar'] },
+  suerte: { label: 'Rueda de la suerte', icon: 'rueda', about: 'Para en uno de diez lugares y paga hasta 4 veces', pick: ['Girar'] },
 } as const
+/** Lo que paga cada lugar de la rueda. */
+export const WHEEL = [0, 0.5, 0, 2, 0, 1, 0, 1.5, 0.5, 4] as const
 export type Bet = keyof typeof BETS
 export const isBet = (game: unknown): game is Bet => typeof game === 'string' && Object.hasOwn(BETS, game)
 /** Lo más que se puede apostar de una vez. */
@@ -26,9 +29,22 @@ export function playBet(kind: Bet, bet: number, choice: number, random: () => nu
     const at = die(random, 3)
     return { back: at === choice ? Math.round(2.8 * bet) : 0, text: `Estaba en el vaso ${at + 1}` }
   }
+  if (kind === 'suerte') {
+    const pays = WHEEL[die(random, WHEEL.length)]!
+    return { back: Math.round(pays * bet), text: pays ? `Paró en ${String(pays).replace('.', ',')} ${pays === 1 ? 'vez' : 'veces'} la apuesta` : 'Paró en nada' }
+  }
   const reel = Array.from({ length: 3 }, () => REEL[die(random, REEL.length)]!)
   const kinds = new Set(reel).size
   return { back: kinds === 1 ? 11 * bet : kinds === 2 ? bet : 0, text: reel.join(', ') }
+}
+/** Dados contra un amigo: dos cada uno. Si empatan se vuelve a tirar. */
+export function rollOff(random: () => number): [number[], number[]] {
+  const two = () => [1 + die(random, 6), 1 + die(random, 6)]
+  for (let i = 0; i < 20; i++) {
+    const [a, b] = [two(), two()]
+    if (a[0]! + a[1]! !== b[0]! + b[1]!) return [a, b]
+  }
+  return [[6, 6], [1, 1]]
 }
 /** Una mano de veintiuno a medias: las cartas de la casa se tiran recién cuando Clawd se planta. */
 export type Table = { bet: number; mine: number[]; house: number[] }

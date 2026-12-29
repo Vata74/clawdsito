@@ -42,6 +42,9 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/banco` | Guarda monedas, que dan más experiencia |
 | `/alquimia` | Pociones que mejoran a Clawd por dos horas |
 | `/retos` | La misión épica, el ultraentrenamiento, la cima y el vacío |
+| `/mejoras` | Mejoras que paga uno y aprovechan todos |
+| `/codigo CLAWD` | Cobra un código de regalo |
+| `/fiesta` | La fiesta del momento: enamorados, Pascua, amistad, primavera o brujas |
 | `/coleccion` | Las cartas de los monstruos y los artefactos |
 | `/minijefe`, `/arena` | Llaman a los amigos a pelear juntos |
 | `/mision` | Pide una misión, muestra cómo va o la cobra |
@@ -74,3 +77,9 @@ Para entrar con Google necesita dos secretos, `GOOGLE_CLIENT_ID` y `GOOGLE_CLIEN
 ## Licencia
 
 MIT, salvo el personaje Clawd y sus dibujos, que son de Anthropic: ver [NOTICE](NOTICE). Sale de [claude-pet](https://github.com/yuyongyan29-dev/claude-pet), de yuyongyan.
+
+Un código de regalo se agrega con una fila en `codes`: el código en mayúsculas, el premio y hasta cuándo vale.
+
+```sql
+insert into codes (code, prize, until) values ('FINDE', '{"epic": 3, "coins": 5000, "items": {"caja2": 1}}', now() + interval '7 days');
+```

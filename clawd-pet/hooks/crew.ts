@@ -1,5 +1,6 @@
 /** El grupo de amigos: lo que se le pide al servidor y lo que contesta. El código del servidor está en /server. */
 import type { DuoMove, Role } from './duo.ts'
+import { BADGES, isBack } from './flair.ts'
 import { dungeonOf } from './dragons.ts'
 import { ITEMS } from './world.ts'
 import type { PastParty } from './game.ts'
@@ -12,7 +13,7 @@ import type { LotteryView } from './lottery.ts'
 import type { BossView } from './xmas.ts'
 export const CREW_URL = 'https://roufiqhgiugmurwuxtqy.supabase.co/functions/v1/clawd'
 /** `friend` es falso para quien solo comparte una pelea: el amigo de un amigo. */
-export type Friend = { wed: '' | 'si' | 'pide' | 'pedido'; id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; candy: boolean; title: string; travels: number; pet: string; petTier: number; horse: number; horseLevel: number; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
+export type Friend = { badge: string; back: string; wed: '' | 'si' | 'pide' | 'pedido'; id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; candy: boolean; title: string; travels: number; pet: string; petTier: number; horse: number; horseLevel: number; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
 export type OpenDuel = { id: number; status: 'espera' | 'pelea'; mine: boolean; other: number; weapons: Weapon[]; picked: Weapon | ''; chosen: boolean; left: number }
 export type PastDuel = { id: number; other: number; hit: number; back: number; weapon: Weapon | ''; against: Weapon | ''; xp: number; coins: number }
 export type DuoFight = {
@@ -24,6 +25,8 @@ export type PartyView = {
   id: number; status: 'espera' | 'pelea'; host: number; dungeon: number; invited: number[]; members: { id: number; life: number; max: number; gone: boolean }[]
   turn: number; step: number; hp: number; max: number; at: number; text: string; left: number
 }
+/** Dados contra un amigo, sin tirar o ya tirados. */
+export type DiceView = { id: number; mine: boolean; other: number; bet: number; own: number[]; theirs: number[] }
 /** Uno que está pasando, y uno que ya pasó con lo que dejó. */
 export type OpenEvent = { id: number; kind: EventKind; host: number; people: number; joined: boolean; left: number }
 export type EndedEvent = { id: number; kind: EventKind; people: number; won: boolean; coins: number; levels: number; place: number; epic: number; items: Record<string, number> }
@@ -31,6 +34,7 @@ export type Crew = { me: number; nick: string; name: string; players: Friend[]; 
   ended: { id: number; won: boolean; other: number; text: string; coins: number } | null
   party: PartyView | null; lobbies: PartyView[]; parties: (PastParty & { coins: number })[]
   duel: OpenDuel | null; duels: PastDuel[]; gifts: { id: number; giver: number; what: string; n: number }[]
+  dice: DiceView | null; dices: DiceView[]
   events: OpenEvent[]; eventsOver: EndedEvent[]
   guild: GuildView | null; guildAsks: { id: number; name: string }[]
   lottery: LotteryView | null; boss: BossView | null; bossOver: { id: number; n: number; copos: number; coins: number }[]
@@ -43,6 +47,7 @@ const party = (p: any): PartyView | null => (p && ['espera', 'pelea'].includes(p
   id: count(p.id), status: p.status, host: count(p.host), dungeon: count(p.dungeon), invited: list(p.invited).map(count), turn: count(p.turn), step: count(p.step), hp: count(p.hp), max: count(p.max), at: count(p.at), text: text(p.text, 300), left: count(p.left),
   members: list(p.members).map((m: any) => ({ id: count(m?.id), life: count(m?.life), max: count(m?.max), gone: m?.gone === true })),
 } : null)
+const diceOf = (d: any): DiceView | null => (count(d?.id) ? { id: count(d.id), mine: d.mine === true, other: count(d.other), bet: count(d.bet), own: list(d.own).map(count), theirs: list(d.theirs).map(count) } : null)
 /** Lo que mandó el servidor, o null si no tiene la forma esperada. */
 export function asCrew(raw: any): Crew | null {
   if (!count(raw?.me) || !Array.isArray(raw.players) || !raw.group) return null
@@ -53,7 +58,7 @@ export function asCrew(raw: any): Crew | null {
     players: raw.players.slice(0, 60).map((p: any) => ({
       id: count(p?.id), friend: p?.friend !== false, nick: text(p?.nick, 20), level: count(p?.level), area: count(p?.area), attack: count(p?.attack), defense: count(p?.defense),
       life: count(p?.life), max: count(p?.max), ready: p?.ready === true, candy: p?.candy === true, title: text(p?.title, 20), travels: count(p?.travels), pet: text(p?.pet, 12), petTier: count(p?.petTier), horse: count(p?.horse), horseLevel: count(p?.horseLevel), can: p?.can === true, key: p?.key === true,
-      name: text(p?.name, 12), color: isColor(p?.color) ? p.color : '', hat: isHat(p?.hat) ? p.hat : '', wed: ['si', 'pide', 'pedido'].includes(p?.wed) ? p.wed : '', doing: text(p?.doing, 40), ago: count(p?.ago), duelWait: count(p?.duelWait),
+      name: text(p?.name, 12), badge: typeof p?.badge === 'string' && Object.hasOwn(BADGES, p.badge) ? p.badge : '', back: isBack(p?.back) ? p.back : '', color: isColor(p?.color) ? p.color : '', hat: isHat(p?.hat) ? p.hat : '', wed: ['si', 'pide', 'pedido'].includes(p?.wed) ? p.wed : '', doing: text(p?.doing, 40), ago: count(p?.ago), duelWait: count(p?.duelWait),
     })),
     asks: list(raw.asks).map((p: any) => ({ id: count(p?.id), nick: text(p?.nick, 20), mine: p?.mine === true })),
     ended: raw.ended ? { id: count(raw.ended.id), won: raw.ended.won === true, other: count(raw.ended.other), text: text(raw.ended.text, 300), coins: count(raw.ended.coins) } : null,
@@ -62,6 +67,7 @@ export function asCrew(raw: any): Crew | null {
     duel: d && ['espera', 'pelea'].includes(d.status) ? { id: count(d.id), status: d.status, mine: d.mine === true, other: count(d.other), weapons: list(d.weapons).map(weapon).filter(w => w !== '') as Weapon[], picked: weapon(d.picked), chosen: d.chosen === true, left: count(d.left) } : null,
     duels: list(raw.duels).map((p: any) => ({ id: count(p?.id), other: count(p?.other), hit: count(p?.hit), back: count(p?.back), weapon: weapon(p?.weapon), against: weapon(p?.against), xp: count(p?.xp), coins: count(p?.coins) })),
     gifts: list(raw.gifts).map((p: any) => ({ id: count(p?.id), giver: count(p?.giver), what: text(p?.what, 20), n: count(p?.n) })).filter(p => p.n > 0),
+    dice: diceOf(raw.dice), dices: list(raw.dices).map(diceOf).filter(d => d !== null) as DiceView[],
     guild: count(raw.guild?.id) ? {
       id: count(raw.guild.id), name: text(raw.guild.name, 20), owner: raw.guild.owner === true, points: count(raw.guild.points), total: count(raw.guild.total), sigil: count(raw.guild.sigil), invited: list(raw.guild.invited).map(count),
       members: list(raw.guild.members).map((p: any) => ({ id: count(p?.id), nick: text(p?.nick, 20), points: count(p?.points) })),

@@ -18,7 +18,7 @@ export const SETS = AREAS.map(a => [...a.hunt, ...a.adventure].map(f => f.id))
 const NAMES = new Map(AREAS.flatMap(a => [...a.hunt, ...a.adventure]).map(f => [f.id, f.name] as const))
 export const CARDS_ALL = NAMES.size
 export const cardName = (id: string) => { const name = (NAMES.get(id) ?? '').replace(/^una? /, ''); return name.charAt(0).toUpperCase() + name.slice(1) }
-export const cardsOf = (game: Kept) => [...NAMES.keys()].filter(id => game.cards[id]).length
+export const cardsOf = (game: Pick<Kept, 'cards'>) => [...NAMES.keys()].filter(id => game.cards[id]).length
 export const setsOf = (game: Pick<Kept, 'cards'>) => SETS.filter(set => set.every(id => game.cards[id])).length
 /** Cada área completa suma 2% de monedas al pelear. */
 export const cardBoost = (game: Pick<Kept, 'cards'>) => 0.02 * setsOf(game)

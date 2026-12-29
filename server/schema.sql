@@ -229,3 +229,34 @@ create unique index events_meet on public.events (ends_at) where host is null;
 alter table public.friends add column ring bigint, add column wed boolean not null default false;
 create unique index friends_wed_low on public.friends (low) where wed;
 create unique index friends_wed_high on public.friends (high) where wed;
+
+-- los dados contra un amigo, los códigos de regalo y las mejoras que uno paga para todos
+create table public.dice (
+  id bigint generated always as identity primary key,
+  host bigint not null references public.players(id) on delete cascade,
+  guest bigint not null references public.players(id) on delete cascade,
+  bet bigint not null check (bet > 0),
+  status text not null default 'espera' check (status in ('espera', 'fin', 'cancelada')),
+  rolls jsonb,
+  created_at timestamptz not null default now()
+);
+create index dice_host on public.dice (host, status);
+create index dice_guest on public.dice (guest, status);
+create table public.codes (
+  id bigint generated always as identity primary key,
+  code text not null unique check (code = upper(code)),
+  prize jsonb not null,
+  until timestamptz not null
+);
+create table public.boons (kind text primary key, until timestamptz not null);
+create function public.clawd_boon(what text, plus bigint) returns void language sql set search_path = '' as $$
+  insert into public.boons (kind, until) values (what, now() + plus * interval '1 millisecond')
+  on conflict (kind) do update set until = greatest(public.boons.until, now()) + plus * interval '1 millisecond';
+$$;
+alter table public.dice enable row level security;
+alter table public.codes enable row level security;
+alter table public.boons enable row level security;
+revoke all on public.dice, public.codes, public.boons from anon, authenticated;
+revoke all on function public.clawd_boon(text, bigint) from public, anon, authenticated;
+grant select, insert, update, delete on public.dice, public.codes, public.boons to service_role;
+grant execute on function public.clawd_boon(text, bigint) to service_role;

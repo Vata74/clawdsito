@@ -46,7 +46,7 @@ export const isOddity = (kind: unknown): kind is Oddity => typeof kind === 'stri
 /** Se va sola a la media hora. */
 export const ODD_MS = 30 * 60_000
 /** La que trae esta jugada; casi siempre, ninguna. */
-export function drawOddity(act: string, area: number, random: () => number): Oddity | null {
-  for (const [kind, it] of Object.entries(ODDITIES) as [Oddity, Scene][]) if (it.from === act && area >= it.area) return random() < it.chance ? kind : null
+export function drawOddity(act: string, area: number, random: () => number, times = 1): Oddity | null {
+  for (const [kind, it] of Object.entries(ODDITIES) as [Oddity, Scene][]) if (it.from === act && area >= it.area) return random() < it.chance * times ? kind : null
   return null
 }

@@ -7,19 +7,22 @@ import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 import { CANDY, leastIn, dungeonOf, mostIn } from './dragons.ts'
 import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent, isMeet, meetChance, phraseOf, saidRight } from './events.ts'
 import { FORGE, HANDS, type HandId, HAND, judge, pokerText, RARITIES, looseBy, rarityOf, ROUND, type Won } from './cards.ts'
-import { type Auto, canAuto } from './hands.ts'
+import { type Auto, canAuto, FLASKED } from './hands.ts'
 import { naipe } from './naipes.ts'
 import { canCookSpace, leftToAscend, PRESS, WAVES_AREA } from './deep.ts'
 import { BOARD, canStep, dragonLife, extraOf, farFrom, type Fitting, fireHit, fitted, fodder, GALAXY, GOLD_SHOP, type GoldId, isPlanet, MODS, nearTop, type Place, pointsTop, type Polish, polishCost, quantumAt, type Recipe, RECIPE_NAMES, RECIPES, RIG, RIG_PARTS, rigAt, shipChance, slotsOf, type Space, type Step as SpaceStep, type Stuff, tookToday, WIDE, WORLDS, worldAt } from './galaxy.ts'
 import { nextSpace, soloSpace, spaceHere, spaceReady } from './game.ts'
 import { beast, type Blow, BLOWS, canForge, ETERNAL, ETERNAL_WINS, eternalBoost, eternalHit, eternalLife, eternalOf, forgeCost, forgeOdds, MILESTONE, openCost, setTier, tierOfStep } from './eternity.ts'
-import { ALCHEMY, BANK, bankBoost, bankGoal, type Brew, BREW_NAMES, BREWS, brewOn, coolBoost, HARD, lastWave, TRAVEL_GIFTS, type TravelGift, ULTRA, type UltraMove, VOID, voidCost, WAVES, WAYS, WED } from './extras.ts'
+import { ALCHEMY, BANK, bankBoost, bankGoal, bankTop, type Brew, BREW_NAMES, BREW_TIERS, type BrewCost, BREWS, brewOn, coolBoost, flasksFor, HARD, lastWave, TRAVEL_GIFTS, type TravelGift, ULTRA, type UltraMove, VOID, WAVES, WAYS, WED } from './extras.ts'
 import { LOTTERY, roundEnds, ticketsOf } from './lottery.ts'
+import { barterAt, feastRelic, hasRelic, newParts, partKey, partsOf, RELIC_NAMES, type RelicId, RELICS } from './relics.ts'
+import { brewTime, canBrew, canRenew, offeringOf } from './deep.ts'
+import { barterLeft, canSkip } from './game.ts'
 import { type Artifact, ARTIFACT_NAMES, ARTIFACTS, cardBoost, cardName, CARDS_ALL, cardsOf, EXTRAS, type Found as Finds, PIECES, SETS } from './finds.ts'
 import { ASCEND, befriendChance, fuseChance, PET, type PetKind, PETS, type Pet as Critter, SKILLS } from './pets.ts'
 import { GOALS, goalOf, goalsMet, GUILD, guildLevel, weekEnds, weekOf, RING_SHOP, SIGIL_TOP } from './guild.ts'
 import { BREED, epicChance, EPICNESS, HORSE, HORSES, horseText, levelCap } from './horse.ts'
-import { careerOfWeek, WISH, WISHES, wishing } from './turns.ts'
+import { careerOfWeek, dayOf as dayNo, WISH, WISHES, wishing } from './turns.ts'
 import { canAscendPet, comebackGift, foeOfDay } from './game.ts'
 import { CAREER_NAMES, CAREER_TOP, careerOf, CAREERS, nextMark, perkOf } from './careers.ts'
 import { CUP_KINDS, CUP_PAY, cupAt, CUPS, CUPS_ALL, cupsReady, cupsWon, ownsTitle, stepsDone, titleText } from './cups.ts'
@@ -486,9 +489,7 @@ const LANE_SPACER = `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="$
 const svgCache: Record<string, string> = {}
 
 /** One clip as an SVG that plays itself: its frames `start..end`, mirrored when `flip`. */
-function svgOf(name: string, flip: boolean, step: number): string {
-  const c = clipOf(name)
-  const a = anim(c.sp)
+function svgOf(name: string, flip: boolean, step: number, c = clipOf(name), a = anim(c.sp)): string {
   const frames = a.frames.slice(c.start, c.end + 1).filter((_, i) => i % step === 0)
   const n = frames.length
   const dur = Math.round((n * step * 1000) / c.fps)
@@ -531,6 +532,31 @@ function svg(name: string, flip: boolean): string {
   while (out.length > 125_000 && step < 8) out = svgOf(name, flip, ++step)
   if (!draft) svgCache[key] = out // a colour being tried passes by the dozen
   return out
+}
+
+/**
+ * A fight, and then its end, on and on: the winner dances, and to the one who lost, beside their own dizzy Clawd.
+ * It turns by itself, for a menu scrolled down is not drawn again.
+ */
+function encore(name: string, winner?: { hat: string; color: string }): string {
+  const own = { hat: hatOn() ?? '', color: colorOn() }
+  const key = `${name}|${own.hat}${own.color}${foeKey(name)}|${winner?.hat}${winner?.color}`
+  if (svgCache[key]) return svgCache[key]!
+  const at = `begin="${Math.round(clipMs(name) + 700)}ms" fill="freeze"`
+  const both = (step: number) => {
+    const act = (clip: string, look: { hat: string; color: string }, x: number, flip = false) => {
+      const c = { ...clipOf(clip), loop: true }
+      const source = svgOf(clip, flip, step, c, dressed(c.sp, look.hat, look.color))
+      return `<g transform="translate(${x - AX} 0)">${source.slice(source.indexOf('>') + 1, -'</svg>'.length)}</g>`
+    }
+    const end = winner ? act('Dizzy', own, 12) + act('danceOnce', winner, CW - 12, true) : act('danceOnce', own, CW / 2)
+    return svg(name, false).replace(/(<svg[^>]*>)(.*)<\/svg>$/s, (_, open, fight) =>
+      `${open}<g>${fight}<set attributeName="display" to="none" ${at}/></g><g display="none">${end}<set attributeName="display" to="inline" ${at}/></g></svg>`)
+  }
+  let step = 1
+  let out = both(step)
+  while (out.length > 125_000 && step < 8) out = both(++step)
+  return (svgCache[key] = out.length > 125_000 ? svg(name, false) : out)
 }
 
 /** One clip for the menu to play itself while its colour is being mixed: the skin is left for it to paint. */
@@ -1803,9 +1829,15 @@ async function takeGame($: Dollar, got: any) {
   // sin haber mirado antes, no se sabe desde cuándo
   if (crew && next.shared > before.shared) tell($, `Tu pareja cazó para los dos: +${num(next.shared - before.shared)} monedas.`)
 }
-/** Hats won since then are told. */
+/** Hats won since then are told, and the pieces of the artifacts that go by pieces. */
 function earned($: Dollar, before: Game) {
   for (const [id, hat] of Object.entries(HAT_LIST)) if (hat.goal && !ownsHat(before, id) && ownsHat(game, id)) tell($, `¡${nameOf()} ganó un sombrero! ${hat.label}: está en Personalizar, en el menú.`)
+  // otra partida, o la primera vez en esta computadora: nada es nuevo
+  if (before.last) for (const { id, built } of newParts(before, game)) {
+    const { label, gives, parts } = RELICS[id]
+    void jot($, 'coleccion', built ? `Armó un artefacto: ${label}` : `Pieza: ${label}`, [], id)
+    tell($, built ? `¡${label}, armada! ${gives}.`.replace(/^¡((?:Reloj|Tomo|Pico|Cinturón|Dientes).*), armada!/, (_, name) => `¡${name}, ${name.startsWith('Dientes') ? 'armados' : 'armado'}!`) : `Encontró una pieza: ${label}, ${partsOf(game, id)} de ${parts.length}.`)
+  }
 }
 
 /** One play, by name (play.ts): the server makes it for an account, this computer without one. Null when it cannot be. */
@@ -2087,7 +2119,7 @@ async function claim($: Dollar, what: 'diario' | 'semanal'): Promise<string> {
   if (!(await trade($, what))) return playError || `El premio ${what} vuelve en ${clockText(waitOf(game, what, clockNow()))}.`
   const day = dailyOf(game.area, game.streak)
   const week = weeklyOf(game.area)
-  const text = what === 'diario' ? `+${num(day.coins)} monedas y ${day.potions} pociones${day.box ? ` y 1 ${nameOfItem(day.box).toLowerCase()}` : ''}` : `+${num(week.coins)} monedas y 1 ${nameOfItem(week.box).toLowerCase()}`
+  const text = what === 'diario' ? `+${num(day.coins)} monedas y ${day.potions} pociones, 1 frasco${day.box ? ` y 1 ${nameOfItem(day.box).toLowerCase()}` : ''}` : `+${num(week.coins)} monedas, ${ALCHEMY.weekly} frascos y 1 ${nameOfItem(week.box).toLowerCase()}`
   void jot($, 'premio', what === 'diario' ? 'Premio diario' : 'Premio semanal', [[text, 'monedas']])
   react($, or('confettiCine', 'startHop'))
   say($, text, '#efb154', 5000)
@@ -2510,11 +2542,23 @@ async function goWish($: Dollar, id: string) {
   tell($, out.won ? `¡Se cumplió! ${out.text}.` : `Esta vez no se cumplió. Quedan ${WISH.potions} pociones.`)
   react($, out.won ? or('confettiCine', 'startHop') : 'Dizzy')
 }
+let brewTier = 0 // the shelf of potions on screen, and the one open in it
+let brewOpen = ''
+let relicOpen = '' // the artifact open in its page
+async function goSkip($: Dollar) {
+  if (!(await trade($, 'saltear'))) return
+  tell($, `La llave maestra abrió el paso: ${nameOf()} está en el área ${game.area}.`)
+  void jot($, 'nivel', `Salteó un dragón: área ${game.area}`, [], 'maestra')
+  react($, or('confettiCine', 'startHop'))
+  kick($)
+}
 async function goBrew($: Dollar, id: Brew) {
   await syncClock($)
   if (!(await trade($, 'alquimia', { id }))) return
   react($, 'excitedPick')
-  say($, BREWS[id].about.toLowerCase(), '#77c3ab', 4000)
+  brewOpen = ''
+  void jot($, 'premio', BREWS[id].label, [], BREWS[id].icon)
+  say($, `¡${BREWS[id].label.toLowerCase()}!`, '#77c3ab', 4000)
   kick($)
 }
 async function goUltra($: Dollar, move: UltraMove) {
@@ -2555,9 +2599,9 @@ let cardTab: 'mano' | 'baraja' | 'album' | 'artefactos' = 'mano'
 let lastHand: { cards: number[]; prize: Won } | null = null // the hand of the day that just ended
 let cardOver = '' // how the last thing done with the cards went
 let handsOpen = false // the list of every hand
-const prizeParts = (p: { coins?: number; rings?: number; box3?: number; box4?: number; epic?: number; rounds?: number }): string[] => [
+const prizeParts = (p: { id?: HandId; coins?: number; rings?: number; box3?: number; box4?: number; epic?: number; rounds?: number }): string[] => [
   !!p.coins && `${num(p.coins)} monedas`, !!p.rings && `${p.rings} ${p.rings === 1 ? 'anillo' : 'anillos'}`, !!p.box3 && `${p.box3} ${p.box3 === 1 ? 'caja épica' : 'cajas épicas'}`, !!p.box4 && `${p.box4} ${p.box4 === 1 ? 'caja extrema' : 'cajas extremas'}`,
-  !!p.epic && `${p.epic} ${p.epic === 1 ? 'moneda épica' : 'monedas épicas'}`, !!p.rounds && `${p.rounds} ${p.rounds === 1 ? 'carta redonda' : 'cartas redondas'}`,
+  !!p.id && FLASKED.has(p.id) && '1 frasco',  !!p.epic && `${p.epic} ${p.epic === 1 ? 'moneda épica' : 'monedas épicas'}`, !!p.rounds && `${p.rounds} ${p.rounds === 1 ? 'carta redonda' : 'cartas redondas'}`,
 ].filter(Boolean) as string[]
 async function goCards($: Dollar, act: 'mano' | 'turnoMano' | 'baraja' | 'redonda', args: Record<string, unknown> = {}) {
   await syncClock($)
@@ -4055,6 +4099,8 @@ export const register: Register = on => {
               ...advice.map(([ok, text, have]) => need(ok, text, have)),
               advice.every(([ok]) => ok) && good('Está listo para pelear.'),
             ),
+            (wait > 0 || !game.key) && row('amigos', 'Solo o en grupo', null, `Con ${game.key ? 'la espera cumplida' : 'la llave'} vas a poder armar un grupo de 2 a 4 amigos del área ${game.area}, cada uno con su llave`),
+            canSkip(game) && row('maestra', 'Llave maestra', button('saltear', 'Saltear', () => goSkip($)), 'Pasa sin pelear, una vez por viaje. No deja monedas'),
             wait === 0 && game.key && stack(
               row('amigos', 'En grupo', crew ? button('juntar', 'Armar', async () => { const error = await readCrew($, 'invitar'); if (!error) openFriends() }, true) : button('ir-amigos', 'Ver amigos', openFriends), crew ? `De 2 a 4 del área ${game.area}, cada uno con su llave` : 'Primero hay que estar con tus amigos'),
               row('clawd', 'Solo', button('entrar', 'Pelear', () => goDungeon($))),
@@ -4117,7 +4163,7 @@ export const register: Register = on => {
           {canHard(game, 'cazar') && line(button('modo-normal', 'Normal', () => { hardOn = false; redraw() }, !hardOn), button('modo-dificil', 'Difícil', () => { hardOn = true; redraw() }, hardOn), dim(`El doble de premio${canHard(game, 'aventura') ? '' : `. La aventura, desde el área ${HARD.aventura}`}`))}
           {game.galaxy?.run && callCard(row('nave', 'Calabozo en curso', button('ir-galaxia', 'Seguir', () => { bagTab = 'galaxia'; redraw() }, true), `GALAXIA, calabozo ${game.galaxy.run.level}`))}
           {game.waves && callCard(row('caballo', 'Misión épica en curso', button('ir-retos', 'Seguir', () => { bagTab = 'retos'; redraw() }, true), `Oleada ${game.waves.n}`))}
-          {active.length > 0 && dim(active.map(id => `${BREWS[id].label}: ${clock(game.brews[id]! - now)}`).join('. '))}
+          {active.length > 0 && dim(active.map(id => id === 'pTiempo' ? BREWS[id].label : `${BREWS[id].label}: ${clock(game.brews[id]! - now)}`).join('. '))}
           {outing('cazar', 'Cazar', 'Cazar', hunting)}
           {outing('aventura', 'Aventura', 'Aventurarse', venture)}
           {title('Trabajar', jobWait > 0 ? `Descansa ${clock(jobWait)}` : 'Uno cada 5 minutos')}
@@ -4364,6 +4410,11 @@ export const register: Register = on => {
             own > 0 && row(part.of, `Separar ${countOf(item, 1)}`, many(`desarmar-${item}`, own, 'Separar', 'separar', { item }), `Da ${countOf(part.of, part.back)}`),
           ]
         }), !game.items.tronco && !game.items.pez && dim('Con troncos y peces se arman materiales mejores.'))}
+        {hasRelic(game, 'galera') && (() => {
+          const it = barterAt(dayNo(now))
+          const left = barterLeft(game, now)
+          return stack2(title('Trueque del día', left > 0 ? `Quedan ${left}` : 'Vuelve mañana'), card(row('galera', `Dar ${countOf(it.give, it.n)}`, many('trueque-dia', Math.min(left, Math.floor((game.items[it.give] ?? 0) / it.n)), 'Cambiar', 'truequeDia', {}), `Recibir ${countOf(it.get, it.m)}`)))
+        })()}
         {title('Cambiar', 'Cada área tiene otro precio')}
         {card(...dealsOf(game).map(deal => {
           const most = Math.floor((game.items[deal.give] ?? 0) / deal.giveN)
@@ -4493,8 +4544,8 @@ export const register: Register = on => {
         {title('Viaje en el tiempo', game.travels ? `Van ${game.travels}` : '')}
         {card(
           row('reloj', 'Volver a empezar', traveling ? null : button('viaje', 'Viajar', () => { traveling = true; redraw() }), `Vuelve al nivel 1 y al área 1 con ${Math.round(100 * (travelXp({ travels: game.travels + 1 }) - 1))}% más de experiencia y ${Math.round(100 * (travelDrops({ travels: game.travels + 1 }) - 1))}% más de hallazgos`),
-          traveling && danger('advertencia', 'pierde nivel, equipo y mochila'),
-          traveling && dim('Quedan las monedas, el banco, el caballo, las mascotas, los oficios, los logros y la colección. Además, 10 monedas épicas.'),
+          traveling && danger('advertencia', 'pierde nivel, equipo, mochila y frascos'),
+          traveling && dim('Quedan las pociones en uso, las monedas, el banco, el caballo, las mascotas, los oficios, los logros y la colección. Además, 10 monedas épicas.'),
           traveling && game.area === AREAS.length && stack(dim('Por viajar desde el área 15, elegí qué llevarte'), grid(2, (Object.keys(TRAVEL_GIFTS) as TravelGift[]).map(id => press(`llevar-${id}`, TRAVEL_GIFTS[id].label, () => { travelGift = id; redraw() }, tile(TRAVEL_GIFTS[id].icon, TRAVEL_GIFTS[id].label, '', travelGift === id))))),
           traveling && line(button('viaje-si', 'Sí, viajar', () => goTravel($), true), button('viaje-no', 'No', () => { traveling = false; redraw() })),
         )}
@@ -4566,15 +4617,33 @@ export const register: Register = on => {
       const head = line(tab('mano', 'Mano'), tab('baraja', 'Baraja'), tab('album', 'Álbum'), tab('artefactos', 'Artefactos'))
       if (cardTab === 'mano') return stack2(head, handPage())
       if (cardTab === 'baraja') return stack2(head, deckPage())
-      if (cardTab === 'artefactos') return stack2(
-        head,
-        title('Artefactos', `${ARTIFACT_NAMES.filter(id => (game.parts[id] ?? 0) >= PIECES).length} de ${ARTIFACT_NAMES.length}`),
-        dim('Las piezas salen en la aventura, las misiones y los dragones.'),
-        card(...ARTIFACT_NAMES.map(id => {
-          const have = Math.min(PIECES, game.parts[id] ?? 0)
-          return row(id, ARTIFACTS[id].label, have === PIECES ? good('Armado') : <Text weight="semibold">{`${have}/${PIECES}`}</Text>, ARTIFACTS[id].gives)
-        })),
-      )
+      if (cardTab === 'artefactos') {
+        const pieces = (id: RelicId) => {
+          const { label, gives, parts } = RELICS[id]
+          const have = partsOf(game, id)
+          const open = relicOpen === id
+          return card(
+            row(id, label, line(have === parts.length ? good('Armado') : <Text weight="semibold">{`${have}/${parts.length}`}</Text>, button(`pieza-${id}`, open ? 'Cerrar' : 'Ver', () => { relicOpen = open ? '' : id; redraw() })), gives),
+            open && stack(...parts.map((how, i) => need(!!game.parts[partKey(id, i)], how))),
+          )
+        }
+        const festive = RELIC_NAMES.filter(id => 'feast' in RELICS[id])
+        return stack2(
+          head,
+          title('Artefactos', `${ARTIFACT_NAMES.filter(id => (game.parts[id] ?? 0) >= PIECES).length + RELIC_NAMES.filter(id => hasRelic(game, id)).length} de ${ARTIFACT_NAMES.length + RELIC_NAMES.length}`),
+          dim('Las piezas de estos salen en la aventura, las misiones y los dragones.'),
+          card(...ARTIFACT_NAMES.map(id => {
+            const have = Math.min(PIECES, game.parts[id] ?? 0)
+            return row(id, ARTIFACTS[id].label, have === PIECES ? good('Armado') : <Text weight="semibold">{`${have}/${PIECES}`}</Text>, ARTIFACTS[id].gives)
+          })),
+          title('De los viajeros', game.travels ? '' : 'Desde el primer viaje en el tiempo'),
+          dim('Cada pieza sale en un lugar distinto.'),
+          ...RELIC_NAMES.filter(id => !festive.includes(id)).map(pieces),
+          title('De las fiestas'),
+          dim('Las piezas salen solo en su fiesta, y quedan de un año al otro.'),
+          ...festive.map(pieces),
+        )
+      }
       const boost = Math.round(100 * cardBoost(game))
       const group = (picture: string, name: string, set: readonly string[], under?: string) => {
         const have = set.filter(id => game.cards[id]).length
@@ -4697,7 +4766,7 @@ export const register: Register = on => {
         title('Banco'),
         card(
           row('banco', 'Guardado', <Text weight="semibold">{num(bank)}</Text>, `Suma ${(100 * bankBoost(game)).toFixed(1).replace('.0', '').replace('.', ',')}% de experiencia al pelear`),
-          meter(`Para llegar al ${100 * BANK.top}%`, bank, bankGoal(game.area), `${num(Math.min(bank, bankGoal(game.area)))}/${num(bankGoal(game.area))}`, '#efb154'),
+          meter(`Para llegar al ${Math.round(100 * bankTop(game))}%`, bank, bankGoal(game.area), `${num(Math.min(bank, bankGoal(game.area)))}/${num(bankGoal(game.area))}`, '#efb154'),
           dim('La meta crece con cada área.'),
         ),
         card(
@@ -4710,18 +4779,42 @@ export const register: Register = on => {
         ),
       )
     }
-    const potions = () => stack2(
-      title('Alquimia', game.area < ALCHEMY.area ? `Desde el área ${ALCHEMY.area}` : 'Duran 2 horas'),
-      ...BREW_NAMES.map(id => {
-        const { label, icon: picture, about, items } = BREWS[id]
-        const using = brewOn(game, id, now)
-        return card(
-          row(picture, label, game.area >= ALCHEMY.area && has(game, items) ? button(`preparar-${id}`, using ? 'Sumar 2 h' : 'Preparar', () => goBrew($, id), !using) : null, about),
-          using && good(`✓ En uso: quedan ${clock(game.brews[id]! - now)}`),
-          stack(...(Object.entries(items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), `tenés ${num(game.items[item] ?? 0)}`))),
-        )
-      }),
-    )
+    /** What a brew asks for, one tick each. */
+    const brewNeeds = (id: Brew) => {
+      const { items = {}, coins = 0, epic = 0, potions: vials = 0, berries = 0, life = 0 }: BrewCost = BREWS[id].cost
+      const ask = (n: number, own: number, text: string) => n > 0 && need(own >= n, text, `tenés ${num(own)}`)
+      const flasks = flasksFor(id)
+      return stack(
+        ask(flasks, game.flasks, `${flasks} ${flasks === 1 ? 'frasco' : 'frascos'}`),
+        ...(Object.entries(items) as [Item, number][]).map(([item, n]) => ask(n, game.items[item] ?? 0, countOf(item, n, num(n)))),
+        ask(coins, game.coins, `${num(coins)} monedas`), ask(epic, game.epic, `${epic} monedas épicas`), ask(vials, game.potions, `${vials} ${vials === 1 ? 'poción' : 'pociones'} de vida`), ask(berries, game.berries, `${berries} ${berries === 1 ? 'baya épica' : 'bayas épicas'}`),
+        life > 0 && need(game.life > life, `Le saca ${life} de vida`, `tiene ${num(game.life)}`),
+        'voids' in BREWS[id] && need(game.voids > 0, 'Haber abierto el vacío'),
+      )
+    }
+    const potions = () => {
+      const using = BREW_NAMES.filter(id => brewOn(game, id, now))
+      return stack2(
+        title('Alquimia', game.area < ALCHEMY.area ? `Desde el área ${ALCHEMY.area}` : ''),
+        card(row('frasco', `Frascos: ${game.flasks}`, null, 'Salen de los premios del día y de la semana, la mano de cartas y la Tienda épica. Al viajar en el tiempo se pierden')),
+        using.length > 0 && card(
+          title('En uso'),
+          ...using.map(id => row(BREWS[id].icon, BREWS[id].label, dim(id === 'pTiempo' ? 'Hasta viajar' : clock(game.brews[id]! - now)), BREWS[id].about)),
+          hasRelic(game, 'sarten') && row('sarten', 'Renovar todas', canRenew(game, now) ? button('renovar', 'Renovar', () => trade($, 'renovar')) : dim('Mañana'), 'Vuelven a durar lo del principio'),
+        ),
+        grid(2, BREW_TIERS.map((label, i) => press(`estante-${i}`, label, () => { brewTier = i; brewOpen = ''; redraw() }, tile(['pOro', 'pPocion', 'pEpica', 'pReal'][i]!, label, '', brewTier === i)))),
+        ...BREW_NAMES.filter(id => BREWS[id].tier === brewTier).map(id => {
+          const open = brewOpen === id
+          const ready = canBrew(game, id)
+          return card(
+            row(BREWS[id].icon, BREWS[id].label, line(ready && !open && good('✓'), button(`ver-${id}`, open ? 'Cerrar' : 'Ver', () => { brewOpen = open ? '' : id; redraw() })), BREWS[id].about),
+            open && id !== 'pTiempo' && dim(`Dura ${String(brewTime(game, id) / 3_600_000).replace('.', ',')} horas`),
+            open && brewNeeds(id),
+            open && ready && line(button(`preparar-${id}`, brewOn(game, id, now) ? 'Sumar más tiempo' : 'Preparar', () => goBrew($, id), true)),
+          )
+        }),
+      )
+    }
     const feats = () => {
       const later: [string, string, string][] = []
       const { waves, horse } = game
@@ -4729,7 +4822,7 @@ export const register: Register = on => {
       if (game.area < ULTRA.area) later.push(['reloj', 'Ultraentrenamiento', `Área ${ULTRA.area}`])
       if (!canTop(game)) later.push(['cima', 'La cima', 'Vencer al Dragón del Tiempo'], ['vacio', 'El vacío', 'Vencer al Dragón del Tiempo'])
       const top = dungeonOf(TOP)!
-      const offering = voidCost(game.voids + 1)
+      const offering = offeringOf(game)
       const left = leftToAscend(game)
       const levels = CAREER_NAMES.reduce((sum, id) => sum + careerOf(game, id).level, 0)
       return (
@@ -5140,6 +5233,7 @@ export const register: Register = on => {
         wishCards(),
         title(party.label, `Termina en ${clock(party.ends - now)}`),
         card(row(party.icon, `Tenés ${num(feast.n)} ${party.token[feast.n === 1 ? 0 : 1]}`, null, 'Aparecen al cazar, aventurarse, trabajar, cultivar, entrenar y cobrar misiones')),
+        (() => { const id = feastRelic(party.id); return id && card(row(id, RELICS[id].label, hasRelic(game, id) ? good('Armado') : <Text weight="semibold">{`${partsOf(game, id)}/${RELICS[id].parts.length}`}</Text>, `${RELICS[id].gives}. Las piezas salen peleando, trabajando y cambiando ${many}`)) })(),
         title('Cambiar'),
         card(...FEAST_SHOP.map(it => row(it.badge ? party.icon : it.icon, it.label, (it.badge && game.parties.includes(party.id)) || (feast.got[it.id] ?? 0) >= it.most ? good('✓ Listo') : buyFeast(game, it.id, now) ? button(`fiesta-${it.id}`, `${it.price} ${many}`, () => goFeast($, it.id, it.label)) : dim(`${it.price} ${many}`), it.most > 1 ? `${feast.got[it.id] ?? 0} de ${it.most}` : 'Una sola vez'))),
       )
@@ -5361,10 +5455,10 @@ export const register: Register = on => {
       )
       const myName = crew.nick
       /** One of Clawd's clips, large, played once; only its lowest `rows`, for the sky is empty. */
-      const scene = (clip: string, key: string, width: number, rows: number) => {
+      const scene = (clip: string, key: string, width: number, rows: number, source = svg(clip, false)) => {
         if (e.surface === 'terminal') return null
         const { Svg } = $.ui.resolve(e)
-        return <Box flexDirection="row" justifyContent="center"><Svg key={key} source={svg(clip, false).replace(/width="\d+" height="\d+" viewBox="[^"]*"/, `width="${CW}" height="${rows}" viewBox="0 ${CH - rows} ${CW} ${rows}"`)} alt="" width={width} height={Math.round((width * rows) / CW)} /></Box>
+        return <Box flexDirection="row" justifyContent="center"><Svg key={key} source={source.replace(/width="\d+" height="\d+" viewBox="[^"]*"/, `width="${CW}" height="${rows}" viewBox="0 ${CH - rows} ${CW} ${rows}"`)} alt="" width={width} height={Math.round((width * rows) / CW)} /></Box>
       }
       /** The gifts still closed, one card for each friend who sent some, and the one just opened. */
       const presents = (from = 0) => {
@@ -5413,12 +5507,13 @@ export const register: Register = on => {
           const arm = (w: Weapon | '') => (w ? WEAPONS[w].label : 'No eligió arma')
           const won = over.hit > over.back
           const lost = over.hit < over.back
+          const winner = rivalOf(over.other)
           return card(
             <Box flexDirection="row" justifyContent="space-between" alignItems="center">
               <Text weight="bold" color={won ? 'success' : lost ? 'error' : undefined}>{won ? 'Ganaste el duelo' : lost ? 'Perdiste el duelo' : 'Empate'}</Text>
               {closer('cerrar-duelo', () => { duelOver = null; redraw() })}
             </Box>,
-            scene(won ? 'Win_rival' : lost ? 'Fight_rival' : 'Guard_rival', `duelo-${over.id}`, 240, 30),
+            scene(won ? 'Win_rival' : lost ? 'Fight_rival' : 'Guard_rival', `duelo-${over.id}`, 240, 30, won ? encore('Win_rival') : lost && winner ? encore('Fight_rival', winner) : undefined),
             versus(corner(me, myName, arm(over.weapon), won ? 'success' : undefined, over.hit), corner(rivalOf(over.other), friendOf(over.other), arm(over.against), lost ? 'success' : undefined, over.back)),
             won && <Box flexDirection="row" justifyContent="center" alignItems="center" columnGap={1}>{icon('moneda', 18)}<Text size="footnote" weight="semibold">{`+${num(over.coins)}`}</Text><Text size="footnote" weight="semibold">{`+${num(over.xp)} XP`}</Text></Box>,
           )

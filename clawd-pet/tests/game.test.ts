@@ -1,3 +1,4 @@
+import { BARTERS, barterAt, newParts, partKey, partsOf, type RelicId, RELICS } from '../hooks/relics.ts'
 import { dealHand, forgeCard, handPrize, HANDS, JOKER, judge, looseBy, pokerText, RANKS, rankOf, rarityOf, ROUND, shareOf, SUITS, turnHand } from '../hooks/cards.ts'
 import { EXTRAS } from '../hooks/finds.ts'
 import { naipe } from '../hooks/naipes.ts'
@@ -5,17 +6,17 @@ import { BACKS, BADGES, ownsBadge } from '../hooks/flair.ts'
 import { ALIEN, BOARD, canStep, dragonLife, extraOf, farFrom, fitted, GALAXY, MODS, newGalaxy, newSpace, pickStep, polishCost, QUANTUM, quantumAt, rigAt, RIG_PARTS, shipChance, slotsOf, type Space, sunAt, worldAt } from '../hooks/galaxy.ts'
 import { cashSpace, nextSpace } from '../hooks/game.ts'
 import { eternalBoost, newEternal, setTier } from '../hooks/eternity.ts'
-import { careerOfWeek, waitTimes, wishing } from '../hooks/turns.ts'
+import { careerOfWeek, dayOf, waitTimes, wishing } from '../hooks/turns.ts'
 import { epicChance } from '../hooks/horse.ts'
 import { foeOfDay } from '../hooks/game.ts'
-import { easter, FEAST_SHOP, partyNow } from '../hooks/feasts.ts'
+import { easter, FEAST_SHOP, PARTIES, partyNow } from '../hooks/feasts.ts'
 import { drawOddity, isOddity, ODDITIES } from '../hooks/odd.ts'
 import { clockText } from '../hooks/clocktext.ts'
 import { GIANT, giantSides, rollGiant, rollOff, WHEEL } from '../hooks/bets.ts'
-import { BOON, cashCode, PROVOKE } from '../hooks/game.ts'
+import { barterLeft, type Game, saleOf, BOON, cashCode, endSpace, PROVOKE } from '../hooks/game.ts'
 import { isMeet, nextMeet } from '../hooks/events.ts'
 import { leftToAscend, WAVES_AREA } from '../hooks/deep.ts'
-import { BREWS, lastWave, voidCost, VOID } from '../hooks/extras.ts'
+import { bankBoost, type Brew, BREW_NAMES, type BrewCost, BREWS, flasksFor, lastWave, voidCost, VOID } from '../hooks/extras.ts'
 import { expect, mock, test } from 'claude-code/testing'
 
 import { addTale, asTales } from '../hooks/diary.ts'
@@ -1138,7 +1139,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 74
+  let build = 75
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1246,11 +1247,18 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     expect(s.asked.find(b => b.op === 'arma')).toMatchObject({ duel: 31, weapon: 'regla' })
     expect(w.game()).toMatchObject({ coins: 800, dueled: 31, done: { duelo: 1, dueloGanado: 1 } })
     await shows(/Ganaste el duelo/)
+    // terminada la pelea, el ganador baila sin parar en el mismo cuadro
+    if (surface !== 'terminal') expect(JSON.stringify(await bag.drawn())).toMatch(/to=.{1,3}inline.{1,3} begin=/)
     await bag.press({ key: 'cerrar-duelo' })
     expect(JSON.stringify(await bag.drawn())).not.toMatch(/Ganaste el duelo/)
     s.duels = [{ ...s.duels[0] }] // llega de nuevo
     await w.clock.advance(60_000)
     expect(w.game().coins).toBe(800)
+    // al que pierde, el otro le baila al lado
+    s.duels = [{ ...s.duels[0], id: 32, hit: 20, back: 90, coins: 0, xp: 5 }]
+    await w.clock.advance(60_000)
+    await shows(/Perdiste el duelo/)
+    if (surface !== 'terminal') expect(JSON.stringify(await bag.drawn())).toMatch(/to=.{1,3}inline.{1,3} begin=/)
     await bag.unmount()
   })
 
@@ -2263,9 +2271,76 @@ test('colección: cada monstruo deja su carta, un área completa paga, y tres pi
   expect(hunted(100).game.life).toBe(Math.min(maxLife(all), 100 - hunted(100).lost + Math.round(maxLife(all) * 0.05)))
 })
 
+test('alquimia: cada poción pide lo suyo, gasta frascos y hace lo que dice', () => {
+  const full = (id: Brew) => { const c = BREWS[id].cost as BrewCost; return at(15, { level: 60, voids: 1, life: 5_000, flasks: 5, items: c.items ?? {}, coins: c.coins ?? 0, epic: c.epic ?? 0, potions: c.potions ?? 0, berries: c.berries ?? 0 }) }
+  for (const id of BREW_NAMES) {
+    const g = full(id)
+    const out = play(g, 'alquimia', { id }, NOW, () => 0.99)!
+    const { potions, epic, coins, berries } = out.game
+    expect([id, out.game.flasks, Object.keys(out.game.items).length, potions, epic, coins, berries, out.game.brews[id]! - NOW]).toEqual([id, 5 - flasksFor(id), 0, 0, 0, 0, 0, BREWS[id].ms])
+    expect([play({ ...g, flasks: flasksFor(id) - 1 }, 'alquimia', { id }, NOW), play({ ...g, area: 6 }, 'alquimia', { id }, NOW)]).toEqual([null, null])
+    expect(asGame(JSON.parse(JSON.stringify(out.game)))).toEqual(out.game)
+  }
+  const on = (id: Brew, more = {}) => ({ ...at(12, { level: 700, life: 3_595, potions: 5, ...more }), brews: { [id]: NOW + 1e6 }, last: NOW })
+  const plain = on('pFrasco')
+  expect([attackOf(on('pAliento')) - attackOf(plain), maxLife(on('pPocion')) - maxLife(plain), saleOf(on('pReal'), 'rubi', 1) / 50_000]).toEqual([60, 60, 1.35])
+  expect(attackOf({ ...on('pAliento'), last: NOW + 2e6 })).toBe(attackOf(plain))
+  const hunt = (g: Game) => play(g, 'cazar', {}, NOW, () => 0.5)!
+  expect(Math.round(100 * hunt(on('pReal')).coins / hunt(plain).coins)).toBe(350)
+  // la de poción toma una sola cuando queda con menos de la mitad
+  const low = hunt(on('pPocion', { life: 300 })).game
+  expect([low.potions, low.life]).toEqual([4, maxLife(low)])
+  expect(hunt(on('pReal', { life: 300 })).game.potions).toBe(5)
+  const wood = (g: Game) => play(g, 'trabajar', { job: 'talar' }, NOW, () => 0.999)!.items.tronco
+  expect([wood(plain), wood(on('pPeces'))]).toEqual([15, 20])
+  // los frascos salen de los premios, y el viaje se los lleva pero deja las pociones
+  expect([play(at(3), 'diario', {}, NOW)!.game.flasks, play(at(3), 'semanal', {}, NOW)!.game.flasks, play(at(3, { epic: 3 }), 'comprarEpica', { id: 'frasco' }, NOW)!.game.flasks]).toEqual([3, 4, 3])
+  const gone = play({ ...on('pTiempo', { items: { tronco: 1_000 } }), brews: { pTiempo: NOW + 1e12, oro: NOW + 1e6 } }, 'viajeTiempo', {}, NOW, () => 0.99)!.game
+  expect([gone.flasks, gone.items, Object.keys(gone.brews)]).toEqual([0, { tronco: 75 }, ['oro']])
+})
+
+test('artefactos por piezas: cada una sale en su lugar, y cada uno hace lo suyo', () => {
+  const lucky = () => 0
+  const old = { travels: 1, level: 80, life: 9_999 }
+  const all = (id: RelicId) => Object.fromEntries(RELICS[id].parts.map((_, i) => [partKey(id, i), 1]))
+  const got = (g: Game, act: string, args = {}, now = NOW, random: () => number = lucky) => newParts(g, play(g, act, args, now, random)?.game ?? g).map(p => partKey(p.id, p.i))
+  expect([got(at(3, old), 'cazar'), got(at(3, { ...old, travels: 0 }), 'cazar'), got(at(5, old), 'aventura')]).toEqual([['galera-0'], [], ['galera-1']])
+  expect([got(at(1, old), 'cazar'), got(at(9, old), 'cazar')]).toEqual([['picota-0'], ['picota-4']])
+  expect(got(at(12, old), 'aventura')).toEqual(['maestra-1'])
+  expect(got(at(15, { ...old, voids: 1, here: 16, life: 1e6 }), 'aventura')).toEqual(['bolsillo-4'])
+  expect([got(at(3, { ...old, items: { pez: 5 } }), 'cambiar', { give: 'pez', get: 'tronco', n: 1 }), got(at(3, { ...old, coins: 900 }), 'caja', { box: 'caja0' }), got(at(3, old), 'semanal')]).toEqual([['galera-2'], ['sortija-2'], ['bolsillo-3']])
+  expect([got(at(3, { ...old, items: { tronco: 5 } }), 'vender', { item: 'tronco', n: 5 }), got(at(5, { ...old, items: JUICE.items }), 'cocinar')]).toEqual([['sortija-0'], ['sarten-1']])
+  expect([got(at(12, old), 'viajeTiempo'), got(at(3, old), 'cazar', {}, NOW, () => 0.99)]).toEqual([['bolsillo-1'], []])
+  const feast = PARTIES.amor!.when(2027)[0] + 1
+  expect([got(at(1, { life: 900 }), 'cazar', {}, feast), got(at(1), 'trabajar', { job: 'talar' }, feast)]).toEqual([['bombones-0'], ['bombones-1']])
+  // el tomo no depende de la suerte: una pieza cada cuatro calabozos
+  const space = (level: number) => endSpace(at(15, { travels: 5, galaxy: { ...newGalaxy(), level: level - 1 } }), { level, solo: true } as never, true, NOW).game
+  expect([4, 9, 20].map(n => partsOf(space(n), 'tomo'))).toEqual([1, 2, 5])
+  // y lo que hacen
+  const wait = (g: Game, act: string, what: any, args = {}) => waitOf(play(g, act, args, NOW, () => 0.5)!.game, what, NOW) / WAITS[what as 'cazar']
+  expect([wait(at(2, { ...old, parts: all('bombones') }), 'cazar', 'cazar'), wait(at(2, { ...old, travels: 8, parts: all('bolsillo') }), 'cazar', 'cazar'), wait(at(2, { ...old, travels: 90, parts: all('bolsillo') }), 'trabajar', 'trabajo', { job: 'talar' })]).toEqual([0.98, 0.95, 0.95])
+  const mine = (parts = {}) => play(at(5, { parts }), 'trabajar', { job: 'minar' }, NOW, () => 0.5)!.coins
+  expect(mine(all('picota')) / mine()).toBe(2.5)
+  expect([bankBoost(at(5, { bank: 1e9 })), bankBoost(at(5, { bank: 1e9, parts: all('sortija') }))]).toEqual([0.2, 0.3])
+  const watch = at(9, { parts: all('bolsillo'), items: { tronco: 1, pez: 1 } })
+  expect(play(watch, 'alquimia', { id: 'pChiquita' }, NOW)!.game.brews.pChiquita).toBe(NOW + 4 * 3_600_000)
+  const pan = { ...at(9, { parts: all('sarten') }), brews: { oro: NOW + 1_000, mente: NOW - 1 } }
+  const fresh = play(pan, 'renovar', {}, NOW)!.game
+  expect([fresh.brews, play(fresh, 'renovar', {}, NOW), play({ ...pan, parts: {} }, 'renovar', {}, NOW)]).toEqual([{ oro: NOW + BREWS.oro.ms, mente: NOW - 1 }, null, null])
+  const skip = at(12, { travels: 1, parts: all('maestra'), done: { calabozo12: 1 } })
+  const over = play(skip, 'saltear', {}, NOW)!.game
+  expect([over.area, play({ ...over, done: { calabozo13: 1 } }, 'saltear', {}, NOW), play({ ...skip, done: {} }, 'saltear', {}, NOW), play({ ...skip, area: 15 }, 'saltear', {}, NOW)]).toEqual([13, null, null, null])
+  const deal = barterAt(dayOf(NOW))
+  const hat = at(5, { travels: 1, parts: all('galera'), items: { [deal.give]: 1_000 } })
+  const most = play(hat, 'truequeDia', { n: 22 }, NOW)!.game
+  expect([most.items[deal.get], barterLeft(most, NOW), play(most, 'truequeDia', { n: 1 }, NOW), play(hat, 'truequeDia', { n: 23 }, NOW), barterLeft(most, NOW + 86_400_000)]).toEqual([22 * deal.m, 0, null, null, 22])
+  expect(BARTERS.every(b => Math.abs(b.m * priceOf(b.get) / (b.n * priceOf(b.give)) - 2) < 0.01)).toBe(true)
+  expect(asGame(JSON.parse(JSON.stringify(most)))).toEqual(most)
+})
+
 test('colección y viaje en el menú', async ($, on) => {
   const w = world(on)
-  const s = server(on, w, at(12, { level: 60, coins: 90_000, rounds: 1, cards: { lobo: 2, 'x-tronco': 3 }, parts: { lupa: 3 } }))
+  const s = server(on, w, at(12, { level: 60, coins: 90_000, rounds: 1, cards: { lobo: 2, 'x-tronco': 3 }, parts: { lupa: 3, 'galera-0': 1 } }))
   await boot($)
   await w.clock.advance(100)
   const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
@@ -2283,6 +2358,8 @@ test('colección y viaje en el menú', async ($, on) => {
   await bag.press({ key: 'cartas-ver-album' })
   await bag.press({ key: 'cartas-ver-artefactos' })
   expect(await bag.find({ type: 'Text', text: 'Armado' })).toBeDefined()
+  await bag.press({ key: 'pieza-galera' })
+  expect(await bag.find({ type: 'Text', text: /✓ Cazando en las áreas 3 y 5/ })).toBeDefined()
   await say($, 'jugar')
   await bag.press({ key: 'viaje' })
   await bag.press({ key: 'viaje-no' })
@@ -2293,8 +2370,8 @@ test('colección y viaje en el menú', async ($, on) => {
   await bag.unmount()
 })
 
-test('lotería: un sorteo por día a las 16, un solo ganador, y lo de cada sorteo se cobra una vez', () => {
-  const four = Date.UTC(2026, 11, 29, 19)
+test('lotería: un sorteo por día a las 15, un solo ganador, y lo de cada sorteo se cobra una vez', () => {
+  const four = Date.UTC(2026, 11, 29, 18)
   expect([roundOf(four) - roundOf(four - 1), roundEnds(four - 1), roundEnds(four)]).toEqual([1, four, four + 86_400_000])
   const poor = at(3, { coins: 1_200 })
   expect(buyTickets(poor, 3, NOW)).toBe(null)
@@ -2468,7 +2545,7 @@ test('el menú: actividades antes que los eventos, saldos con las dos monedas y 
 })
 
 test('el banco, las pociones y la onda mejoran las peleas', () => {
-  const g = at(7, { epic: 2, coins: 5_000_000, level: 60, items: BREWS.oro.items })
+  const g = at(7, { epic: 2, coins: 5_000_000, level: 60, items: BREWS.oro.cost.items })
   expect([play(g, 'banco', { n: 5 }, NOW), play(at(1), 'abrirBanco', {}, NOW)]).toEqual([null, null])
   const open = play(g, 'abrirBanco', {}, NOW)!.game
   expect([open.bank, open.epic, play(open, 'banco', { n: 5_000_001 }, NOW), play(open, 'banco', { n: -1 }, NOW), play(open, 'banco', { n: 0.5 }, NOW)]).toEqual([0, 0, null, null, null])
@@ -2477,7 +2554,7 @@ test('el banco, las pociones y la onda mejoran las peleas', () => {
   const won = (x: any) => play({ ...x, here: 1 }, 'cazar', {}, NOW, () => 0.5)!
   expect(Math.abs(won(rich).xp / won(open).xp - 1.2)).toBeLessThan(0.03)
   const brewed = play(open, 'alquimia', { id: 'oro' }, NOW)!.game
-  expect([brewed.brews.oro! - NOW, brewed.items.banana, play(brewed, 'alquimia', { id: 'oro' }, NOW), play(at(6, { items: BREWS.oro.items }), 'alquimia', { id: 'oro' }, NOW)]).toEqual([7_200_000, undefined, null, null])
+  expect([brewed.brews.oro! - NOW, brewed.items.banana, play(brewed, 'alquimia', { id: 'oro' }, NOW), play(at(6, { items: BREWS.oro.cost.items }), 'alquimia', { id: 'oro' }, NOW)]).toEqual([6 * 3_600_000, undefined, null, null])
   expect(Math.abs(won(brewed).coins / won(open).coins - 1.2)).toBeLessThan(0.05)
   expect(won({ ...brewed, brews: { oro: NOW - 1 } }).coins).toBe(won(open).coins)
   const cool = play(at(12, { level: 70 }), 'ultra', { move: 'lucido' }, NOW, () => 0.1)!
@@ -2787,7 +2864,7 @@ test('transmutar, trascender y ascender', () => {
 test('arena y jefe con horario: de lunes a viernes, y se cobran aparte de los demás eventos', () => {
   const kinds = Array.from({ length: 7 }, (_, i) => nextMeet(Date.UTC(2026, 11, 28 + i, 12)))
   expect(kinds.map(m => `${new Date(m.at).getUTCDate()} ${m.kind}`)).toEqual(['28 granJefe', '29 granArena', '30 granJefe', '31 granArena', '1 granJefe', '4 granJefe', '4 granJefe'])
-  expect(nextMeet(Date.UTC(2026, 11, 28, 19)).at).toBe(Date.UTC(2026, 11, 29, 19))
+  expect(nextMeet(Date.UTC(2026, 11, 28, 17)).at).toBe(Date.UTC(2026, 11, 29, 17))
   const g = at(10, { event: 50 })
   const past = { id: 40, kind: 'granArena' as const, people: 6, luck: 0.1, place: 1 }
   const cashed = cashEvent(g, past)!
@@ -2828,8 +2905,12 @@ test('casarse, cazar en pareja y las pantallas nuevas', async ($, on) => {
   await bag.press({ key: 'guardar-mitad' })
   expect(s.game.bank).toBeGreaterThan(4_000_000)
   await say($, 'alquimia')
+  await bag.press({ key: 'ver-oro' })
   await bag.press({ key: 'preparar-oro' })
-  await saw(/En uso: quedan/)
+  await saw(/^En uso$/)
+  expect(s.game.flasks).toBe(1)
+  for (const i of [1, 2, 3]) await bag.press({ key: `estante-${i}` })
+  await saw(/^Poción del rey$/)
   await say($, 'retos')
   await saw(/^Más adelante$/)
   await bag.press({ key: 'oleada' })

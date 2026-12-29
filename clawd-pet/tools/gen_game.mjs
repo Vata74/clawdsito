@@ -261,6 +261,38 @@ const ICONS = {
   herramientas: { art: ['.mm......mm.', 'mm......mmmm', 'mm..m..mmmm.', 'mmmmm..kmm..', '.mmmmmkk....', '....mkk.....', '....kkmm....', '...kk.mmm...', '..kk...mmmm.', '.kk....mm.mm', 'kk.....mm.mm', 'k.......mmm.'], key: { m: 'metal', k: 'wood' } },
   iman: { art: ['..rrrrrrr..', '.rrrrrrrrR.', 'rrrrrrrrrRR', 'rrrR...rrRR', 'rrR.....rRR', 'rrR.....rRR', 'rrR.....rRR', 'rrR.....rRR', 'wwm.....wmm', 'wwm.....wmm'], key: { r: 'red', R: 'redDark', w: 'gemLight', m: 'metal' } },
 }
+// los frascos de alquimia: cuatro formas, y cada poción con su color y algo que flota
+const FLASKS = {
+  redondo: ['...kkk...', '...l.l...', '...l.l...', '..l...l..', '.lxggggl.', 'lwggxgGGl', 'lggxgggGl', '.lggggGl.', '..lllll..'],
+  cono: ['...kkk...', '...l.l...', '...l.l...', '..l...l..', '..lxggl..', '.lwggxGl.', '.lgxggGl.', 'lgggggGGl', 'lllllllll'],
+  alto: ['..kkkk..', '...ll...', '..l..l..', '..lxgl..', '..lwgl..', '..lggl..', '..lgxl..', '..lgGl..', '...ll...'],
+  corazon: ['...kk....', '...ll....', '.ll..ll..', 'lxgllggl.', 'lwgggxGl.', 'lggxggGl.', '.lggGGl..', '..lgGl...', '...ll....'],
+}
+const potion = (shape, w, g, G, x = w) => ({ art: FLASKS[shape], key: { k: 'woodDark', l: 'fishLight', w, g, G, x } })
+Object.assign(ICONS, {
+  frasco: { art: FLASKS.redondo.map(r => r.replace(/[gGx]/g, '.')), key: { k: 'woodDark', l: 'fishLight', w: 'gemLight' } },
+  pOro: potion('redondo', 'gemLight', 'spark', 'goldDark', 'sparkLight'), pMente: potion('alto', 'waterLight', 'sky', 'skyDark', 'gemLight'), pSuerte: potion('redondo', 'gemLight', 'leafLight', 'leaf', 'spark'),
+  pHierro: potion('cono', 'sparkLight', 'metal', 'metalDark', 'gemLight'), pObrero: potion('cono', 'redLight', 'orange', 'orangeDark', 'spark'),
+  pBanana: potion('alto', 'gemLight', 'sparkLight', 'spark', 'woodDark'), pTriple: potion('cono', 'bread', 'leaf', 'leafDark', 'orange'), pInversa: { art: [...FLASKS.redondo].reverse(), key: { k: 'woodDark', l: 'fishLight', w: 'gemLight', g: 'octo', G: 'octoDark', x: 'octoLight' } },
+  pPocion: potion('redondo', 'redLight', 'red', 'redDark', 'gemLight'), pMonstruo: potion('redondo', 'leafLight', 'leafDark', 'coalDark', 'red'), pChiquita: { art: ['.kkk.', '.l.l.', 'lwggl', 'lgxGl', '.lll.'], key: { k: 'woodDark', l: 'fishLight', w: 'gemLight', g: 'plumLight', G: 'plum', x: 'gemLight' } },
+  pPelo: potion('alto', 'octoLight', 'octo', 'octoDark', 'sparkLight'), pJugo: potion('cono', 'sparkLight', 'orange', 'red', 'redLight'), pMadera: potion('cono', 'spark', 'wood', 'woodDark', 'leafLight'), pPeces: potion('redondo', 'waterLight', 'water', 'waterDark', 'orange'),
+  pEpica: potion('corazon', 'plumLight', 'plum', 'plumDark', 'spark'), pFrasco: { art: ['...kkk...', '...l.l...', '...l.l...', '..l...l..', '.l.kkk.l.', 'l..l.l..l', 'l.lwgGl.l', '.l.lll.l.', '..lllll..'], key: { k: 'woodDark', l: 'fishLight', w: 'gemLight', g: 'gem', G: 'gemDark' } },
+  pAliento: potion('cono', 'spark', 'red', 'redDark', 'spark'), pGalleta: potion('redondo', 'sparkLight', 'bread', 'wood', 'woodDark'), pCajas: potion('cono', 'plumLight', 'wood', 'woodDark', 'plum'), pElectrica: potion('alto', 'gemLight', 'gem', 'gemDark', 'spark'),
+  pReal: potion('corazon', 'gemLight', 'spark', 'goldDark', 'red'), pVacio: potion('redondo', 'plumLight', 'coalDark', 'plumDark', 'gemLight'), pSalto: potion('alto', 'leafLight', 'plum', 'plumDark', 'leafLight'), pTiempo: potion('corazon', 'waterLight', 'water', 'plumDark', 'gemLight'),
+  // los artefactos de piezas
+  galera: { art: ['..kkkkk..', '..kwkkk..', '..kwkkk..', '..kwkkk..', '..rrrrR..', '..kkkkk..', 'kkkkkkkkk', '.kkkkkkk.'], key: { k: 'coal', w: 'coalLight', r: 'red', R: 'redDark' } },
+  sortija: { art: ['...ggg...', '..gwggG..', '..ggGgG..', '...GGG...', '..y...Y..', '.y.....Y.', '.y.....Y.', '.yy...YY.', '..yYYYY..'], key: { g: 'spark', w: 'gemLight', G: 'goldDark', y: 'sparkLight', Y: 'spark' } },
+  sarten: { art: ['..ggggg...', '.gyyyyyG..', 'gyywwyyyG.', 'gyywwyyyGk', 'gyyyyyyyGkk', '.gyyyyyG..kk', '..GGGGG....k'], key: { g: 'spark', G: 'goldDark', y: 'orange', w: 'gemLight', k: 'woodDark' } },
+  maestra: { art: ['.ggg.....', 'gpwpg....', 'gwpPg....', 'gpPpG....', '.gGgg....', '....gg...', '.....gg.g', '......ggG', '.....g.gG'], key: { g: 'spark', G: 'goldDark', p: 'plum', P: 'plumDark', w: 'plumLight' } },
+  bolsillo: { art: ['...gg....', '..g..g...', '...gg....', '..ggggg..', '.gwwkwwG.', 'gwwwkwwwG', 'gwwwkkwwG', 'gwwwwwwwG', '.gwwwwwG.', '..GGGGG..'], key: { g: 'spark', G: 'goldDark', w: 'gemLight', k: 'coal' } },
+  tomo: { art: ['.pppppppP', 'pppppppPP', 'pppwkwpPP', 'ppwkkkwPP', 'pppwkwpPP', 'pppppppPP', 'pyyyyyyP.', 'pPPPPPPP.'], key: { p: 'plum', P: 'plumDark', w: 'plumLight', k: 'coalDark', y: 'gemLight' } },
+  picota: { art: ['.wgggg...', 'g..GGgg..', '....kwgG.', '...kw..gG', '..kw....g', '.kw.....G', 'kw.......', 'k........'], key: { w: 'gemLight', g: 'gem', G: 'gemDark', k: 'woodDark' } },
+  mazo: { art: ['..wwwwww.', '.wwrwwww.', 'bbbbbbbbB', 'byyyyyybB', 'bbbbbbbbB', 'bbbrrbbbB', 'bbbrrbbbB', 'bbbbbbbbB', '.BBBBBBB.'], key: { w: 'gemLight', r: 'red', b: 'water', B: 'waterDark', y: 'spark' } },
+  dientes: { art: ['.rrrrrrr.', 'rRRRRRRRr', 'rwwwwwwwr', 'rwwRRRwwr', '.wwR.Rww.', '.wm...wm.', '.w.....w.'], key: { r: 'red', R: 'redDark', w: 'gemLight', m: 'metal' } },
+  cinturon: { art: ['kkkyyyykkk', 'kkyy..yykk', 'kkyk..kykk', 'kkyk..yykk', 'kkyy..yykk', 'KKKyyyyKKK'], key: { k: 'coal', K: 'coalDark', y: 'spark' } },
+  bombones: { art: ['.rr...rr.', 'rkkr.rkkr', 'rkwkrkkkr', 'rkkkkkwkr', '.rkkkkkr.', '..rkwkr..', '...rkr...', '....r....'], key: { r: 'red', k: 'woodDark', w: 'octoLight' } },
+  mascara: { art: ['.w.....w.', 'wpw...wpw', 'wpw...wpw', 'wpw...wpw', '.wwwwwww.', 'wwkwwwkww', 'wwwwpwwww', '.wwmwmww.', '..wwwww..'], key: { w: 'gemLight', p: 'octoLight', k: 'coal', m: 'metalDark' } },
+})
 const RX = 34, RY = 32
 
 /** Pedacitos que saltan del golpe: [vx, vy, color, tamaño], con gravedad. */

@@ -1,6 +1,6 @@
 /** La lotería: un sorteo por día entre todos los que juegan. Se lleva el pozo uno solo. Corre también en el servidor. */
 const DAY = 86_400_000
-const SHIFT = 19 * 3_600_000 // las 16 en Argentina: cae en horario de trabajo
+const SHIFT = 18 * 3_600_000 // las 15 en Argentina: cae en horario de trabajo
 /** `house`: lo que pone la casa si juegan dos o más. */
 export const LOTTERY = { price: 500, most: 10, house: 5_000, epic: 2 } as const
 export const roundOf = (now: number) => Math.floor((now - SHIFT) / DAY)

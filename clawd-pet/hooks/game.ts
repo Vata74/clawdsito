@@ -3,7 +3,7 @@
 import { BACKS, BADGES, isBack, ownsBadge } from './flair.ts'
 import { FEAST_SHOP, feastOf, FINDS, PARTIES, partyNow, type Feast } from './feasts.ts'
 import { isOddity, ODDITIES, type Choice, type Oddity } from './odd.ts'
-import { bankBoost, brewOn, coolBoost, HARD, type TravelGift, VOID, VOID_EPIC, WAYS, type Waves, WED } from './extras.ts'
+import { ALCHEMY, bankBoost, bankFill, boostOf, coolBoost, HARD, type TravelGift, VOID, VOID_EPIC, WAYS, type Waves, WED } from './extras.ts'
 import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, dungeonOf, ENCHANTS, GEAR, ITEMS, PARTS, priceOf, RATES, WEEKLY_BOX } from './world.ts'
 import { asEternal, type Eternal, eternalBoost, eternalOf, flamesOf } from './eternity.ts'
 import { addStuff, ALIEN, asGalaxy, brewed, fitted, FUEL, GALAXY, type Galaxy, isPlanet, newGalaxy, placeTimes, pointsTop, type Space, type Stuff, spacePrize, shipChance, worldAt } from './galaxy.ts'
@@ -18,6 +18,7 @@ import { COMEBACK, COMEBACK_GIFTS, type Comeback, dayOf, FOE_UP, foeAt, waitTime
 import { ASCEND, asPets, asStray, befriendChance, contest, fuseChance, newStray, PET, type Pet, petHaul, rollSkill, soothe, type Stray } from './pets.ts'
 import { type Hand, isQuick, ROUND } from './cards.ts'
 import { addCard, cardBoost, hasArtifact, SETS } from './finds.ts'
+import { barterAt, barterMost, feastRelic, givePart, hasRelic, RELIC, seek, watchCut } from './relics.ts'
 export { clockText } from './clocktext.ts'
 import { asLotto, type Draw, LOTTERY, type Lotto, roundOf, ticketsOf } from './lottery.ts'
 import { GOALS, guildLevel, RING_SHOP, RINGS } from './guild.ts'
@@ -78,6 +79,8 @@ export type Game = {
   berries: number; wishes: number; last: number; comeback: Comeback | null
   /** Las cartas ya gastadas en la baraja, la baraja, la mano del día en curso, las cartas redondas y hasta cuándo dura la usada. */
   spent: Record<string, number>; deck: number[]; hand: Hand | null; rounds: number; round: number
+  /** Los frascos para la alquimia, y cuándo usó lo que un artefacto da por día o por viaje. */
+  flasks: number; marks: Record<string, number>
 }
 /** Un trueque que vale hasta `until`. */
 export type Offer = { give: Item; n: number; get: Item; m: number; until: number }
@@ -86,7 +89,7 @@ export const newGame = (): Game => ({
   enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0, horse: null,
   jobs: {}, epic: 0, won: {}, title: '', mega: 0, table: null, pets: [], stray: null, guild: { week: 0, met: 0 }, cards: {}, parts: {}, travels: 0,
   rings: 0, lotto: asLotto(null), offer: null, bank: null, brews: {}, cool: 0, waves: null, eternal: null, galaxy: null, voids: 0, ascended: false, shared: 0, meet: 0,
-  badge: '', backs: [], back: '', parties: [], feast: null, odd: null, codes: [], brush: false, world: {}, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0,
+  badge: '', backs: [], back: '', parties: [], feast: null, odd: null, codes: [], brush: false, world: {}, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {},
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -127,6 +130,7 @@ export function asGame(raw: unknown): Game {
     badge: typeof g.badge === 'string' && Object.hasOwn(BADGES, g.badge) ? g.badge : '', backs: Array.isArray(g.backs) ? g.backs.filter(isBack) : [], back: isBack(g.back) ? g.back : '',
     parties: Array.isArray(g.parties) ? g.parties.filter((id: unknown) => typeof id === 'string' && Object.hasOwn(PARTIES, id)) : [],
     feast: g.feast && Object.hasOwn(PARTIES, String(g.feast.id)) ? { id: String(g.feast.id), year: count(g.feast.year), n: count(g.feast.n), got: counts(g.feast.got) } : null,
+    flasks: g.flasks === undefined ? ALCHEMY.flasks : count(g.flasks), marks: counts(g.marks),
     odd: g.odd && isOddity(g.odd.kind) && count(g.odd.until) ? { kind: g.odd.kind, until: count(g.odd.until) } : null,
     codes: Array.isArray(g.codes) ? g.codes.filter((n: unknown) => count(n)) : [], brush: g.brush === true, world: counts(g.world), berries: count(g.berries), wishes: count(g.wishes), last: count(g.last),
     comeback: count(g.comeback?.until) ? { until: count(g.comeback.until), day: count(g.comeback.day), got: count(g.comeback.got) } : null,
@@ -167,13 +171,14 @@ export function fromFirst(raw: unknown): Game {
 /** El jugo suma ataque y defensa para siempre. La receta es propia: la original no está publicada en texto. */
 export const JUICE = { stat: 5, max: 5, area: 5, items: { manzana: 60, banana: 5, zanahoria: 3 } as Items }
 export const pieceOf = (game: Game, slot: Slot): Piece | null => GEAR[slot].find(p => p.id === game.gear[slot]) ?? null
-const stat = (game: Game, slot: Slot) => Math.round((1 + horseBoost(game.horse, slot === 'espada' ? 'fuerte' : 'defensor')) * (game.level + JUICE.stat * game.juice + brewed(game.galaxy)[slot] + (pieceOf(game, slot)?.stat ?? 0)) * (1 + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0) / 100))
+/** Las pociones que suman ataque, defensa o vida se miran al momento de la última jugada, que se anota antes de cada una. */
+const stat = (game: Game, slot: Slot) => Math.round((1 + horseBoost(game.horse, slot === 'espada' ? 'fuerte' : 'defensor')) * (game.level + JUICE.stat * game.juice + brewed(game.galaxy)[slot] + boostOf(game, slot === 'espada' ? 'attack' : 'defense', game.last) + (pieceOf(game, slot)?.stat ?? 0)) * (1 + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0) / 100))
 export const attackOf = (game: Game) => stat(game, 'espada')
 export const defenseOf = (game: Game) => stat(game, 'armadura')
-export const maxLife = (game: { level: number; horse?: Horse | null; galaxy?: Galaxy | null }) => Math.round((100 + 5 * (game.level - 1)) * (1 + horseBoost(game.horse, 'tanque'))) + brewed(game.galaxy).life
+export const maxLife = (game: { level: number; horse?: Horse | null; galaxy?: Galaxy | null; brews?: Record<string, number>; last?: number }) => Math.round((100 + 5 * (game.level - 1)) * (1 + horseBoost(game.horse, 'tanque'))) + brewed(game.galaxy).life + boostOf(game, 'life', game.last ?? 0)
 export const needOf = (level: number) => 125 * level * level
 export const waitOf = (game: Game, what: Wait, now: number) => Math.min(WAITS[what], Math.max(0, (game.next[what] ?? 0) - now))
-const rest = (game: Game, what: Wait, now: number): Game => ({ ...game, next: { ...game.next, [what]: now + WAITS[what] * ((what === 'trabajo' && hasArtifact(game, 'cafetera')) || (what === 'aventura' && hasArtifact(game, 'brujula')) ? 0.8 : 1) * waitTimes(what, now, game.comeback) * (game.round > now && isQuick(what) ? ROUND.waits : 1) } })
+const rest = (game: Game, what: Wait, now: number): Game => ({ ...game, next: { ...game.next, [what]: now + WAITS[what] * ((what === 'trabajo' && hasArtifact(game, 'cafetera')) || (what === 'aventura' && hasArtifact(game, 'brujula')) ? 0.8 : 1) * (what === 'cazar' && hasRelic(game, 'bombones') ? RELIC.hunt : 1) * (what === 'apuesta' ? 1 : 1 - watchCut(game) - boostOf(game, 'wait', now)) * waitTimes(what, now, game.comeback) * (game.round > now && isQuick(what) ? ROUND.waits : 1) } })
 export const tally = (game: Game, what: string): Game => ({ ...game, done: { ...game.done, [what]: (game.done[what] ?? 0) + 1 } })
 
 export const rested = rest
@@ -218,12 +223,12 @@ const FRUIT_UNITS: Partial<Record<Item, readonly Range[]>> = { manzana: [[1, 2],
 const MINE = [[1000, 0.0667], [5000, 0.1333], [7500, 0.2667], [10_000, 0.4]] as const
 
 /** Un rato de trabajo en el área `area`, o null si ahí todavía no se puede. */
-export function work(job: Job, area: number, random: () => number = Math.random, reach = area): Haul | null {
+export function work(job: Job, area: number, random: () => number = Math.random, reach = area, rare = 1): Haul | null {
   const tier = tierOf(job, reach)
   if (tier < 0) return null
   if (job === 'minar') {
     const [coins, ruby] = MINE[tier]!
-    if (random() < ruby) return { items: { rubi: 1 }, best: 'rubi', coins: 0 }
+    if (random() < ruby * rare) return { items: { rubi: 1 }, best: 'rubi', coins: 0 }
     return { items: {}, best: 'moneda', coins: Math.round(coins * area * (0.7 + 0.6 * random())) }
   }
   const [units, odds] = job === 'talar'
@@ -231,8 +236,15 @@ export function work(job: Job, area: number, random: () => number = Math.random,
     : job === 'pescar'
       ? [FISH_UNITS, [['pez', 0], ['dorado', 0.277], ['pezepico', area < 2 ? 0 : 0.003 * (tier + 1)]]] as const
       : [FRUIT_UNITS, [['manzana', 0], ['banana', 0.25]]] as const
-  const item = roll<Item>(odds, random)
+  const item = roll<Item>(odds.map(([what, chance]) => [what, chance * rare] as const), random)
   return { items: { [item]: between(units[item]?.[tier] ?? [1, 1], random) }, best: item, coins: 0 }
+}
+/** Un rato de trabajo con lo que suman las pociones y el pico brillante. */
+export function labor(game: Game, job: Job, now: number, random: () => number): Haul | null {
+  const haul = work(job, game.area, random, reachOf(game), 1 + boostOf(game, 'rare', now))
+  const times = (1 + boostOf(game, 'work', now)) * (job === 'minar' && hasRelic(game, 'picota') ? RELIC.mine : 1)
+  // lo que no llega a uno entero sale por suerte
+  return !haul || times === 1 ? haul : { ...haul, coins: Math.round(haul.coins * times), items: Object.fromEntries(Object.entries(haul.items).map(([item, n]) => [item, Math.floor(n * times + random())])) }
 }
 export const collect = (game: Game, job: Job, haul: Haul, now: number): Game =>
   rest(tally({ ...game, coins: game.coins + haul.coins, items: add(game.items, haul.items) }, job), 'trabajo', now)
@@ -242,7 +254,9 @@ export function farm(game: Game, now: number, random: () => number = Math.random
   if (game.area < 4 || !game.items.semilla) return null
   const best = pick(['papa', 'zanahoria', 'pan'] as const, random)
   const green = !!game.galaxy && worldAt(game.galaxy.at, now) === 'verde' ? 1 : 0
-  const items: Items = { [best]: between([2, 3], random) + green, ...(random() < 0.04 ? { semilla: between([4, 5], random) } : {}) }
+  const [more, seeds] = [boostOf(game, 'farm', now), boostOf(game, 'seeds', now)]
+  const crop = between([2, 3], random) + green
+  const items: Items = { [best]: more ? Math.floor(crop * (1 + more) + random()) : crop, ...(random() < 0.04 * (1 + seeds) ? { semilla: between([4, 5], random) } : {}) }
   const planted = { ...game, items: add(add(game.items, { semilla: -1 }), items) }
   return { game: rest(tally(learn(planted, 20 * game.area ** 2), 'cultivar'), 'cultivar', now), items, best }
 }
@@ -252,8 +266,8 @@ export function farm(game: Game, now: number, random: () => number = Math.random
 export const megaOf = (game: Game, now: number) => (now > 0 && game.mega > now ? 1.25 : 1)
 const zoneOf = (here: number) => AREAS[here - 1] ?? VOID[here - 1 - AREAS.length]!
 /** Cuánto más da pelear, en veces. */
-const coinTimes = (game: Game, now: number) => (1 + horseBoost(game.horse, 'dorado') + cardBoost(game) + coolBoost(game) + eternalBoost(game) + brewed(game.galaxy).coins) * placeTimes(game.galaxy, 'monedas', now) * megaOf(game, now) * (brewOn(game, 'oro', now) ? 1.2 : 1) * worldTimes(game, 'monedas', now)
-const xpTimes = (game: Game, now: number) => (1 + horseBoost(game.horse, 'sabio') + bankBoost(game) + eternalBoost(game)) * placeTimes(game.galaxy, 'experiencia', now) * megaOf(game, now) * travelXp(game) * (brewOn(game, 'mente', now) ? 1.2 : 1) * worldTimes(game, 'experiencia', now)
+const coinTimes = (game: Game, now: number) => (1 + horseBoost(game.horse, 'dorado') + cardBoost(game) + coolBoost(game) + eternalBoost(game) + brewed(game.galaxy).coins) * placeTimes(game.galaxy, 'monedas', now) * megaOf(game, now) * (1 + boostOf(game, 'coins', now)) * worldTimes(game, 'monedas', now)
+const xpTimes = (game: Game, now: number) => (1 + horseBoost(game.horse, 'sabio') + bankBoost(game) + eternalBoost(game)) * placeTimes(game.galaxy, 'experiencia', now) * megaOf(game, now) * travelXp(game) * (1 + boostOf(game, 'xp', now)) * worldTimes(game, 'experiencia', now)
 /** El monstruo del día en esa área. */
 export const foeOfDay = (here: number, now: number) => { const { hunt } = zoneOf(here); return hunt[foeAt(now, here, hunt.length)]! }
 /** `hard`: el modo difícil. `mate`: la fuerza de la pareja, que la pone el servidor. */
@@ -277,31 +291,37 @@ export function trip(before: Game, kind: 'cazar' | 'aventura', now: number, rand
   const away = !!game.galaxy && isPlanet(worldAt(game.galaxy.at, now)) && random() < ALIEN.odds
   const foe: Foe = pick(away ? ALIEN[kind] : zone[hunting ? 'hunt' : 'adventure'], random)
   const power = Math.round(between(zone.power, random) * (hard ? HARD.power : 1)) + (hunting ? 0 : Math.round(maxLife(game) * 0.35))
-  const lost = Math.round(Math.max(0, power - attackOf(game) - defenseOf(game) - helpOf(mate)) * (brewOn(game, 'hierro', now) ? 0.75 : 1))
+  const lost = Math.round(Math.max(0, power - attackOf(game) - defenseOf(game) - helpOf(mate)) * (1 - boostOf(game, 'armor', now)))
   const out = rest(tally(game, kind), kind, now)
   const none = { foe, lost, died: false, coins: 0, xp: 0, items: {} as Items }
   if (lost >= game.life) {
     const level = Math.max(1, game.level - 1)
-    return { ...none, died: true, game: { ...tally(out, 'caer'), level, xp: 0, life: maxLife({ level, horse: game.horse, galaxy: game.galaxy }) } }
+    return { ...none, died: true, game: { ...tally(out, 'caer'), level, xp: 0, life: maxLife({ ...game, level }) } }
   }
   const star = hunting && foe.id === foeOfDay(game.here, now).id
   const size = game.here ** 2 * (hunting ? 1 : 9) * (hard ? HARD.prize : 1) * (mate ? WED.more : 1) * (star ? FOE_UP.prize : 1)
-  const drops = travelDrops(game) * (hard ? HARD.drops : 1) * (brewOn(game, 'suerte', now) ? 1.5 : 1) * worldTimes(game, 'hallazgos', now) * placeTimes(game.galaxy, 'hallazgos', now) * (star ? FOE_UP.drops : 1) * (game.comeback && game.comeback.until > now ? COMEBACK.drops : 1) * (round ? ROUND.drops : 1)
+  const drops = travelDrops(game) * (hard ? HARD.drops : 1) * worldTimes(game, 'hallazgos', now) * placeTimes(game.galaxy, 'hallazgos', now) * (star ? FOE_UP.drops : 1) * (game.comeback && game.comeback.until > now ? COMEBACK.drops : 1) * (round ? ROUND.drops : 1)
   const coins = Math.round(between([14, 30], random) * size * coinTimes(game, now))
   const xp = Math.round(between([16, 32], random) * size * xpTimes(game, now))
-  const epic = game.here > AREAS.length && random() < VOID_EPIC * (hunting ? 1 : 5) ? 1 : 0
+  const [more, crates] = [(1 + boostOf(game, 'drops', now)) * (hasRelic(game, 'dientes') ? RELIC.drops : 1), (1 + boostOf(game, 'boxes', now)) * (hasRelic(game, 'cinturon') ? RELIC.boxes : 1)]
+  const epic = game.here > AREAS.length && random() < VOID_EPIC * (1 + boostOf(game, 'voidEpic', now)) * (hunting ? 1 : 5) ? 1 : 0
   const items: Items = {}
-  if (hunting && random() < (foe === zone.hunt[0] ? 0.07 : 0.035) * drops) items[zone.drop] = 1
-  if (random() < (hunting ? 0.03 : 0.2) * drops * (hasArtifact(game, 'lupa') ? 2 : 1)) items[roll(BOXES.map((box, i) => [box, BOX_ODDS[i]!] as const), random)] = 1
+  if (hunting && random() < (foe === zone.hunt[0] ? 0.07 : 0.035) * drops * more) items[zone.drop] = zone.drop === 'escama' ? 1 + boostOf(game, 'scales', now) : 1
+  if (random() < (hunting ? 0.03 : 0.2) * drops * crates * (hasArtifact(game, 'lupa') ? 2 : 1)) items[BOXES[Math.min(BOXES.length - 1, roll(BOXES.map((_, i) => [i, BOX_ODDS[i]!] as const), random) + boostOf(game, 'boxUp', now))]!] = 1
+  // la sortija a veces trae todo dos veces, más cuanto más lleno está el banco
+  if (hasRelic(game, 'sortija') && Object.keys(items).length && random() < RELIC.double * bankFill(game)) for (const item of Object.keys(items) as Item[]) items[item]! *= 2
   const back = hunting && hasArtifact(game, 'colmillo') ? Math.round(maxLife(game) * 0.05) : 0
   const eternal = eternalOf(game)
   const { galaxy } = game
-  const fuel = galaxy && random() < FUEL[kind].chance ? Math.min(FUEL[kind].n, GALAXY.fuel - galaxy.fuel) : 0
+  const fuel = galaxy && random() < FUEL[kind].chance ? Math.min(FUEL[kind].n * (hasRelic(game, 'tomo') ? 2 : 1), GALAXY.fuel - galaxy.fuel) : 0
   const stuff: Stuff | null = !away ? null : hunting ? { goo: 1 + Math.floor(2 * random()) } : { dung: 1 + Math.floor(2 * random()), ...(random() < ALIEN.box ? { boxes: 1 } : {}) }
   const flames = eternal ? flamesOf(eternal, kind, now, random) : 0
   // sin pasar del máximo, ni sacarle el refuerzo a quien lo tiene
-  const life = Math.max(game.life - lost, Math.min(maxLife(game), game.life - lost + back))
-  return { ...none, coins, xp, items, ...(epic ? { epic } : {}), ...(flames ? { flames } : {}), ...(fuel ? { fuel } : {}), ...(stuff ? { stuff } : {}), game: learn({ ...out, galaxy: galaxy && addStuff({ ...galaxy, fuel: galaxy.fuel + fuel }, stuff ?? {}), epic: game.epic + epic, eternal: eternal && { ...eternal, flames: eternal.flames + flames }, life, coins: game.coins + coins, items: add(game.items, items) }, xp) }
+  const left = Math.max(game.life - lost, Math.min(maxLife(game), game.life - lost + back))
+  // con la poción de poción toma una sola cuando queda con menos de la mitad
+  const sip = boostOf(game, 'auto', now) > 0 && game.potions > 0 && left < maxLife(game) / 2
+  const life = sip ? maxLife(game) : left
+  return { ...none, coins, xp, items, ...(epic ? { epic } : {}), ...(flames ? { flames } : {}), ...(fuel ? { fuel } : {}), ...(stuff ? { stuff } : {}), game: learn({ ...out, galaxy: galaxy && addStuff({ ...galaxy, fuel: galaxy.fuel + fuel }, stuff ?? {}), epic: game.epic + epic, eternal: eternal && { ...eternal, flames: eternal.flames + flames }, life, potions: game.potions - (sip ? 1 : 0), coins: game.coins + coins, items: add(game.items, items) }, xp) }
 }
 
 /** Entre cuánto y cuánto saca y da una salida, con lo que tiene puesto ahora. */
@@ -309,7 +329,7 @@ export function tripRange(game: Game, kind: 'cazar' | 'aventura', now = 0, hard 
   const extra = kind === 'cazar' ? 0 : Math.round(maxLife(game) * 0.35)
   const size = game.here ** 2 * (kind === 'cazar' ? 1 : 9) * (hard ? HARD.prize : 1)
   return {
-    lost: zoneOf(game.here).power.map(p => Math.round(Math.max(0, Math.round(p * (hard ? HARD.power : 1)) + extra - attackOf(game) - defenseOf(game)) * (brewOn(game, 'hierro', now) ? 0.75 : 1))) as [number, number],
+    lost: zoneOf(game.here).power.map(p => Math.round(Math.max(0, Math.round(p * (hard ? HARD.power : 1)) + extra - attackOf(game) - defenseOf(game)) * (1 - boostOf(game, 'armor', now)))) as [number, number],
     // la punta más alta es la del monstruo del día
     coins: [14, 30 * (kind === 'cazar' ? FOE_UP.prize : 1)].map(n => Math.round(n * size * coinTimes(game, now))) as [number, number],
   }
@@ -428,7 +448,9 @@ export const enchantCost = (game: Game, way = game.area >= 7 ? 1 : 0) => 1000 * 
 export function enchant(game: Game, slot: Slot, random: () => number = Math.random, way = game.area >= 7 ? 1 : 0): Game | null {
   const how = WAYS[way]
   if (!how || game.area < how.area || !game.gear[slot] || game.coins < enchantCost(game, way)) return null
-  const tries = Array.from({ length: how.tries }, () => roll(ENCHANTS.map(([, , chance], i) => [i + 1, chance] as const), random))
+  const luck = boostOf(game, 'luck', game.last)
+  const extra = luck ? Math.floor(luck + random()) : 0
+  const tries = Array.from({ length: how.tries + extra }, () => roll(ENCHANTS.map(([, , chance], i) => [i + 1, chance] as const), random))
   return { ...game, coins: game.coins - enchantCost(game, way), enchant: { ...game.enchant, [slot]: Math.max(...tries) } }
 }
 
@@ -456,12 +478,12 @@ const hand = (game: Game, what: GiftKind, n: number): Game => (what === 'monedas
 export const giveAway = (game: Game, what: GiftKind, n: number): Game | null =>
   !Number.isInteger(n) || n < 1 || (what === 'monedas' ? game.coins : (game.items[what] ?? 0)) < n ? null : tally(hand(game, what, -n), 'regalo')
 /** Lo que ven los amigos, y lo que pesa en un duelo. */
-export const profileOf = (game: Game, now: number) => ({
+export const profileOf = (raw: Game, now: number) => { const game = now > 0 ? { ...raw, last: now } : raw; return {
   level: game.level, area: game.area, life: game.life, max: maxLife(game), attack: attackOf(game), defense: defenseOf(game), coins: game.coins,
   gear: (pieceOf(game, 'espada')?.stat ?? 0) + (pieceOf(game, 'armadura')?.stat ?? 0),
   enchant: (['espada', 'armadura'] as const).reduce((sum, slot) => sum + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0), 0),
   space: game.galaxy ? game.galaxy.level : -1, spaceCan: spaceReady(game, now), ready: duoReady(game, now), candy: candyReady(game, now), can: partyReady(game, now), key: game.key, name: game.name, color: game.color, hat: game.hat ?? '', badge: ownsBadge(game, game.badge) ? game.badge : '', back: game.back, title: titleText(game.title), travels: game.travels, pet: bestPet(game)?.kind ?? '', petTier: bestPet(game)?.tier ?? 0, horse: game.horse?.tier ?? 0, horseLevel: game.horse?.level ?? 0, cups: Object.values(game.won).reduce((a, n) => a + n, 0),
-})
+} }
 /** Los regalos nuevos quedan cerrados hasta que los abre. Las versiones viejas del plugin no saben abrirlos: con `closed` en falso van derecho a la mochila. */
 export function takeGifts(game: Game, gifts: readonly { id: number; giver?: number; what: string; n: number }[], closed = true): Game | null {
   const fresh = gifts.filter(g => g.id > game.gifted)
@@ -509,7 +531,9 @@ export function endSpace(game: Game, { level, solo }: Space, won: boolean, now: 
   // repetir el último suma 2% al juntar
   const again = won && level === GALAXY.deep && !first ? 1 : 0
   const after = rest({ ...game, epic: game.epic + epic, galaxy: { ...g, run: null, capsules: g.capsules + capsules, gold: g.gold + gold, pearls: g.pearls + pearls, quanta: Math.min(25, g.quanta + again), level: won && first ? level : g.level } }, 'galaxia', now)
-  return { capsules, gold, epic, pearls, game: won ? tally(after, 'galaxia') : after }
+  // el tomo del vacío: una página cada cuatro calabozos; ganar cualquiera también da las que quedaron atrás
+  const pages = won ? [0, 1, 2, 3, 4].filter(i => Math.max(level, g.level) >= 4 * (i + 1)) : []
+  return { capsules, gold, epic, pearls, game: won ? pages.reduce((next, i) => givePart(next, 'tomo', i), tally(after, 'galaxia')) : after }
 }
 /** Cobra uno de a dos, una sola vez. Comparte la cuenta de `duo` con el Dragón Extremo: las peleas son de la misma tabla. */
 export const cashSpace = (game: Game, id: number, state: Space, won: boolean, now: number) =>
@@ -565,7 +589,7 @@ export const bestPet = (game: Game): Pet | null => game.pets.reduce<Pet | null>(
 export function meetStray(game: Game, random: () => number): Game | null {
   if (game.stray || game.pets.length >= PET.most) return null
   const first = !game.pets.length && !game.done.mascota && (game.done.acierto ?? 0) >= 3
-  return first || random() < PET.chance ? { ...game, stray: newStray(random) } : null
+  return first || random() < PET.chance * (1 + boostOf(game, 'pets', game.last)) * (hasRelic(game, 'mascara') ? RELIC.pets : 1) ? { ...game, stray: newStray(random) } : null
 }
 export const soothePet = (game: Game, how: 'acariciar' | 'alimentar', random: () => number): Game | null => {
   // con el cepillo, cada mimo vale por dos
@@ -582,7 +606,7 @@ export function befriend(game: Game, random: () => number): { game: Game; won: b
 }
 /** Salen todas las que están en casa. */
 export const walkPets = (game: Game, now: number): Game | null =>
-  game.pets.some(p => !p.back) ? { ...game, pets: game.pets.map(p => (p.back ? p : { ...p, back: now + (p.skill === 'veloz' ? PET.fast : PET.trip) })) } : null
+  game.pets.some(p => !p.back) ? { ...game, pets: game.pets.map(p => (p.back ? p : { ...p, back: now + Math.round((p.skill === 'veloz' ? PET.fast : PET.trip) * (1 - boostOf(game, 'trip', now))) })) } : null
 export function welcomePets(game: Game, now: number, random: () => number): { game: Game; coins: number; items: Items; pets: number } | null {
   const home = game.pets.filter(p => p.back && p.back <= now)
   if (!home.length) return null
@@ -628,10 +652,13 @@ export const TRAVEL_AREA = 11
 export function timeTravel(game: Game, gift?: TravelGift): Game | null {
   if (game.area < TRAVEL_AREA || game.fight || game.waves) return null
   const fresh = newGame()
-  const again: Game = { ...game, level: 1, xp: 0, area: 1, here: 1, potions: 0, key: false, items: {}, gear: fresh.gear, enchant: fresh.enchant, juice: 0, quest: null, quiz: null, offer: null, travels: game.travels + 1, epic: game.epic + 10 }
+  const again: Game = { ...game, level: 1, xp: 0, area: 1, here: 1, potions: 0, key: false, items: {}, gear: fresh.gear, enchant: fresh.enchant, juice: hasRelic(game, 'sarten') ? Math.min(1, game.juice) : 0, quest: null, quiz: null, offer: null, flasks: 0, brews: Object.fromEntries(Object.entries(game.brews).filter(([id]) => id !== 'pTiempo')), travels: game.travels + 1, epic: game.epic + 10 }
   const got = game.area < AREAS.length ? {}
     : gift === 'cajas' ? { items: { caja4: 3 } } : gift === 'pociones' ? { potions: 100 } : gift === 'jugos' ? { juice: game.juice } : gift === 'epicas' ? { epic: again.epic + 15 } : {}
-  return tally({ ...again, ...got, life: maxLife(again) }, 'viaje')
+  const keep = boostOf(game, 'keep', game.last)
+  const kept = keep ? Object.fromEntries(Object.entries(game.items).map(([item, n]) => [item, Math.floor(n * keep)]).filter(([, n]) => n)) as Items : {}
+  const next: Game = { ...again, ...got }
+  return tally({ ...next, items: add(next.items, kept), life: maxLife(again) }, 'viaje')
 }
 
 // --- gremio ---
@@ -700,6 +727,18 @@ export function takeOffer(game: Game, now: number): { game: Game; items: Items }
   if (!o || !has(game, { [o.give]: o.n })) return null
   return { items: { [o.get]: o.m }, game: tally({ ...game, offer: null, items: add(game.items, { [o.give]: -o.n, [o.get]: o.m }) }, 'trueque') }
 }
+/** El trueque del día que abre la galera: cuántos quedan hoy. */
+export const barterLeft = (game: Game, now: number) => (hasRelic(game, 'galera') ? barterMost(game.travels) - (game.marks.trueque === dayOf(now) ? game.marks.trueques ?? 0 : 0) : 0)
+export function barter(game: Game, n: number, now: number): { game: Game; items: Items } | null {
+  const it = barterAt(dayOf(now))
+  const left = barterLeft(game, now)
+  if (n < 1 || n > left || !has(game, { [it.give]: it.n * n })) return null
+  const marks = { ...game.marks, trueque: dayOf(now), trueques: barterMost(game.travels) - left + n }
+  return { items: { [it.get]: it.m * n }, game: { ...game, marks, items: add(game.items, { [it.give]: -it.n * n, [it.get]: it.m * n }) } }
+}
+/** La llave maestra: un dragón del 11 al 14 por viaje, que ya haya vencido en otro. No cobra sus monedas. */
+export const canSkip = (game: Game) => hasRelic(game, 'maestra') && game.area >= 11 && game.area <= 14 && !game.fight && !game.waves && (game.done[`calabozo${game.area}`] ?? 0) > 0 && game.marks.salto !== game.travels + 1
+export const skipDragon = (game: Game): Game | null => (canSkip(game) ? { ...game, area: game.area + 1, here: game.area + 1, marks: { ...game.marks, salto: game.travels + 1 } } : null)
 /** Los premios de la semana que todavía no cobró. `met` y `total` los pone el servidor. */
 export function cashGuild(game: Game, week: number, met: number, total: number): { game: Game; coins: number; epic: number; rings: number } | null {
   const from = game.guild.week === week ? game.guild.met : 0
@@ -725,12 +764,12 @@ function cashCandy(game: Game, past: PastParty, now: number): { game: Game; coin
 export type PastParty = { id: number; dungeon: number; won: boolean; life: number; text: string; solo?: boolean }
 /** Cobra una pelea en grupo que terminó, una sola vez aunque la vean varias sesiones. */
 export function cashParty(game: Game, past: PastParty, now: number, random: () => number = Math.random): { game: Game; coins: number } | null {
-  if (past.dungeon === CANDY) return cashCandy(game, past, now)
+  if (past.dungeon === CANDY) { const paid = cashCandy(game, past, now); return paid && past.won ? { ...paid, game: seek(paid.game, [['cinturon', 0, past.solo ? 0.3 : 0.5]], random) } : paid }
   const dungeon = dungeonOf(past.dungeon)
   if (past.id <= game.party || !dungeon) return null
   const coins = past.won ? between(dungeon.coins, random) : 0
   const after = { ...rest(game, 'calabozo', now), party: past.id, key: false, coins: game.coins + coins, life: past.won ? Math.max(1, past.life) : 1 }
-  return { coins, game: past.won ? passed(after, past.dungeon) : after }
+  return { coins, game: past.won ? seek(passed(after, past.dungeon), past.dungeon < 9 ? [['maestra', 0, 0.25]] : [], random) : after }
 }
 export function buyKey(game: Game): Game | null {
   const paid = !game.key && !game.fight ? spend(game, keyOf(game)) : null
@@ -762,7 +801,7 @@ export function open(game: Game, box: BoxId, random: () => number = Math.random)
   }
   return { items, game: tally({ ...game, items: add(add(game.items, { [box]: -1 }), items) }, 'abrir') }
 }
-export const saleOf = (game: Game, item: Item, n: number) => Math.round(n * priceOf(item) * (1 + perkOf(game, 'mercader')))
+export const saleOf = (game: Game, item: Item, n: number) => Math.round(n * priceOf(item) * (1 + perkOf(game, 'mercader') + boostOf(game, 'sell', game.last)))
 export function sell(game: Game, item: Item, n: number): Game | null {
   const amount = Math.min(n, game.items[item] ?? 0)
   return amount > 0 ? { ...game, coins: game.coins + saleOf(game, item, amount), items: add(game.items, { [item]: -amount }) } : null
@@ -771,6 +810,7 @@ export function sell(game: Game, item: Item, n: number): Game | null {
 // --- tienda épica ---
 export const EPIC_SHOP = [
   { id: 'galleta', label: 'Galleta del tiempo', icon: 'galleta', price: 2, about: 'Adelanta 15 minutos todas las esperas, una cada 2 horas' },
+  { id: 'frasco', label: 'Frasco', icon: 'frasco', price: 3, about: 'Para preparar una poción en Alquimia' },
   { id: 'pociones', label: '25 pociones', icon: 'pocion', price: 3, about: 'Llenan la vida' },
   { id: 'caja3', label: 'Caja épica', icon: 'caja3', price: 8, about: 'Sin límite de nivel ni espera' },
   { id: 'mega', label: 'Mega refuerzo', icon: 'corazon', price: 15, about: 'Pelear da 25% más monedas y experiencia por 7 días' },
@@ -816,7 +856,10 @@ export function partying(game: Game, act: string, now: number, random: () => num
   const [chance, n] = party ? FINDS[act]! : [0, 0]
   if (!party || random() >= chance) return null
   const feast = feastOf(game, party)
-  return { tokens: n, game: { ...game, feast: { ...feast, n: feast.n + n } } }
+  // el artefacto de cada fiesta trae el doble de sus fichas
+  const relic = feastRelic(party.id)
+  const tokens = relic && hasRelic(game, relic) ? 2 * n : n
+  return { tokens, game: { ...game, feast: { ...feast, n: feast.n + tokens } } }
 }
 export function buyFeast(game: Game, id: unknown, now: number): Game | null {
   const party = partyNow(now)
@@ -844,6 +887,7 @@ export function buyEpic(game: Game, id: unknown, now: number): Game | null {
     return rest({ ...paid, next }, 'galleta', now)
   }
   if (it.id === 'mega') return { ...paid, mega: Math.max(game.mega, now) + 7 * 24 * HOUR }
+  if (it.id === 'frasco') return { ...paid, flasks: game.flasks + 1 }
   if (it.id === 'pociones') return { ...paid, potions: game.potions + 25 }
   return { ...paid, items: add(game.items, { [it.id]: 1 }) }
 }
@@ -911,12 +955,12 @@ export function daily(game: Game, now: number): Game | null {
   const streak = nextStreak(game, now)
   const { coins, potions, box } = dailyOf(game.area, streak)
   const { galaxy } = game
-  return rest({ ...tally(game, 'diario'), streak, galaxy: galaxy && { ...galaxy, points: Math.min(pointsTop(galaxy), galaxy.points + GALAXY.daily + Math.floor(galaxy.level / 10)) }, coins: game.coins + coins, potions: game.potions + potions, items: box ? add(game.items, { [box]: 1 }) : game.items, epic: game.epic + (box ? 1 : 0), wishes: game.wishes + (wishing(now) ? WISH.daily : 0) }, 'diario', now)
+  return rest({ ...tally(game, 'diario'), streak, galaxy: galaxy && { ...galaxy, points: Math.min(pointsTop(galaxy), galaxy.points + GALAXY.daily + Math.floor(galaxy.level / 10)) }, coins: game.coins + coins, flasks: game.flasks + ALCHEMY.daily, potions: game.potions + potions, items: box ? add(game.items, { [box]: 1 }) : game.items, epic: game.epic + (box ? 1 : 0), wishes: game.wishes + (wishing(now) ? WISH.daily : 0) }, 'diario', now)
 }
 export function weekly(game: Game, now: number): Game | null {
   if (waitOf(game, 'semanal', now) > 0) return null
   const { coins, box } = weeklyOf(game.area)
-  return rest({ ...game, coins: game.coins + coins, epic: game.epic + 2, items: add(game.items, { [box]: 1 }) }, 'semanal', now)
+  return rest({ ...game, coins: game.coins + coins, epic: game.epic + 2, flasks: game.flasks + ALCHEMY.weekly, items: add(game.items, { [box]: 1 }) }, 'semanal', now)
 }
 
 // --- volver y pedir deseos ---
@@ -957,9 +1001,10 @@ export function openXmas(game: Game, tier: number, n: number, now: number, rando
   while (left-- > 0) {
     const one: ReturnType<typeof unwrap> = unwrap(x, tier, random)
     if (!one) break
-    x = one.xmas
-    got.adornos += one.adornos
-    got.copos += one.copos
+    const twice = hasRelic(game, 'cinturon') ? 1 : 0
+    x = { ...one.xmas, adornos: one.xmas.adornos + twice * one.adornos, copos: one.xmas.copos + twice * one.copos }
+    got.adornos += (1 + twice) * one.adornos
+    got.copos += (1 + twice) * one.copos
     got.coins += Math.round(one.size * 40 * game.area ** 2 * (0.75 + 0.5 * random()))
     if (tier === 0 ? random() < 0.3 : tier < 3) got.items = add(got.items, { [tier === 0 ? pick(['tronco', 'pez', 'epico'] as const, random) : BOXES[tier - 1]!]: 1 })
     else if (tier === 3) got.items = add(got.items, { caja3: 1 })

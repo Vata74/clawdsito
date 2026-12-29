@@ -114,13 +114,13 @@ export const shareOf = (own: number, bonus: number) => (HAND.base + HAND.each * 
 export const ownIn = (cards: readonly number[], deck: readonly number[]) => cards.filter(card => deck.includes(card)).length
 export type Won = { id: HandId; own: number; share: number; coins: number; rings: number; box3: number; box4: number; epic: number; rounds: number }
 /** El premio. Lo que no llega a uno entero sale por suerte: 0,4 cajas son 40% de chance de una. */
-export function handPrize(cards: readonly number[], deck: readonly number[], area: number, random: () => number): Won {
+export function handPrize(cards: readonly number[], deck: readonly number[], area: number, random: () => number, times = 1): Won {
   const { id, bonus } = judge(cards)
   const own = ownIn(cards, deck)
   const share = shareOf(own, bonus)
   const prize: Prize = HANDS[id].prize
-  const some = (n = 0) => (n ? Math.floor(n * share + random()) : 0)
-  return { id, own, share, coins: Math.round(prize.coins * HAND.coins * area ** 2 * share), rings: some(prize.rings), box3: some(prize.box3), box4: some(prize.box4), epic: some(prize.epic), rounds: some(prize.rounds) }
+  const some = (n = 0) => (n ? Math.floor(n * share * times + random()) : 0)
+  return { id, own, share, coins: Math.round(prize.coins * HAND.coins * area ** 2 * share * times), rings: some(prize.rings), box3: some(prize.box3), box4: some(prize.box4), epic: some(prize.epic), rounds: some(prize.rounds) }
 }
 
 // --- cartas redondas ---

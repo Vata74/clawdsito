@@ -1,19 +1,22 @@
 /** Las jugadas de las cartas: la mano del día, la baraja y las cartas redondas. Corre también en el servidor. */
-import { dealHand, forgeCard, handPrize, HAND, QUICK, ROUND, turnHand, type Won } from './cards.ts'
-import { addItems, collect, type Game, type Job, maxLife, reachOf, rested, tally, trip, tripRange, type Wait, waitOf, work } from './game.ts'
+import { dealHand, forgeCard, handPrize, HAND, type HandId, HANDS, QUICK, ROUND, turnHand, type Won } from './cards.ts'
+import { addItems, collect, type Game, type Job, labor, maxLife, rested, tally, trip, tripRange, type Wait, waitOf } from './game.ts'
+import { hasRelic, RELIC } from './relics.ts'
 import type { Item, Items } from './world.ts'
 
 /** La mano del día gasta la espera al empezar; puede seguirse cuando sea. */
 export function dealNow(game: Game, now: number, random: () => number): { game: Game } | null {
   return game.hand || waitOf(game, 'mano', now) > 0 ? null : { game: rested({ ...game, hand: dealHand(random) }, 'mano', now) }
 }
+/** Un trío o algo mejor trae también un frasco. */
+export const FLASKED = new Set<HandId>(Object.keys(HANDS).slice(0, 1 + Object.keys(HANDS).indexOf('trio')) as HandId[])
 export function turnNow(game: Game, i: number | null, random: () => number): { game: Game; cards: number[]; prize?: Won } | null {
   const next = game.hand && turnHand(game.hand, i, random)
   if (!next) return null
   if (next.cards.length < HAND.most) return { cards: next.cards, game: { ...game, hand: next } }
-  const prize = handPrize(next.cards, game.deck, game.area, random)
+  const prize = handPrize(next.cards, game.deck, game.area, random, hasRelic(game, 'mazo') ? RELIC.hand : 1)
   const items: Items = { ...(prize.box3 ? { caja3: prize.box3 } : {}), ...(prize.box4 ? { caja4: prize.box4 } : {}) }
-  return { cards: next.cards, prize, game: tally(addItems({ ...game, hand: null, coins: game.coins + prize.coins, rings: game.rings + prize.rings, epic: game.epic + prize.epic, rounds: game.rounds + prize.rounds }, items), 'mano') }
+  return { cards: next.cards, prize, game: tally(addItems({ ...game, hand: null, coins: game.coins + prize.coins, rings: game.rings + prize.rings, epic: game.epic + prize.epic, rounds: game.rounds + prize.rounds, flasks: game.flasks + (FLASKED.has(prize.id) ? 1 : 0) }, items), 'mano') }
 }
 export function forgeNow(game: Game, rarity: number, random: () => number): { game: Game; made: number } | null {
   const out = forgeCard(game, rarity, random)
@@ -43,7 +46,7 @@ export function autoRound(game: Game, how: Job | 'aventura', n: number, now: num
       const out = trip({ ...after, life: maxLife(after) }, 'aventura', now, random)
       after = out.game; coins += out.coins; xp += out.xp; more(out.items)
     } else {
-      const haul = work(how, game.area, random, reachOf(game))
+      const haul = labor(game, how, now, random)
       if (!haul) return null
       after = collect(after, how, haul, now); coins += haul.coins; more(haul.items)
     }

@@ -1,9 +1,11 @@
 /** Las jugadas de las áreas altas: banco, alquimia, ultraentrenamiento, misión épica, vacío y ascender. Corre también en el servidor. */
 import { CAREER_NAMES, CAREER_TOP, careerOf, practice } from './careers.ts'
-import { ALCHEMY, BANK, BREWS, type Brew, lastWave, ULTRA, type UltraMove, VOID, voidCost, waveForce, wavePrize } from './extras.ts'
+import { ALCHEMY, BANK, boostOf, BREWS, type Brew, type BrewCost, flasksFor, lastWave, ULTRA, type UltraMove, VOID, voidCost, waveForce, wavePrize } from './extras.ts'
 import { addItems, attackOf, defenseOf, type Game, has, learn, maxLife, rested, tally, endSpace, soloSpace, spaceExtra, spaceHere, spaceReady, trainXp, travelXp, waitOf } from './game.ts'
 import { type Blow, blow, beast, ETERNAL, eternalLife, eternalOf, forge, MILESTONE, openCost, type Slot2 } from './eternity.ts'
 import { fitMod, fly, GALAXY, gather, GOLD_SHOP, type GoldId, newSpace, openGalactic, pickStep, pointsTop, type Polish, polish, produce, type Recipe, RECIPES, type RigPart, scrapMod, type Step, swapRig } from './galaxy.ts'
+import { hasRelic, RELIC } from './relics.ts'
+import { dayOf } from './turns.ts'
 import { AREAS } from './world.ts'
 import type { Item, Items } from './world.ts'
 
@@ -84,9 +86,29 @@ export function moveBank(game: Game, n: number): Game | null {
   if (game.bank === null || !Number.isSafeInteger(n) || !n || n > game.coins || -n > game.bank) return null
   return { ...game, coins: game.coins - n, bank: game.bank + n }
 }
+/** Cuánto dura lo que prepare, en milisegundos. */
+export const brewTime = (game: Game, id: Brew) => BREWS[id].ms * (hasRelic(game, 'bolsillo') ? 2 : 1)
+/** Tiene todo lo que pide, y está en el área. Las del vacío, además, piden haberlo abierto; la del tiempo no se repite. */
+export function canBrew(game: Game, id: Brew): boolean {
+  const { items = {}, coins = 0, epic = 0, potions = 0, berries = 0, life = 0 }: BrewCost = BREWS[id].cost
+  return game.area >= ALCHEMY.area && !game.fight && !game.waves && !('voids' in BREWS[id] && !game.voids) && !(id === 'pTiempo' && game.brews.pTiempo) && game.flasks >= flasksFor(id)
+    && has(game, items) && game.coins >= coins && game.epic >= epic && game.potions >= potions && game.berries >= berries && (!life || game.life > life)
+}
 export function brew(game: Game, id: Brew, now: number): Game | null {
-  if (game.area < ALCHEMY.area || !has(game, BREWS[id].items)) return null
-  return tally({ ...addItems(game, less(BREWS[id].items)), brews: { ...game.brews, [id]: Math.max(now, game.brews[id] ?? 0) + ALCHEMY.ms } }, 'pocima')
+  if (!canBrew(game, id)) return null
+  const { items = {}, coins = 0, epic = 0, potions = 0, berries = 0, life = 0 }: BrewCost = BREWS[id].cost
+  const more = (game.brews[id] ?? 0) > now ? 0 : boostOf({ brews: { [id]: now + 1 } }, 'life', now)
+  return tally({
+    ...addItems(game, less(items)), flasks: game.flasks - flasksFor(id), coins: game.coins - coins, epic: game.epic - epic, potions: game.potions - potions, berries: game.berries - berries, life: game.life - life + more,
+    brews: { ...game.brews, [id]: Math.max(now, game.brews[id] ?? 0) + brewTime(game, id) },
+  }, 'pocima')
+}
+/** La sartén de oro: una vez por día, las que están en uso vuelven a durar lo del principio. */
+export const canRenew = (game: Game, now: number) => hasRelic(game, 'sarten') && game.marks.renovar !== dayOf(now) && Object.keys(BREWS).some(id => id !== 'pTiempo' && (game.brews[id] ?? 0) > now)
+export function renew(game: Game, now: number): Game | null {
+  if (!canRenew(game, now)) return null
+  const brews = Object.fromEntries(Object.entries(game.brews).map(([id, until]) => [id, until > now && Object.hasOwn(BREWS, id) ? Math.max(until, now + brewTime(game, id as Brew)) : until]))
+  return { ...game, brews, marks: { ...game.marks, renovar: dayOf(now) } }
 }
 /** Comparte la espera con el entrenamiento común. */
 export function ultraTrain(game: Game, move: UltraMove, now: number, random: () => number): { game: Game; won: boolean; xp: number; cool: number } | null {
@@ -123,10 +145,16 @@ export function payWaves(game: Game, part = 1): { game: Game; coins: number; xp:
   return { coins: money, xp: wisdom, game: { ...paid, done: { ...paid.done, oleada: Math.max(paid.done.oleada ?? 0, n) } } }
 }
 
+/** Lo que sale abrirla, con lo que bajan el tomo y la poción del vacío. */
+export function offeringOf(game: Game): { coins: number; items: Items } {
+  const { coins, items } = voidCost(game.voids + 1)
+  const part = (hasRelic(game, 'tomo') ? RELIC.voidCost : 1) * (1 - boostOf(game, 'offering', game.last))
+  return { coins: Math.round(coins * part), items: Object.fromEntries(Object.entries(items).map(([item, n]) => [item, Math.ceil(n * part)])) }
+}
 /** Abre la próxima área del vacío. Hace falta haber vencido al Dragón del Tiempo. */
 export function openVoid(game: Game): Game | null {
   const k = game.voids + 1
-  const { coins, items } = voidCost(k)
+  const { coins, items } = offeringOf(game)
   if (game.area < AREAS.length || !game.done.calabozo15 || k > VOID.length || game.coins < coins || !has(game, items)) return null
   return tally({ ...addItems(game, less(items)), coins: game.coins - coins, voids: k, here: AREAS.length + k }, 'vacio')
 }

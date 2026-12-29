@@ -25,11 +25,11 @@ export const phraseOf = (id: number) => PHRASES[id % PHRASES.length]!
 const plain = (text: unknown) => (typeof text === 'string' ? text.normalize('NFD').replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase() : '')
 /** Sin mirar mayúsculas, tildes ni signos. */
 export const saidRight = (id: number, text: unknown) => plain(text) === plain(phraseOf(id))
-/** Los que tienen día y hora, abiertos a todos los que juegan: de lunes a viernes a las 16 de Argentina. Desde qué área. */
+/** Los que tienen día y hora, abiertos a todos los que juegan: de lunes a viernes a las 14 de Argentina, con todos todavía trabajando. Desde qué área. */
 export const MEETS = { granArena: 7, granJefe: 10 } as const
 export type Meet = keyof typeof MEETS
 export const isMeet = (kind: unknown): kind is Meet => typeof kind === 'string' && Object.hasOwn(MEETS, kind)
-const MEET_HOUR = 19
+const MEET_HOUR = 17
 /** El próximo: jefe los lunes, miércoles y viernes; arena los martes y jueves. */
 export function nextMeet(now: number): { kind: Meet; at: number } {
   const day = new Date(now)

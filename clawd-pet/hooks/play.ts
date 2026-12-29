@@ -4,9 +4,9 @@
  */
 import {
   buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
-  buyRing, buyTickets, freeTicket, chored, claimChores, meetMerchant, takeOffer, timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
+  buyRing, buyTickets, freeTicket, chored, claimChores, meetMerchant, takeOffer, timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly,
 } from './game.ts'
-import { buyBack, buyFeast, isProvoked, partying, provoke, reachOf, resolveOdd } from './game.ts'
+import { buyBack, buyFeast, isProvoked, partying, provoke, resolveOdd } from './game.ts'
 import { ownsBadge } from './flair.ts'
 import { drawOddity, ODD_MS } from './odd.ts'
 import type { Company, Game, Job } from './game.ts'
@@ -15,15 +15,17 @@ import { faceEternal, forgeEternal, openEternal, strikeEternal } from './deep.ts
 import { buyGold, cookSpace, enterSpace, flyTo, gatherHere, makeMod, openGalaxyBox, polishMod, pressWood, stepSpace, takeRig, useCapsules, useMod } from './deep.ts'
 import { fitted, isGold, isPolish, isRecipe, isRigPart, isStep, worldAt } from './galaxy.ts'
 import { isBlow } from './eternity.ts'
-import { ascend, brew, moveBank, openBank, openVoid, payWaves, ultraTrain, wave } from './deep.ts'
-import { brewOn, isBrew, isTravelGift, isUltra, VOID } from './extras.ts'
+import { ascend, brew, moveBank, renew, openBank, openVoid, payWaves, ultraTrain, wave } from './deep.ts'
+import { boostOf, isBrew, isTravelGift, isUltra, VOID } from './extras.ts'
 import { isCalled } from './events.ts'
 import { betCap, GIANT, handOf, isBet, newTable, playBet, playTable } from './bets.ts'
 import { perkOf, practice } from './careers.ts'
 import { CAREER_UP, careerOfWeek } from './turns.ts'
-import { arrive, ascendPet, makeWish, welcome } from './game.ts'
+import { arrive, ascendPet, barter, labor, makeWish, skipDragon, welcome } from './game.ts'
+import { partyNow } from './feasts.ts'
+import { type Chance, feastRelic, seek, SHINY } from './relics.ts'
 import { findExtra, findThings } from './finds.ts'
-import { ROUND } from './cards.ts'
+import { type HandId, HANDS, ROUND, type Won } from './cards.ts'
 import { autoRound, dealNow, forgeNow, startRound, turnNow } from './hands.ts'
 import { cashCups, ownsTitle } from './cups.ts'
 import { dyeCost, HAT_LIST, isColor, isHat, ownsHat, SKIN } from './looks.ts'
@@ -76,7 +78,7 @@ function visited(done: Done | null, act: string, now: number, random: () => numb
 /** Una rareza puede aparecer si no hay otra sin resolver. */
 function startled(done: Done | null, act: string, now: number, random: () => number): Done | null {
   if (!done || done.died || done.game.fight || (done.game.odd && done.game.odd.until > now)) return done
-  const kind = drawOddity(act, done.game.area, random)
+  const kind = drawOddity(act, done.game.area, random, 1 + boostOf(done.game, 'odd', now))
   return kind ? { ...done, oddity: kind, game: { ...done.game, odd: { kind, until: now + ODD_MS } } } : done
 }
 /** La experiencia de oficio que deja cada jugada. */
@@ -91,7 +93,7 @@ function schooled(before: Game, done: Done | null, act: string, args: Record<str
           : act === 'vender' ? ['mercader', Math.min(150, (Math.min(n, before.items[args.item as Item] ?? 0) * priceOf(args.item as Item)) / (40 * before.area ** 2))] as const
             : act === 'encantar' ? ['encantador', 25] as const
               : act === 'abrir' ? ['cajero', 20 * (1 + BOXES.indexOf(args.box as BoxId))] as const : ['cajero', 0] as const
-  const { game, rose } = practice(done.game, id, id === careerOfWeek(now) ? xp * CAREER_UP : xp)
+  const { game, rose } = practice(done.game, id, (id === careerOfWeek(now) ? xp * CAREER_UP : xp) * (1 + boostOf(before, 'career', now)))
   return { ...done, game, ...(rose ? { rose } : {}) }
 }
 
@@ -117,14 +119,14 @@ const ACTS: Record<string, Act> = {
   },
   trabajar(game, { job }, now, random) {
     if (typeof job !== 'string' || !Object.hasOwn(JOBS, job) || game.fight || waitOf(game, 'trabajo', now) > 0) return null
-    const found = work(job as Job, game.area, random, reachOf(game))
+    const found = labor(game, job as Job, now, random)
     const sum = game.galaxy ? fitted(game.galaxy) : null
     // el módulo obrero, muy de vez en cuando, trae cinco veces más
     const lots = !!found && !!sum && sum.work > 0 && random() < sum.work
     const more = (lots ? 5 : 1) * (game.round > now ? ROUND.work : 1)
     const haul = found && more > 1 ? { ...found, ...(lots ? { lots } : {}), items: Object.fromEntries(Object.entries(found.items).map(([item, n]) => [item, more * n])), coins: more * found.coins } : found
     // un trabajador con experiencia a veces trae el doble
-    const twice = perkOf(game, 'trabajador') + (brewOn(game, 'obrero', now) ? 0.25 : 0) + (game.ascended ? 0.1 : 0) + (game.galaxy && worldAt(game.galaxy.at, now) === 'acuatico' ? 0.2 : 0)
+    const twice = perkOf(game, 'trabajador') + boostOf(game, 'double', now) + (game.ascended ? 0.1 : 0) + (game.galaxy && worldAt(game.galaxy.at, now) === 'acuatico' ? 0.2 : 0)
     if (haul && twice > 0 && random() < twice) {
       const items = Object.fromEntries(Object.entries(haul.items).map(([item, n]) => [item, 2 * n]))
       const load = { ...haul, items, coins: 2 * haul.coins }
@@ -199,6 +201,9 @@ const ACTS: Record<string, Act> = {
   abrirBanco: game => some(openBank(game)),
   banco: (game, { n }) => (typeof n === 'number' ? some(moveBank(game, n)) : null),
   alquimia: (game, { id }, now) => (isBrew(id) ? some(brew(game, id, now)) : null),
+  renovar: (game, _, now) => some(renew(game, now)),
+  truequeDia: (game, { n }, now) => barter(game, amount(n), now),
+  saltear: game => some(skipDragon(game)),
   ultra: (game, { move }, now, random) => (isUltra(move) ? ultraTrain(game, move, now, random) : null),
   oleada: (game, _, now, random) => wave(game, now, random),
   retirarse: game => (game.waves ? payWaves(game) : null),
@@ -292,15 +297,59 @@ const ACTS: Record<string, Act> = {
     return paid && { game: { ...paid, hat, hats: [...game.hats, hat] } }
   },
 }
+/** Dónde sale cada pieza de los artefactos, y con qué chance. */
+function chancesOf(before: Game, done: Done, act: string, args: Record<string, unknown>, now: number): Chance[] {
+  const out: Chance[] = []
+  const { here } = before
+  const fighting = act === 'cazar' || act === 'cazarJuntos' ? 'cazar' : act === 'aventura' ? 'aventura' : ''
+  const party = partyNow(now)
+  const relic = party && feastRelic(party.id)
+  if (relic && fighting) out.push([relic, 0, fighting === 'cazar' ? 0.02 : 0.1])
+  if (relic && act === 'trabajar') out.push([relic, 1, 0.05])
+  if (relic && act === 'fiesta') out.push([relic, 2, 0.35])
+  if (fighting && (here === 3 || here === 5)) out.push(fighting === 'cazar' ? ['galera', 0, 0.03] : ['galera', 1, 0.12])
+  if (fighting === 'aventura' && here >= 11 && here <= 15) out.push(['maestra', 1, 0.06])
+  if (fighting === 'aventura' && here > 15) out.push(['bolsillo', 4, 0.06])
+  if (fighting === 'cazar') {
+    const zone = Math.floor((here - 1) / 2)
+    if (SHINY[zone] && done.foe?.id === SHINY[zone]) out.push(['picota', zone, 0.06])
+  }
+  if (act === 'cambiar') out.push(['galera', 2, 0.03])
+  if (act === 'vender') out.push(['sortija', 0, Math.min(0.25, (done.game.coins - before.coins) / (4_000 * before.area ** 3))])
+  if (act === 'apostar' && args.kind === 'rueda' && done.back > done.bet) out.push(['sortija', 1, 0.05 * Math.min(1, (4 * done.bet) / betCap(before.area))])
+  if (act === 'caja') out.push(['sortija', 2, 0.12])
+  if (act !== 'viajeTiempo' && done.game.level > before.level) out.push(['sarten', 0, 0.08])
+  if (act === 'cocinar') out.push(['sarten', 1, 0.25])
+  if (act === 'golpe' && done.end === 'gana' && done.dungeon < 9) out.push(['maestra', 0, 0.25])
+  if (act === 'encantar') out.push(['maestra', 2, [0.01, 0.03, 0.1, 0.3][typeof args.way === 'number' ? args.way : before.area >= 7 ? 1 : 0] ?? 0])
+  if (act === 'recibir') out.push(['bolsillo', 0, 0.08])
+  if (act === 'viajeTiempo') out.push(['bolsillo', 1, Math.min(1, 0.2 + 0.1 * done.game.travels)])
+  if (act === 'fabricar' && (GEAR[args.slot as Slot]?.find(p => p.id === args.id)?.level ?? 0) >= 20) out.push(['bolsillo', 2, 0.3])
+  if (act === 'semanal') out.push(['bolsillo', 3, 0.35])
+  if (act === 'turnoMano' && done.prize) {
+    const { id, own } = done.prize as Won
+    const rank = Object.keys(HANDS).indexOf(id)
+    const upTo = (last: HandId) => rank <= Object.keys(HANDS).indexOf(last)
+    if (own === 5) out.push(['mazo', 1, 0.5])
+    if (upTo('escalera')) out.push(['mazo', 2, 0.5])
+    if (upTo('par')) out.push(['mazo', 0, 0.1])
+    out.push(['mazo', 3, 0.05])
+  }
+  if (act === 'abrirNavidad') out.push(['cinturon', 1, 1 - (1 - [0.005, 0.02, 0.1, 0.5][Number(args.tier)]!) ** Math.min(50, amount(args.n), before.xmas?.gifts[Number(args.tier)] ?? 0)])
+  return out
+}
+const relicked = (before: Game, done: Done | null, act: string, args: Record<string, unknown>, now: number, random: () => number): Done | null =>
+  done && !done.died ? { ...done, game: seek(done.game, chancesOf(before, done, act, args, now), random) } : done
 /** Con una carta redonda en uso no hay calabozos, caballo ni cartas. */
-const LOCKED = new Set(['entrar', 'entrarGalaxia', 'pelearEterno', 'criar', 'carrera', 'mano', 'turnoMano', 'baraja', 'redonda'])
+const LOCKED = new Set(['entrar', 'saltear', 'entrarGalaxia', 'pelearEterno', 'criar', 'carrera', 'mano', 'turnoMano', 'baraja', 'redonda'])
 /** La jugada, o null si no se puede. */
 export function play(before: Game, act: string, args: Record<string, unknown>, now: number, random: () => number = Math.random): Done | null {
   if (!Object.hasOwn(ACTS, act) || (before.round > now && LOCKED.has(act))) return null
   const game = arrive(before, now)
   // lo que viene después cuenta igual, sea solo o en pareja
   const as = likeOf(act)
-  return startled(visited(gather(foraged(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), as, args), as, now, random), as, args, now), act, args, random), as, args, random), as, now, random), as, now, random)
+  const out = startled(visited(gather(foraged(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), as, args), as, now, random), as, args, now), act, args, random), as, args, random), as, now, random), as, now, random)
+  return relicked(game, out, act, args, now, random)
 }
 /** Las bayas épicas aparecen recogiendo y, muy de vez en cuando, peleando. */
 function foraged(done: Done | null, act: string, args: Record<string, unknown>, random: () => number): Done | null {

@@ -40,7 +40,7 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/loteria`, `/loteria 3` | El pozo del día, y comprar boletos |
 | `/santevil` | Pegarle al jefe que comparten todos en Navidad |
 | `/banco` | Guarda y saca monedas; las guardadas dan más experiencia |
-| `/alquimia` | Pociones que mejoran a Clawd por dos horas |
+| `/alquimia` | 25 pociones que mejoran a Clawd por unas horas, y los frascos para prepararlas |
 | `/retos` | La misión épica, el ultraentrenamiento, la cima y el vacío |
 | `/galaxia` | El mapa de planetas, los módulos y cómo mejorarlos, la recolectora, las recetas y los calabozos, solo o de a dos |
 | `/eternidad` | Los dragones eternos y su equipo, después de vencer dos veces en la cima |
@@ -60,6 +60,10 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 Sin cuenta se juega solo y la partida queda en esa computadora. Con cuenta hay un solo Clawd, el mismo en todas tus computadoras, y podés jugar con amigos. Para crearla, **Menú**, Amigos, **Entrar con Google**: se abre la página de Google, pegás el código que ya quedó copiado y elegís tu apodo.
 
 Nadie aparece solo en tu lista: agregás a cada amigo por su apodo y él acepta. Tus amigos no ven a tus otros amigos, salvo que los invites al mismo grupo para pelear con un dragón.
+
+**Grupo**: es solo para el dragón, de 2 a 4 amigos de la misma área, cada uno con su llave. Se arma en **Menú**, Jugar, Próximo dragón, y se deshace al terminar.
+
+**Eventos** (minijefe, arena, lluvia de monedas y demás): no hace falta grupo. Los ven todos los amigos de quien lo abrió, en Jugar, Con amigos, y quedan abiertos 15 minutos. La arena grande y el jefe grande son para todos, de lunes a viernes a las 14; la lotería se sortea a las 15 (hora argentina).
 
 Con cuenta, cada jugada la decide el servidor con su propio reloj: cambiar la hora o editar los archivos de tu computadora no cambia nada.
 

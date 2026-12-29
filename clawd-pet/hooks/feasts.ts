@@ -1,4 +1,5 @@
 /** Las fiestas del año, aparte de la Navidad: se juntan fichas jugando y se cambian por premios. Corre también en el servidor. */
+import type { PetKind } from './pets.ts'
 import type { Items } from './world.ts'
 const DAY = 86_400_000
 /** En hora de Argentina. */
@@ -14,15 +15,15 @@ export function easter(year: number): number {
   const n = h + l - 7 * m + 114
   return at(year, Math.floor(n / 31), (n % 31) + 1)
 }
-type Party = { label: string; token: readonly [string, string]; icon: string; when: (year: number) => readonly [number, number] }
+type Party = { label: string; token: readonly [string, string]; icon: string; pet: PetKind; when: (year: number) => readonly [number, number] }
 export const PARTIES: Record<string, Party> = {
-  amor: { label: 'Los enamorados', token: ['corazón', 'corazones'], icon: 'corazon', when: y => [at(y, 2, 10), at(y, 2, 18)] },
-  aniversario: { label: 'El aniversario', token: ['vela', 'velas'], icon: 'torta', when: y => [at(y, 3, 15), at(y, 3, 20)] },
-  pascua: { label: 'Pascua', token: ['huevo', 'huevos'], icon: 'huevo', when: y => [easter(y) - 6 * DAY, easter(y) + 3 * DAY] },
-  amistad: { label: 'La amistad', token: ['mate', 'mates'], icon: 'mate', when: y => [at(y, 7, 16), at(y, 7, 24)] },
-  caballos: { label: 'Festival del caballo', token: ['herradura', 'herraduras'], icon: 'herradura', when: y => [at(y, 8, 5), at(y, 8, 21)] },
-  primavera: { label: 'La primavera', token: ['flor', 'flores'], icon: 'florcita', when: y => [at(y, 9, 17), at(y, 9, 25)] },
-  brujas: { label: 'Noche de brujas', token: ['calabaza', 'calabazas'], icon: 'calabaza', when: y => [at(y, 10, 25), at(y, 11, 3)] },
+  amor: { label: 'Los enamorados', token: ['corazón', 'corazones'], icon: 'corazon', pet: 'pezrosa', when: y => [at(y, 2, 10), at(y, 2, 18)] },
+  aniversario: { label: 'El aniversario', token: ['vela', 'velas'], icon: 'torta', pet: 'hamster', when: y => [at(y, 3, 15), at(y, 3, 20)] },
+  pascua: { label: 'Pascua', token: ['huevo', 'huevos'], icon: 'huevo', pet: 'conejito', when: y => [easter(y) - 6 * DAY, easter(y) + 3 * DAY] },
+  amistad: { label: 'La amistad', token: ['mate', 'mates'], icon: 'mate', pet: 'carpincho', when: y => [at(y, 7, 16), at(y, 7, 24)] },
+  caballos: { label: 'Festival del caballo', token: ['herradura', 'herraduras'], icon: 'herradura', pet: 'poni', when: y => [at(y, 8, 5), at(y, 8, 21)] },
+  primavera: { label: 'La primavera', token: ['flor', 'flores'], icon: 'florcita', pet: 'abeja', when: y => [at(y, 9, 17), at(y, 9, 25)] },
+  brujas: { label: 'Noche de brujas', token: ['calabaza', 'calabazas'], icon: 'calabaza', pet: 'murcielago', when: y => [at(y, 10, 25), at(y, 11, 3)] },
 }
 export type PartyNow = Party & { id: string; year: number; ends: number }
 export function partyNow(now: number): PartyNow | null {
@@ -38,8 +39,9 @@ export type Feast = { id: string; year: number; n: number; got: Record<string, n
 /** Con qué se encuentran: la chance y cuántas. */
 export const FINDS: Record<string, readonly [number, number]> = { cazar: [0.3, 1], aventura: [1, 3], trabajar: [0.35, 1], cultivar: [0.5, 1], contestar: [1, 1], cobrarMision: [1, 4] }
 /** `most`: cuántas veces en cada fiesta. */
-export const FEAST_SHOP: readonly { id: string; label: string; icon: string; price: number; most: number; items?: Items; epic?: number; badge?: boolean }[] = [
+export const FEAST_SHOP: readonly { id: string; label: string; icon: string; price: number; most: number; items?: Items; epic?: number; badge?: boolean; pet?: boolean }[] = [
   { id: 'insignia', label: 'La insignia de la fiesta', icon: 'medalla', price: 25, most: 1, badge: true },
+  { id: 'mascota', label: 'La mascota de la fiesta', icon: 'huella', price: 60, most: 1, pet: true },
   { id: 'epicas', label: '5 monedas épicas', icon: 'epica', price: 15, most: 3, epic: 5 },
   { id: 'caja', label: 'Caja épica', icon: 'caja3', price: 20, most: 3, items: { caja3: 1 } },
   { id: 'extrema', label: 'Caja extrema', icon: 'caja4', price: 45, most: 1, items: { caja4: 1 } },

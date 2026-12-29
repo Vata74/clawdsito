@@ -10,7 +10,7 @@ import { cashSpace, nextSpace, spaceExtra, spaceHere, spaceReady } from '../claw
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
 import { drawEvent, EVENT, isCalled, isMeet, MEETS, nextMeet, phraseOf, placeIn, saidRight, type EventKind } from '../clawd-pet/hooks/events.ts'
 import { betCap, GIANT, rollGiant, rollOff } from '../clawd-pet/hooks/bets.ts'
-import { asGame, BOON, cashCode, isBoon, isProvoked, payBoon, bestPet, cashBoss, cashGuild, cashLotto, fortify, hitBoss, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, learn, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
+import { asGame, BOON, cashCode, isBoon, isProvoked, payBoon, racerOf, cashBoss, cashGuild, cashLotto, fortify, hitBoss, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, learn, isGift, newGame, num, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
 import { type GuildView, goalsMet, GUILD, raidLoss, sigilGain, weekOf } from '../clawd-pet/hooks/guild.ts'
 import { WED } from '../clawd-pet/hooks/extras.ts'
 import { likeOf, play, stakeGiant, winGiant } from '../clawd-pet/hooks/play.ts'
@@ -519,7 +519,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     if (body.act === 'provocar' && !(await bondsOf(me.player!.id)).some(b => b.accepted)) refuse('Primero agregá a un amigo: los eventos son para compartir.')
     if (body.act === 'criar') args.mate = (await friendOf(me, args.other)).game.horse?.tier ?? 0
     if (body.act === 'carrera') args.rivals = await rivalsOf(me, game => game.horse)
-    if (body.act === 'torneo') args.rivals = await rivalsOf(me, bestPet)
+    if (body.act === 'torneo') args.rivals = await rivalsOf(me, racerOf)
     const out = await change(me, game => play(game, String(body.act), args, Date.now()))
     if (spouse && out && !out.died) {
       const part = (n: number) => Math.round(n * WED.share)

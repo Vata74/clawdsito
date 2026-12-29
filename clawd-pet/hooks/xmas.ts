@@ -11,6 +11,8 @@ export type Xmas = {
   days: number; day: number; tree: { adornos: number; troncos: number }; prize: boolean; key: boolean
   /** El último Santevil cobrado. */
   boss: number; chores: Chores
+  /** Las mascotas que ya dejó esta Navidad. */
+  pets: string[]
 }
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -39,6 +41,7 @@ export const XMAS_SHOP = [
   { id: 'llave', label: 'Llave de caramelo', copos: 40 },
   { id: 'adornos', label: '5 adornos', copos: 30 }, { id: 'pocion', label: 'Poción', copos: 10 },
   { id: 'raro', label: 'Regalo raro', copos: 60 }, { id: 'caja2', label: 'Caja muy rara', copos: 150 }, { id: 'reno', label: 'Cuernos de reno', copos: 500 },
+  { id: 'muneco', label: 'Bola de nieve épica', copos: 400 },
 ] as const
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -91,14 +94,14 @@ export const beatBoss = (x: Xmas, id: number, share: number): { xmas: Xmas; copo
   const copos = 30 + Math.round(40 * Math.min(1, share))
   return { copos, xmas: { ...x, boss: id, copos: x.copos + copos, gifts: oneMore(x.gifts, 2) } }
 }
-const fresh = (season: number): Xmas => ({ season, copos: 0, gifts: [0, 0, 0, 0], adornos: 0, opened: 0, joined: 0, babas: 0, days: 0, day: 0, tree: { adornos: 0, troncos: 0 }, prize: false, key: false, boss: 0, chores: asChores(null) })
+const fresh = (season: number): Xmas => ({ season, copos: 0, gifts: [0, 0, 0, 0], adornos: 0, opened: 0, joined: 0, babas: 0, days: 0, day: 0, tree: { adornos: 0, troncos: 0 }, prize: false, key: false, boss: 0, chores: asChores(null), pets: [] })
 export function asXmas(raw: any): Xmas | null {
   if (!raw || typeof raw !== 'object' || !count(raw.season)) return null
   return {
     season: count(raw.season), copos: count(raw.copos), gifts: PRESENTS.map((_, i) => count(raw.gifts?.[i])), adornos: count(raw.adornos),
     opened: count(raw.opened), joined: count(raw.joined), babas: count(raw.babas), days: count(raw.days), day: count(raw.day),
     tree: { adornos: Math.min(TREE.adornos, count(raw.tree?.adornos)), troncos: Math.min(TREE.troncos, count(raw.tree?.troncos)) }, prize: raw.prize === true, key: raw.key === true,
-    boss: count(raw.boss), chores: asChores(raw.chores),
+    boss: count(raw.boss), chores: asChores(raw.chores), pets: (Array.isArray(raw.pets) ? raw.pets : []).filter((id: unknown) => typeof id === 'string').slice(0, 9),
   }
 }
 /** La Navidad de esta partida, o null fuera de fecha. La de otro año no cuenta. */

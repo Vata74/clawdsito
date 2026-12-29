@@ -261,6 +261,22 @@ const ICONS = {
   herramientas: { art: ['.mm......mm.', 'mm......mmmm', 'mm..m..mmmm.', 'mmmmm..kmm..', '.mmmmmkk....', '....mkk.....', '....kkmm....', '...kk.mmm...', '..kk...mmmm.', '.kk....mm.mm', 'kk.....mm.mm', 'k.......mmm.'], key: { m: 'metal', k: 'wood' } },
   iman: { art: ['..rrrrrrr..', '.rrrrrrrrR.', 'rrrrrrrrrRR', 'rrrR...rrRR', 'rrR.....rRR', 'rrR.....rRR', 'rrR.....rRR', 'rrR.....rRR', 'wwm.....wmm', 'wwm.....wmm'], key: { r: 'red', R: 'redDark', w: 'gemLight', m: 'metal' } },
 }
+// las mascotas especiales
+Object.assign(ICONS, {
+  pezrosa: { art: ['....ppp...', '...pppPP..', 'p.wppppPp.', 'pppppppepp', 'PpppPpppp.', 'P.PpPPpP..', '....PPP...'], key: { p: 'redLight', P: 'octo', w: 'octoLight', e: 'eye' } },
+  hamster: { art: ['.gg....gg.', 'gpgggggpg.', '.gggggggg.', '.gegggegg.', 'pwwwkwwwp.', '.wwwwwwwg.', '.gwwwwwgg.', '.ggwwwggg.', '..kk..kk..'], key: { g: 'bread', p: 'redLight', w: 'gemLight', e: 'eye', k: 'woodDark' } },
+  conejito: { art: ['.gg..gg...', '.gl..gl...', '.gl..gl...', '.gggggg...', 'gegggGeg..', 'ggglllgG..', '.gggggggG.', '.ggggggGwl', '.gggggGGw.', '.GG..GGG..'], key: { g: 'spark', G: 'goldDark', l: 'sparkLight', e: 'eye', w: 'gemLight' } },
+  carpincho: { art: ['...o......', '..oo......', '.b...b....', 'gggggggg..', 'geggggggg.', 'kgggggggGg', 'kggggggggG', '.GgggggggG', '..gggggggG', '..k.k..k.k'], key: { g: 'wood', G: 'woodDark', b: 'woodDark', k: 'coalDark', e: 'eye', o: 'orange' } },
+  poni: { art: ['.gg.p.....', 'ggggpp....', 'geggpp....', 'gggggpp...', 'kgg.gggggp', '....gggggp', '....gggggp', '....gGgGgp', '....g.g.g.', '....k.k.k.'], key: { g: 'bread', G: 'wood', p: 'plumLight', k: 'woodDark', e: 'eye' } },
+  abeja: { art: ['...ww.ww..', '..wWwwWw..', '...wwww...', '.ykyykyy..', 'yyyykyykyk', 'yeyykyykyy', 'yyyykyykyk', '.ykyykyy..', '..k..k....'], key: { y: 'spark', k: 'coalDark', w: 'gemLight', W: 'waterLight', e: 'eye' } },
+  murcielago: { art: ['.o......o.', '.oo....oo.', 'k.oooooo.k', 'kkoeooeokk', 'kkoooooOkk', 'kKowoowOKk', 'k.kooOOk.k', '...o..O...'], key: { o: 'orange', O: 'orangeDark', k: 'plum', K: 'plumDark', e: 'eye', w: 'gemLight' } },
+  nieve: { art: ['...www....', '.wwwwwww..', '.wwwwwwwm.', 'wwewwwewm.', 'wwwwwwwwmm', 'wpwwkwwpmm', '.wwwwwwmm.', '.mwwwmmmm.', '...mmm....'], key: { w: 'gemLight', m: 'fishLight', e: 'eye', p: 'redLight', k: 'coal' } },
+  muneco: { art: ['...kkkk...', '...kkkk...', '..rrrrrr..', '...wwww...', '..wewwew..', '..wwoowm..', '...rrrr...', '.bwwwwrmb.', '..wwkwrm..', '.wwwwwwmm.', '.wwwkwwmm.', '..wwwwmm..'], key: { k: 'coal', r: 'red', w: 'gemLight', m: 'fishLight', e: 'eye', o: 'orange', b: 'woodDark' } },
+  pinguino: { art: ['...kkkk...', '..kkkkkk..', '..kwkkwk..', '..kewwek..', '..kwoowk..', '.kkwwwwkk.', 'k.wwwwww.k', 'k.wwwwww.k', '..wwwwwm..', '..oo..oo..'], key: { k: 'coal', w: 'gemLight', m: 'fishLight', e: 'eye', o: 'orange' } },
+  perrovacio: { art: ['PP.....PP.', 'PpppppppPP', 'PpvpppvpP.', 'PppppppppP', '.pLLkLLp.p', '..pLLLp..p', '.ppppppppp', '.pPppPppp.', '.p.p..p.p.', '.P.P..P.P.'], key: { p: 'plum', P: 'plumDark', v: 'gemLight', L: 'plumLight', k: 'coalDark' } },
+  panda: { art: ['.kk....kk.', '.kwwwwwwk.', '.wwwwwwww.', '.wkkwwkkw.', '.wkgwwgkw.', '.wwwkkwwm.', '..wwwwwm..', '.kkwwwwkk.', '.kkwwwmkk.', '..kk..kk..'], key: { k: 'coal', w: 'gemLight', m: 'fishLight', g: 'spark' } },
+  huella: { art: ['..gg..gg..', '..gg..gg..', 'gg......gg', 'gg.gggg.gg', '..gggggg..', '.gggggggG.', '.ggggggGG.', '..gg..GG..'], key: { g: 'bread', G: 'wood' } },
+})
 // los frascos de alquimia: cuatro formas, y cada poción con su color y algo que flota
 const FLASKS = {
   redondo: ['...kkk...', '...l.l...', '...l.l...', '..l...l..', '.lxggggl.', 'lwggxgGGl', 'lggxgggGl', '.lggggGl.', '..lllll..'],

@@ -19,7 +19,7 @@ import { barterAt, feastRelic, hasRelic, newParts, partKey, partsOf, RELIC_NAMES
 import { brewTime, canBrew, canRenew, offeringOf } from './deep.ts'
 import { barterLeft, canSkip } from './game.ts'
 import { type Artifact, ARTIFACT_NAMES, ARTIFACTS, cardBoost, cardName, CARDS_ALL, cardsOf, EXTRAS, type Found as Finds, PIECES, SETS } from './finds.ts'
-import { ASCEND, befriendChance, fuseChance, PET, type PetKind, PETS, type Pet as Critter, SKILLS } from './pets.ts'
+import { ASCEND, befriendChance, canFuse, fuseBonus, fuseChance, infoOf, isFull, isSpecial, MARKS, type PetKind, PETS, type Pet as Critter, roomOf, scoreOf, type Skill, SKILL_NAMES, skillChance, SKILLS, SPECIALS, TRIPS, tripMs, type Way } from './pets.ts'
 import { GOALS, goalOf, goalsMet, GUILD, guildLevel, weekEnds, weekOf, RING_SHOP, SIGIL_TOP } from './guild.ts'
 import { BREED, epicChance, EPICNESS, HORSE, HORSES, horseText, levelCap } from './horse.ts'
 import { careerOfWeek, dayOf as dayNo, WISH, WISHES, wishing } from './turns.ts'
@@ -33,6 +33,7 @@ import {
   buyRing, buyTickets, canHard, canTop, reachOf, TOP, offerOf, TRAVEL_AREA, travelDrops, travelXp, buyEpic, EPIC_SHOP, saleOf, trainPrice, num, partyReady, pieceOf, POTION, profileOf, SEED, tierOf, tripRange, waitOf, weeklyOf, worthOf,
 } from './game.ts'
 import type { Game, GiftKind, Job, Wait } from './game.ts'
+import { gearArea, type Unlock, unlocksOf } from './unlocks.ts'
 import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, ENCHANTS, GEAR, KINDS, MOVES, nameOfItem, PARTS, priceOf } from './world.ts'
 import type { Item, Move, Slot } from './world.ts'
 import { GAME_HEADS, GAME_SPRITES, ICONS, PICTURED, RIVAL_HEADS } from './game-sprites.ts'
@@ -1761,7 +1762,7 @@ const COMMANDS = [
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
-  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['mejoras', 'Mejoras para todos los que juegan'], ['eternidad', 'Los dragones eternos'], ['galaxia', 'El mapa de planetas y sus calabozos'], ['fiesta', 'La fiesta del momento'], ['codigo', 'Usa un código de regalo'], ['banco', 'Guarda monedas, que dan más experiencia'], ['alquimia', 'Prepara pociones que mejoran a Clawd por dos horas'], ['retos', 'La misión épica, el ultraentrenamiento, la cima y el vacío'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas, la baraja y los artefactos'], ['mano', 'La mano de cartas de cada día'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
+  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['mejoras', 'Mejoras para todos los que juegan'], ['areas', 'Lo que se desbloquea en cada área'], ['eternidad', 'Los dragones eternos'], ['galaxia', 'El mapa de planetas y sus calabozos'], ['fiesta', 'La fiesta del momento'], ['codigo', 'Usa un código de regalo'], ['banco', 'Guarda monedas, que dan más experiencia'], ['alquimia', 'Prepara pociones que mejoran a Clawd por dos horas'], ['retos', 'La misión épica, el ultraentrenamiento, la cima y el vacío'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas, la baraja y los artefactos'], ['mano', 'La mano de cartas de cada día'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
 ] as const
 
 // 'partida' and 'game' are where the first version of the game kept its save: read once, then left
@@ -1832,6 +1833,12 @@ async function takeGame($: Dollar, got: any) {
 /** Hats won since then are told, and the pieces of the artifacts that go by pieces. */
 function earned($: Dollar, before: Game) {
   for (const [id, hat] of Object.entries(HAT_LIST)) if (hat.goal && !ownsHat(before, id) && ownsHat(game, id)) tell($, `¡${nameOf()} ganó un sombrero! ${hat.label}: está en Personalizar, en el menú.`)
+  if (before.last) for (const p of game.pets) if (isSpecial(p.kind) && !before.pets.some(q => q.id === p.id) && game.pets.length > before.pets.length) {
+    const { one, gift, gives } = infoOf(p.kind)
+    void jot($, 'mascota', `Llegó ${one}`, [], p.kind)
+    tell($, `¡Llegó ${one}! ${gift}: ${gives}.`)
+    react($, or('confettiCine', 'startHop'))
+  }
   // otra partida, o la primera vez en esta computadora: nada es nuevo
   if (before.last) for (const { id, built } of newParts(before, game)) {
     const { label, gives, parts } = RELICS[id]
@@ -2144,7 +2151,8 @@ async function celebrate($: Dollar, done: Promise<unknown>, text: () => string) 
   kick($)
 }
 
-type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio' | 'coleccion' | 'banco' | 'alquimia' | 'retos' | 'galaxia' | 'eternidad' | 'mejoras' | 'fiesta'
+type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio' | 'coleccion' | 'banco' | 'alquimia' | 'retos' | 'galaxia' | 'eternidad' | 'mejoras' | 'fiesta' | 'areas'
+let areaSeen = 0 // the area whose list is open; 0 is the next one
 let bagTab: Tab = 'jugar'
 let selling = false // the backpack sells instead of counting
 /** Puts something on Clawd to see how it looks; nothing is bought, and it comes off by itself. */
@@ -2727,29 +2735,37 @@ async function goTravel($: Dollar) {
   react($, or('confettiCine', 'startHop'))
   kick($)
 }
-async function goPets($: Dollar, act: 'mimar' | 'adoptar' | 'pasear' | 'recibir' | 'fusionar' | 'ascenderMascota', args: Record<string, unknown> = {}) {
+let petOpen = 0 // the pet whose page is open, the one about to be let go, and whether the special ones are listed
+let petLeaving = 0
+let specialsOpen = false
+async function goPets($: Dollar, act: 'mimar' | 'adoptar' | 'pasear' | 'recibir' | 'fusionar' | 'ascenderMascota' | 'soltar', args: Record<string, unknown> = {}) {
   await syncClock($)
   const out = await trade($, act, args)
   if (!out) return
   if (act === 'adoptar') {
     const name = PETS[out.kind as PetKind].one
     tell($, out.won ? `¡${nameOf()} adoptó ${name}!` : `Se fue ${name}. Ya va a aparecer otra.`)
-    if (out.won) void jot($, 'mascota', `Adoptó ${name}`, [], out.kind)
+    if (out.won) void jot($, 'mascota', `Adoptó ${name}`, (Object.keys(out.skills) as Skill[]).map(id => [SKILLS[id].label, 'cosa'] as Bit), out.kind)
     react($, out.won ? or('confettiCine', 'startHop') : 'Dizzy')
   }
   if (act === 'recibir') {
     void jot($, 'mascota', out.pets === 1 ? 'Volvió una mascota' : `Volvieron ${out.pets} mascotas`, [coinsBit(out.coins), ...itemBits(out.items)])
-    const got = listItems(out.items)
-    say($, `+${num(out.coins)} monedas${got ? `, ${got}` : ''}`, '#77c3ab', 5000)
+    const got = [out.coins > 0 && `+${num(out.coins)} monedas`, listItems(out.items)].filter(Boolean).join(', ')
+    const taught = out.learned as { kind: PetKind; skill: Skill; n: number }[]
+    for (const { kind, skill, n } of taught) void jot($, 'mascota', `${PETS[kind].label}: ${SKILLS[skill].label} ${MARKS[n - 1]}`, [], kind)
+    if (taught.length) tell($, `Aprendió: ${taught.map(({ kind, skill, n }) => `${PETS[kind].label.toLowerCase()}, ${SKILLS[skill].label} ${MARKS[n - 1]}`).join('; ')}.`)
+    say($, got || '¡aprendió algo!', '#77c3ab', 5000)
     react($, 'startHop')
   }
   if (act === 'ascenderMascota') {
     tell($, '¡Ascendió! A veces va a volver del paseo con otra mascota.')
     react($, or('confettiCine', 'startHop'))
   }
-  if (act === 'recibir' && out.brought) tell($, `¡Trajo ${PETS[out.brought as PetKind].one}! Mirá en Mascotas si se queda.`)
+  if (act === 'recibir' && out.brought) tell($, `¡Trajo ${PETS[out.brought as PetKind].one}! Mirá en Mascotas si se queda.${out.joined ? ` Y ${out.joined === 1 ? 'otra se quedó' : `otras ${out.joined} se quedaron`} sola${out.joined === 1 ? '' : 's'}.` : ''}`)
   if (act === 'fusionar') {
-    tell($, out.won ? '¡La fusión salió! Subió de rango.' : 'La fusión no salió: quedó una sola.')
+    petOpen = out.pet.id
+    const gone = (out.lost as Skill[]).map(id => SKILLS[id].label).join(' y ')
+    tell($, `${out.won ? '¡La fusión salió! Subió de rango.' : 'La fusión no salió: quedó una sola.'}${gone ? ` Perdió ${gone}.` : ''}`)
     react($, out.won ? or('confettiCine', 'startHop') : 'Dizzy')
   }
   kick($)
@@ -3385,7 +3401,7 @@ export const register: Register = on => {
     await openBag($, 'look')
     return { text: 'Abierto en el panel.' }
   })
-  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio', 'coleccion', 'banco', 'alquimia', 'retos', 'galaxia', 'eternidad', 'mejoras', 'fiesta'] }, async ($, e) => {
+  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio', 'coleccion', 'banco', 'alquimia', 'retos', 'galaxia', 'eternidad', 'mejoras', 'fiesta', 'areas'] }, async ($, e) => {
     if (e.command === 'historial') await loadDiary($)
     await openBag($, e.command === 'menu' ? 'jugar' : (e.command as Tab))
     return { text: `Abierto en el panel. Tenés ${num(game.coins)} monedas.` }
@@ -4089,6 +4105,7 @@ export const register: Register = on => {
           {title('Próximo dragón', game.area < AREAS.length ? `Abre el área ${game.area + 1}` : 'El último')}
           {card(
             row('dragon', dungeon.name, null, `${num(dungeon.hp)} de vida, pega ${dungeon.at}`),
+            game.area < AREAS.length && row('mapa', `Qué hay en el área ${game.area + 1}`, button('ver-proxima', 'Ver', () => { areaSeen = 0; bagTab = 'areas'; redraw() })),
             stack(
               <Text size="footnote" weight="semibold">Para entrar</Text>,
               row('llave', 'Una llave', game.key ? good('✓ Ya la tiene') : missing <= 0 ? pay('llave', dungeon.key, () => trade($, 'llave')) : null, game.key ? undefined : missing > 0 ? `Sale ${num(dungeon.key)} monedas, faltan ${num(missing)}` : 'Se gasta al entrar'),
@@ -4199,10 +4216,11 @@ export const register: Register = on => {
             press('ver-logros', 'Logros', () => { bagTab = 'logros'; redraw() }, tile('medalla', 'Logros', cupsReady(game) ? `${cupsReady(game)} ${cupsReady(game) === 1 ? 'listo' : 'listos'}` : `${cupsWon(game)} de ${CUPS_ALL}`, cupsReady(game) > 0)),
             press('ver-apuestas', 'Apuestas', () => { bagTab = 'apuestas'; redraw() }, tile('dado', 'Apuestas', game.table ? 'Mano abierta' : crew?.lottery?.pot ? `Pozo ${num(crew.lottery.pot)}` : 'Y lotería')),
             press('ver-caballo', 'Caballo', () => { bagTab = 'caballo'; redraw() }, tile('caballo', 'Caballo', game.horse ? `Nivel ${game.horse.level}` : `${HORSE.price} monedas`)),
-            press('ver-mascotas', 'Mascotas', () => { bagTab = 'mascotas'; redraw() }, tile('gato', 'Mascotas', game.stray ? 'Hay una' : petsHome() ? 'Volvieron' : `${game.pets.length} de ${PET.most}`, !!game.stray || petsHome())),
+            press('ver-mascotas', 'Mascotas', () => { bagTab = 'mascotas'; redraw() }, tile('gato', 'Mascotas', game.stray ? 'Hay una' : petsHome() ? 'Volvieron' : `${game.pets.length} en casa`, !!game.stray || petsHome())),
             press('ver-gremio', 'Gremio', () => { bagTab = 'gremio'; redraw() }, tile('castillo', 'Gremio', crew?.guild?.name ?? (crew?.guildAsks.length ? 'Te invitaron' : 'Con amigos'), !!crew?.guildAsks.length || guildPays() > 0)),
             press('ver-mejoras', 'Mejoras', () => { bagTab = 'mejoras'; redraw() }, tile('estrella', 'Mejoras', worldOn().length ? `${worldOn().length} en curso` : 'Para todos', worldOn().length > 0)),
             press('ver-coleccion', 'Cartas', () => { bagTab = 'coleccion'; redraw() }, tile('carta', 'Cartas', game.hand ? 'Mano abierta' : waitOf(game, 'mano', now) === 0 ? 'Mano lista' : `${cardsOf(game)} de ${CARDS_ALL}`, !!game.hand || waitOf(game, 'mano', now) === 0)),
+            press('ver-areas', 'Áreas', () => { areaSeen = 0; bagTab = 'areas'; redraw() }, tile('mapa', 'Áreas', `Vas por la ${game.area}`)),
           ])}
           {title('Premios')}
           {card(
@@ -4362,7 +4380,7 @@ export const register: Register = on => {
       const e = ENCHANTS[game.enchant[slot] - 1]
       const better = GEAR[slot].filter(p => p.stat > (mine?.stat ?? 0))
       // the next two, and whatever it could make right now
-      const shown = better.filter((p, i) => i < 2 || canCraft(game, p))
+      const shown = better.filter((p, i) => i < 2 || gearArea(p) <= game.area || canCraft(game, p)).slice(0, 4)
       const ways = WAYS.map((way, i) => ({ ...way, i })).filter(way => game.area >= way.area).slice(-2)
       const what = slot === 'espada' ? 'ataque' : 'defensa'
       return (
@@ -4380,7 +4398,7 @@ export const register: Register = on => {
               stack(
                 p.level > 1 && need(game.level >= p.level, `Nivel ${p.level}`, `tiene ${game.level}`),
                 p.coins > 0 && need(game.coins >= p.coins, `${num(p.coins)} monedas`, `tenés ${num(game.coins)}`),
-                ...(Object.entries(p.items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), `tenés ${num(game.items[item] ?? 0)}`)),
+                ...(Object.entries(p.items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), areaOf(item) > game.area && !game.items[item] ? `sale desde el área ${areaOf(item)}` : `tenés ${num(game.items[item] ?? 0)}`)),
               ),
             )
           })}
@@ -4662,44 +4680,89 @@ export const register: Register = on => {
       )
     }
     const petsHome = () => game.pets.some(p => p.back > 0 && p.back <= now)
-    const petPage = () => {
-      const { stray, pets } = game
-      const twin = (p: Critter) => (p.back || p.tier >= PET.top ? undefined : pets.find(q => q !== p && !q.back && q.tier === p.tier))
-      const contestIn = waitOf(game, 'torneo', now)
-      return (
-        <Box flexDirection="column" rowGap={1}>
-          {title('Mascotas', `${pets.length} de ${PET.most}`)}
-          {stray && callCard(
-            row(stray.kind, `Apareció ${PETS[stray.kind].one}`, null, `Rango ${stray.tier}. ${stray.left > 0 ? `Quedan ${stray.left} ${stray.left === 1 ? 'mimo' : 'mimos'}` : 'Ya no quedan mimos'}`),
-            meter('Cariño', stray.love, 100, `${stray.love}/100`, '#e0484d'),
-            meter('Panza llena', stray.food, 100, `${stray.food}/100`, '#d9a13b'),
-            stray.left > 0 && line(button('acariciar', 'Acariciar', () => goPets($, 'mimar', { how: 'acariciar' })), button('alimentar', 'Dar de comer', () => goPets($, 'mimar', { how: 'alimentar' }))),
-            pets.length < PET.most ? line(button('adoptar', `Adoptar (${Math.round(100 * befriendChance(stray))}%)`, () => goPets($, 'adoptar'), true)) : dim('No hay lugar: fusioná dos o soltá una.'),
-          )}
-          {!stray && pets.length === 0 && card(row('gato', 'Todavía no hay ninguna', null, game.area < 2 ? 'Aparecen al entrenar, desde el área 2' : 'Aparecen al contestar bien cuando entrena'))}
-          {pets.length > 0 && card(
-            ...pets.map(p => {
-              const other = twin(p)
-              return stack(
-                row(p.kind, PETS[p.kind].label, p.back > now ? dim(`Vuelve en ${clock(p.back - now)}`) : p.back ? good('Volvió') : other ? button(`fusionar-${p.id}`, `Fusionar (${Math.round(100 * fuseChance(p.tier))}%)`, () => goPets($, 'fusionar', { a: p.id, b: other.id })) : dim('En casa'), `Rango ${p.tier}${p.skill ? `. ${SKILLS[p.skill]}` : ''}`),
-              )
-            }),
-            line(
-              ...pets.filter(p => canAscendPet(game, p)).map(p => button(`ascender-${p.id}`, `Ascender a ${PETS[p.kind].label.toLowerCase()} ${p.tier}`, () => goPets($, 'ascenderMascota', { id: p.id }))),
-              petsHome() && button('recibir', 'Recibirlas', () => goPets($, 'recibir'), true),
-              pets.some(p => !p.back) && button('pasear', 'Mandar de paseo', () => goPets($, 'pasear'), !petsHome()),
-            ),
-            dim('El paseo dura 4 horas y traen monedas y cajas. Fusionar junta dos del mismo rango en una mejor; si falla, queda una.'),
-            game.travels > 0 && dim(`Desde el rango ${ASCEND.tier}, una con habilidad puede ascender: la pierde, pero a veces vuelve del paseo con otra mascota.`),
-          )}
-          {pets.length === PET.most && title('Soltar')}
-          {pets.length === PET.most && card(line(...pets.map(p => button(`soltar-${p.id}`, `${PETS[p.kind].label} ${p.tier}`, () => trade($, 'soltar', { id: p.id })))))}
-          {pets.length > 0 && title('Torneo', 'Cada 12 horas')}
-          {pets.length > 0 && card(
-            row('copa', 'Competir', contestIn > 0 ? dim(`En ${clock(contestIn)}`) : button('torneo', 'Competir', () => goContest($), true), 'Va la de mejor rango, contra las de tus amigos'),
-            ...(contested ?? []).map((c, i) => row('', `${i + 1}º ${c.mine ? 'Tu mascota' : c.name}`, dim(`Rango ${c.tier}`))),
-          )}
+    /** What each area opens: all of them as numbers, and the one picked below. */
+    const areasPage = () => {
+      const seen = areaSeen || Math.min(AREAS.length, game.area + 1)
+      const { ways, things, gear } = unlocksOf(seen)
+      const open = seen <= game.area
+      const dungeon = seen < AREAS.length ? dungeonOf(seen - 1) : undefined
+      const pick = (n: number) => { areaSeen = n; redraw() }
+      const chip = (n: number) => (
+        <Box flexDirection="column" alignItems="center" width="100%" paddingY="xs" borderStyle="round" borderColor={n === seen ? tint() : 'promptBorder'} backgroundColor={n === seen ? 'userMessageBackgroundHover' : undefined}>
+          <Text weight="semibold" dimColor={n > game.area}>{String(n)}</Text>
         </Box>
+      )
+      const tiles = (list: Unlock[]) => grid(2, list.map(it => tile(it.icon, it.label, it.note)))
+      return stack2(
+        title('Áreas', `Vas por la ${game.area} de ${AREAS.length}`),
+        grid(5, AREAS.map((_, i) => press(`area-ver-${i + 1}`, i + 1 === seen ? `Área ${i + 1} (abierta)` : `Área ${i + 1}`, () => pick(i + 1), chip(i + 1)))),
+        title(`Área ${seen}`, seen === game.area ? 'Estás acá' : open ? '✓ Desbloqueada' : seen === game.area + 1 ? 'La próxima' : 'Bloqueada'),
+        ways.length > 0 && stack2(dim('Para hacer'), tiles(ways)),
+        things.length > 0 && stack2(dim('Materiales'), tiles(things)),
+        gear.length > 0 && stack2(dim('Equipo'), card(...gear.map(({ slot, piece }) => row(slot, piece.name, dim(`+${piece.stat} de ${slot === 'espada' ? 'ataque' : 'defensa'}`), piece.level > 1 ? `Desde el nivel ${piece.level}` : undefined)))),
+        dungeon && seen >= game.area && stack2(dim('Para pasar'), card(row('dragon', dungeon.name, null, `Nivel ${dungeon.level}, ${num(dungeon.attack)} de ataque y ${num(dungeon.defense)} de defensa`))),
+      )
+    }
+    const petPage = () => {
+      const { stray } = game
+      const pets = [...game.pets].sort((a, b) => scoreOf(b) - scoreOf(a))
+      const full = isFull(game)
+      const contestIn = waitOf(game, 'torneo', now)
+      const marks = (p: Critter) => SKILL_NAMES.filter(id => p.skills[id]).map(id => `${SKILLS[id].label} ${MARKS[p.skills[id]! - 1]}`)
+      const homely = pets.filter(p => !p.back)
+      const trips: [Way, string, string][] = [['cavar', 'moneda', 'Monedas'], ['buscar', 'caja1', 'Cosas'], ['aprender', 'tomo', 'Habilidades']]
+      const one = (p: Critter) => {
+        const { label, gift, gives } = infoOf(p.kind)
+        const open = petOpen === p.id
+        const mates = pets.filter(q => canFuse(p, q))
+        const kin = [gift, p.best ? 'Perfecta' : p.up && 'Ascendida', ...marks(p)].filter(Boolean).join(', ')
+        const state = p.back > now ? dim(`Vuelve en ${clock(p.back - now)}`) : p.back ? good('Volvió') : null
+        return card(
+          row(p.kind, `${label} (rango ${p.tier})`, line(state, button(`mascota-${p.id}`, open ? 'Cerrar' : 'Ver', () => { petOpen = open ? 0 : p.id; petLeaving = 0; redraw() })), kin || 'Sin habilidades'),
+          open && stack(
+            gift && dim(`${gift}: ${gives}`),
+            p.best ? dim('Perfecta: a veces vuelve con varias mascotas') : p.up && dim(`Ascendida: ${Math.min(100, Math.round(100 * ASCEND.per * p.tier))}% de volver con otra mascota`),
+            ...SKILL_NAMES.filter(id => p.skills[id]).map(id => dim(`${SKILLS[id].label} ${MARKS[p.skills[id]! - 1]}: ${SKILLS[id].about(p.skills[id]!)}`)),
+            dim(`Puntaje ${num(scoreOf(p))}. Su paseo dura ${clockText(tripMs(p))}`),
+          ),
+          open && mates.length > 0 && stack2(
+            <Text size="footnote" weight="semibold">Fusionar con</Text>,
+            grid(2, mates.slice(0, 8).map(q => press(`fusionar-${p.id}-${q.id}`, `Fusionar con ${PETS[q.kind].label.toLowerCase()}`, () => goPets($, 'fusionar', { a: p.id, b: q.id }), tile(q.kind, PETS[q.kind].label, `${Math.round(100 * fuseChance(p.tier, fuseBonus(p, q, game.travels)))}% de subir`)))),
+            dim('Si falla, queda una del mismo rango. Las habilidades de nivel bajo se pueden perder.'),
+          ),
+          open && !p.back && (petLeaving === p.id
+            ? line(button(`soltar-${p.id}`, 'Sí, soltarla', () => { petLeaving = petOpen = 0; return trade($, 'soltar', { id: p.id }) }), button('soltar-no', 'No', () => { petLeaving = 0; redraw() }))
+            : line(canAscendPet(game, p) && button(`ascender-${p.id}`, 'Ascender', () => goPets($, 'ascenderMascota', { id: p.id })), button(`dejar-${p.id}`, 'Soltar', () => { petLeaving = p.id; redraw() }))),
+          open && canAscendPet(game, p) && dim('Al ascender pierde las habilidades, pero a veces vuelve con otra mascota.'),
+        )
+      }
+      return stack2(
+        title('Mascotas', `${game.pets.filter(p => !isSpecial(p.kind)).length} de ${roomOf(game)}`),
+        stray && callCard(
+          row(stray.kind, `Apareció ${PETS[stray.kind].one}`, null, `Rango ${stray.tier}. ${stray.left > 0 ? `Quedan ${stray.left} ${stray.left === 1 ? 'mimo' : 'mimos'}` : 'Ya no quedan mimos'}`),
+          meter('Cariño', stray.love, 100, `${stray.love}/100`, '#e0484d'),
+          meter('Panza llena', stray.food, 100, `${stray.food}/100`, '#d9a13b'),
+          stray.left > 0 && line(button('acariciar', 'Acariciar', () => goPets($, 'mimar', { how: 'acariciar' })), button('alimentar', 'Dar de comer', () => goPets($, 'mimar', { how: 'alimentar' }))),
+          full ? dim('No hay lugar: fusioná dos o soltá una.') : line(button('adoptar', `Adoptar (${Math.round(100 * befriendChance(stray))}%)`, () => goPets($, 'adoptar'), true)),
+          !full && dim(`${Math.round(100 * skillChance(stray.left))}% de que venga con una habilidad: cuantos menos mimos, mejor.`),
+        ),
+        !stray && pets.length === 0 && card(row('gato', 'Todavía no hay ninguna', null, game.area < 2 ? 'Aparecen al entrenar, desde el área 2' : 'Aparecen al contestar bien cuando entrena')),
+        petsHome() && callCard(row('huella', 'Volvieron del paseo', button('recibir', 'Recibir', () => goPets($, 'recibir'), true))),
+        homely.length > 0 && card(
+          row('huella', 'Mandar de paseo', null, `${homely.length === 1 ? 'Sale una' : `Salen ${homely.length}`}. Casi siempre traen lo que elijas`),
+          grid(3, trips.map(([way, picture, under]) => press(`pasear-${way}`, TRIPS[way], () => goPets($, 'pasear', { way }), tile(picture, TRIPS[way], under)))),
+        ),
+        ...pets.map(one),
+        pets.length > 0 && title('Torneo', 'Cada 12 horas'),
+        pets.length > 0 && card(
+          row('copa', 'Competir', contestIn > 0 ? dim(`En ${clock(contestIn)}`) : button('torneo', 'Competir', () => goContest($), true), 'Va la de mejor puntaje, contra las de tus amigos'),
+          ...(contested ?? []).map((c, i) => row('', `${i + 1}º ${c.mine ? 'Tu mascota' : c.name}`, dim(`Fuerza ${String(c.tier).replace('.', ',')}`))),
+        ),
+        title('Especiales', `${SPECIALS.filter(kind => pets.some(p => p.kind === kind)).length} de ${SPECIALS.length}`),
+        card(
+          row('conejito', 'De las fiestas y otros lados', button('especiales', specialsOpen ? 'Cerrar' : 'Ver', () => { specialsOpen = !specialsOpen; redraw() }), 'Cada una sabe algo que las demás no. No ocupan lugar'),
+          ...(specialsOpen ? SPECIALS.map(kind => row(kind, PETS[kind].label, pets.some(p => p.kind === kind) ? good('✓') : null, stack(dim(`${infoOf(kind).gift}: ${infoOf(kind).gives}`), dim(infoOf(kind).from!)))) : []),
+        ),
       )
     }
     /** How many of the guild's prizes of this week wait to be claimed. */
@@ -5235,7 +5298,7 @@ export const register: Register = on => {
         card(row(party.icon, `Tenés ${num(feast.n)} ${party.token[feast.n === 1 ? 0 : 1]}`, null, 'Aparecen al cazar, aventurarse, trabajar, cultivar, entrenar y cobrar misiones')),
         (() => { const id = feastRelic(party.id); return id && card(row(id, RELICS[id].label, hasRelic(game, id) ? good('Armado') : <Text weight="semibold">{`${partsOf(game, id)}/${RELICS[id].parts.length}`}</Text>, `${RELICS[id].gives}. Las piezas salen peleando, trabajando y cambiando ${many}`)) })(),
         title('Cambiar'),
-        card(...FEAST_SHOP.map(it => row(it.badge ? party.icon : it.icon, it.label, (it.badge && game.parties.includes(party.id)) || (feast.got[it.id] ?? 0) >= it.most ? good('✓ Listo') : buyFeast(game, it.id, now) ? button(`fiesta-${it.id}`, `${it.price} ${many}`, () => goFeast($, it.id, it.label)) : dim(`${it.price} ${many}`), it.most > 1 ? `${feast.got[it.id] ?? 0} de ${it.most}` : 'Una sola vez'))),
+        card(...FEAST_SHOP.map(it => row(it.badge ? party.icon : it.pet ? party.pet : it.icon, it.pet ? PETS[party.pet].label : it.label, (it.badge && game.parties.includes(party.id)) || (feast.got[it.id] ?? 0) >= it.most ? good('✓ Listo') : buyFeast(game, it.id, now) ? button(`fiesta-${it.id}`, `${it.price} ${many}`, () => goFeast($, it.id, it.pet ? PETS[party.pet].label : it.label)) : dim(`${it.price} ${many}`), it.pet ? `${infoOf(party.pet).gift}: ${infoOf(party.pet).gives}` : it.most > 1 ? `${feast.got[it.id] ?? 0} de ${it.most}` : 'Una sola vez'))),
       )
     }
     const xmasCard = () => {
@@ -5299,8 +5362,8 @@ export const register: Register = on => {
                 {fits > 0 && line(button('adornar', `Adornar (${num(fits)})`, () => xmasPlay('adornar', {}, 'Adornó el árbol', out => [out.adornos > 0 && [`−${out.adornos} adornos`, 'cosa'], out.troncos > 0 && [`−${out.troncos} troncos`, 'cosa']], 'adorno'), true))}
               </Box>
             </Box>,
-            x.prize ? good('✓ Árbol completo, premio cobrado')
-              : row(face('navidad', colorOn(), 28) ?? 'navidad', 'Premio del árbol', percent >= 100 ? button('premio-arbol', 'Cobrar', () => xmasPlay('premioArbol', {}, 'Completó el árbol', out => [coinsBit(out.coins), ...itemBits(out.items)], 'estrella'), true) : null, `${num(prize.coins)} monedas, ${countOf(prize.box, 2)} y el gorro de Navidad`),
+            x.prize ? stack(good('✓ Árbol completo, premio cobrado'), !x.pets.includes('nieve') && row('nieve', 'La mascota del árbol', button('mascota-arbol', 'Adoptar', () => trade($, 'mascotaArbol'), true), `${infoOf('nieve').gift}: ${infoOf('nieve').gives}`))
+              : row(face('navidad', colorOn(), 28) ?? 'navidad', 'Premio del árbol', percent >= 100 ? button('premio-arbol', 'Cobrar', () => xmasPlay('premioArbol', {}, 'Completó el árbol', out => [coinsBit(out.coins), ...itemBits(out.items)], 'estrella'), true) : null, `${num(prize.coins)} monedas, ${countOf(prize.box, 2)}, el gorro de Navidad y una mascota: la bola de nieve`),
           )}
           {card(
             row('calendario', 'Calendario', calendarReady(x, now) ? button('calendario', `Abrir día ${x.days + 1}`, () => xmasPlay('calendario', {}, `Día ${x.days + 1} del calendario`, out => [coposBit(out.copos), [`+1 ${PRESENTS[out.gift]!.toLowerCase()}`, 'cosa']], 'calendario'), true) : good('✓ Mañana hay otro'), 'Un premio por día'),
@@ -5328,9 +5391,9 @@ export const register: Register = on => {
           {card(...TASKS.map((t, i) => row('estrella', t.text, taskDone(x, i) >= t.n ? good('✓ Lista') : dim(`${taskDone(x, i)}/${t.n}`))))}
           {title('Tienda de copos', `Tenés ${num(x.copos)}`)}
           {card(...XMAS_SHOP.map(it => {
-            const picture = { llave: 'llave', adornos: 'adorno', pocion: 'pocion', raro: 'regalo1', caja2: 'caja2', reno: 'reno' }[it.id]
-            const mine = it.id === 'reno' ? ownsHat(game, 'reno') : it.id === 'llave' && x.key
-            return row(it.id === 'reno' ? face('reno', colorOn(), 24) ?? 'reno' : picture, it.label, mine ? good(it.id === 'reno' ? '✓ Ya los tenés' : '✓ Ya la tenés') : x.copos < it.copos ? dim(`${it.copos} copos`) : button(`copos-${it.id}`, `${it.copos} copos`, () => xmasPlay('comprarNavidad', { id: it.id }, it.label, () => [[`−${it.copos} copos`, 'xp']], it.id === 'reno' ? 'copo' : picture)), it.id === 'reno' ? 'Un sombrero, queda para siempre' : undefined)
+            const picture = { llave: 'llave', adornos: 'adorno', pocion: 'pocion', raro: 'regalo1', caja2: 'caja2', reno: 'reno', muneco: 'muneco' }[it.id]
+            const mine = it.id === 'reno' ? ownsHat(game, 'reno') : it.id === 'muneco' ? x.pets.includes('muneco') : it.id === 'llave' && x.key
+            return row(it.id === 'reno' ? face('reno', colorOn(), 24) ?? 'reno' : picture, it.label, mine ? good(it.id === 'reno' ? '✓ Ya los tenés' : '✓ Ya la tenés') : x.copos < it.copos ? dim(`${it.copos} copos`) : button(`copos-${it.id}`, `${it.copos} copos`, () => xmasPlay('comprarNavidad', { id: it.id }, it.label, () => [[`−${it.copos} copos`, 'xp']], it.id === 'reno' ? 'copo' : picture)), it.id === 'reno' ? 'Un sombrero, queda para siempre' : it.id === 'muneco' ? 'Trae un muñeco de nieve de mascota' : undefined)
           }))}
           {dim('Los regalos y los copos se pierden cuando termina. Los sombreros quedan.')}
         </Box>
@@ -5712,7 +5775,7 @@ export const register: Register = on => {
             {updateError !== '' && <Text size="footnote">{updateError}</Text>}
           </Box>
         )}
-        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage, coleccion: album, banco: bankPage, alquimia: potions, retos: feats, eternidad: eternalPage, galaxia: galaxyPage, mejoras: boons, fiesta: feastPage }[bagTab]()}
+        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage, coleccion: album, banco: bankPage, alquimia: potions, retos: feats, eternidad: eternalPage, galaxia: galaxyPage, mejoras: boons, fiesta: feastPage, areas: areasPage }[bagTab]()}
       </Box>
     )
     // A click on nothing would give the focus to the root of the drawing, and the app hands it back at every

@@ -25,6 +25,7 @@ import {
   enchantCost, buyRing, buyTickets, cashBoss, cashLotto, claimChores, fortify, hitBoss, meetMerchant, offerOf, timeTravel, travelDrops, travelXp, cashGuild, raid, candyReady, cashEvent, QUESTS, questDone, tierOf, learn, listItems, maxLife, needOf, newGame, num, open, quiz, sell, cashDuels, cashDuo, cashParty, profileOf, takeGifts, giveAway, split, strike, swap, train, trip, tripRange, WAITS, waitOf, weekly, work,
 } from '../hooks/game.ts'
 import { AREAS, areaOf, BOXES, countOf, priceOf, dungeonOf, DUNGEONS, GEAR, ITEMS, KINDS, PARTS } from '../hooks/world.ts'
+import { unlocksOf } from '../hooks/unlocks.ts'
 import { parseSong, songLine } from '../hooks/music.ts'
 
 import { play, stakeGiant, winGiant } from '../hooks/play.ts'
@@ -34,7 +35,7 @@ import { CUPS, CUPS_ALL, cupsReady, cupsWon } from '../hooks/cups.ts'
 import { betCap, BETS, cardText, handOf, playBet, playTable } from '../hooks/bets.ts'
 import { ARTIFACT_NAMES, CARDS_ALL, cardBoost, cardsOf, findThings, SETS, setsOf } from '../hooks/finds.ts'
 import { drawWinner, LOTTERY, potOf, roundEnds, roundOf } from '../hooks/lottery.ts'
-import { asPets, befriendChance, fuseChance, PET } from '../hooks/pets.ts'
+import { asPets, befriendChance, contest, fuse, fuseChance, isSpecial, keepChance, mightOf, newPet, newStray, PET, PET_KINDS, type Pet, petHaul, roomOf, scoreOf, special, SPECIALS, tripMs } from '../hooks/pets.ts'
 import { goalOf, GOALS, goalsMet, weekEnds, weekOf, raidLoss, RING_SHOP, sigilGain } from '../hooks/guild.ts'
 import { asHorse, BREED, HORSE, HORSES, horseBoost, levelCap, trainCost } from '../hooks/horse.ts'
 import { dyeCost, HAT_LIST, ownsHat } from '../hooks/looks.ts'
@@ -1139,7 +1140,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 75
+  let build = 76
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -2004,10 +2005,10 @@ test('la epicidad del caballo sube con bayas y mejora lo que da', () => {
 })
 
 test('ascender una mascota gasta la habilidad y después trae otras', () => {
-  const pet = { id: 1, kind: 'gato', tier: 5, skill: 'veloz', back: 0 } as const
+  const pet: Pet = { id: 1, kind: 'gato', tier: 5, skills: { veloz: 1 }, back: 0 }
   expect(play(at(5, { pets: [pet] }), 'ascenderMascota', { id: 1 }, NOW)).toBe(null)
   const up = play(at(5, { travels: 1, pets: [pet] }), 'ascenderMascota', { id: 1 }, NOW)!.game
-  expect(asGame(JSON.parse(JSON.stringify(up))).pets[0]).toEqual({ ...pet, skill: '', up: true })
+  expect(asGame(JSON.parse(JSON.stringify(up))).pets[0]).toEqual({ id: 1, kind: 'gato', tier: 5, skills: {}, back: 0, up: true })
   expect(play(up, 'ascenderMascota', { id: 1 }, NOW)).toBe(null)
   const back = play({ ...up, pets: [{ ...up.pets[0]!, back: NOW - 1 }] }, 'recibir', {}, NOW, () => 0.4)!
   expect([back.brought, !!back.game.stray]).toEqual(['gato', true])
@@ -2094,11 +2095,11 @@ test('mascotas: aparecen al entrenar, se miman, se adoptan, pasean, se fusionan 
   expect(play(game, 'adoptar', {}, NOW, () => 0.99)!.game.pets.length).toBe(0)
   const two = at(3, { pets: asPets([{ id: 1, kind: 'gato', tier: 2, skill: '', back: 0 }, { id: 2, kind: 'loro', tier: 2, skill: 'veloz', back: 0 }]) })
   const out = play(two, 'pasear', {}, NOW)!.game
-  expect(out.pets.map(p => p.back - NOW)).toEqual([PET.trip, PET.fast])
+  expect(out.pets.map(p => p.back - NOW)).toEqual([PET.trip, PET.trip - 5 * PET.step])
   expect([play(out, 'pasear', {}, NOW), play(out, 'recibir', {}, NOW), play(out, 'fusionar', { a: 1, b: 2 }, NOW)]).toEqual([null, null, null])
-  const back = play(out, 'recibir', {}, NOW + PET.fast)!
+  const back = play(out, 'recibir', {}, NOW + PET.trip - 5 * PET.step, () => 0.3)!
   expect([back.pets, back.game.coins - out.coins > 0, back.game.pets.filter(p => p.back).length]).toEqual([1, true, 1])
-  expect(play(two, 'fusionar', { a: 1, b: 2 }, NOW, () => 0)!.game.pets).toEqual([{ id: 1, kind: 'gato', tier: 3, skill: 'veloz', back: 0 }])
+  expect(play(two, 'fusionar', { a: 1, b: 2 }, NOW, () => 0)!.game.pets).toEqual([{ id: 1, kind: 'gato', tier: 3, skills: { veloz: 5 }, back: 0 }])
   expect(play(two, 'fusionar', { a: 1, b: 2 }, NOW, () => 0.99)!.game.pets.map(p => p.tier)).toEqual([2])
   expect([play(two, 'fusionar', { a: 1, b: 1 }, NOW), play(two, 'soltar', { id: 9 }, NOW)]).toEqual([null, null])
   expect([fuseChance(1), fuseChance(9)]).toEqual([1, 0.3])
@@ -2118,6 +2119,93 @@ test('gremio: la semana arranca el lunes, los premios se cobran una vez y el asa
   expect(cashGuild(at(3), 50, 1, 15_000)!.coins).toBeGreaterThan(one.coins)
 })
 
+test('habilidades de las mascotas: niveles, paseos, fusiones y puntaje', () => {
+  const pet = (more: Partial<Pet> = {}): Pet => ({ id: 1, kind: 'gato', tier: 2, skills: {}, back: 0, ...more })
+  // las de antes conservan la suya, y las crecidas saben más
+  expect(asPets([{ id: 1, kind: 'gato', tier: 2, skill: 'olfato' }, { id: 2, kind: 'perro', tier: 15, skills: { veloz: 99, nada: 3 } }, { id: 3, kind: 'toString' }]).map(p => p.skills)).toEqual([{ olfato: 5 }, { veloz: 9, luchadora: 1, maestra: 1 }])
+  expect([tripMs(pet()), tripMs(pet({ skills: { veloz: 9 } })), tripMs(pet({ kind: 'conejito', skills: { veloz: 9 } }))].map(ms => ms / 60_000)).toEqual([240, 153.6, 67.2])
+  // cada paseo sale bien 7 de cada 10 veces
+  const tally = (p: Pet, all = [p], n = 4_000) => {
+    let seed = 7
+    const random = () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647
+    const sum = { coins: 0, paid: 0, learned: 0, two: 0, items: {} as Record<string, number> }
+    for (let i = 0; i < n; i++) {
+      const out = petHaul(p, 5, all, random)
+      sum.coins += out.coins; sum.paid += out.coins > 0 ? 1 : 0; sum.learned += out.learned ? 1 : 0; sum.two += out.learned && out.learned.n > p.skills[out.learned.skill]! + 1 ? 1 : 0
+      for (const [item, much] of Object.entries(out.items)) sum.items[item] = (sum.items[item] ?? 0) + much!
+    }
+    return sum
+  }
+  const near = (n: number, want: number, by = 0.06) => expect([n, Math.abs(n - want) <= want * by]).toEqual([n, true])
+  const dig = tally(pet({ way: 'cavar' }))
+  near(dig.paid / 4_000, 0.7 + 0.075)
+  near(tally(pet({ way: 'cavar', skills: { forzudo: 9 } })).coins / dig.coins, 2.08, 0.1)
+  const study = pet({ way: 'aprender', skills: { alegre: 1 } })
+  near(tally(study).learned / 4_000, 0.7 * 0.9)
+  expect(tally(pet({ way: 'aprender' })).learned + tally(pet({ way: 'aprender', skills: { alegre: 9 } })).learned).toBe(0)
+  const class2 = tally(study, [study, pet({ id: 2, kind: 'hamster' })])
+  near(class2.two / class2.learned, 0.6)
+  // cada especial, con lo suyo
+  const seek = (kind: Pet['kind']) => tally(pet({ way: 'buscar', kind })).items
+  const plain = seek('gato')
+  near((seek('pezrosa').pez ?? 0) / plain.pez!, 3, 0.1)
+  expect([seek('pinguino').pez, seek('pinguino').dorado, (seek('pinguino').pezepico ?? 0) > 100]).toEqual([undefined, undefined, true])
+  expect([plain.semilla, (seek('poni').semilla ?? 0) > 1_000, plain.piel, (seek('murcielago').piel ?? 0) > 100, (seek('nieve').caja0 ?? 0) > 3 * plain.caja0!, (seek('muneco').caja1 ?? 0) > 1_500]).toEqual([undefined, true, undefined, true, true, true])
+  const lone = pet({ way: 'buscar' })
+  expect(tally(lone, [lone, pet({ id: 2, kind: 'abeja' })]).items.tronco! / plain.tronco!).toBeGreaterThan(1.2)
+  expect(newStray(() => 0.5, 0, [pet({ kind: 'carpincho' })]).love - newStray(() => 0.5).love).toBe(25)
+  const back = (pets: Pet[], random: () => number) => play(at(5, { pets }), 'pasear', { way: 'buscar' }, NOW, random)!.game.pets.map(p => p.back === NOW)
+  expect([back([pet(), pet({ id: 2, kind: 'perrovacio' })], () => 0.05), back([pet(), pet({ id: 2, skills: { viajera: 5 } })], () => 0.15)]).toEqual([[true, true], [false, true]])
+  // fusiones
+  const [a, b] = [pet({ skills: { veloz: 1, olfato: 9 } }), pet({ id: 2, kind: 'nieve', skills: { veloz: 3 } })]
+  expect(fuse(a, b, 0, () => 0.9)).toEqual({ won: false, lost: ['veloz'], pet: { id: 1, kind: 'nieve', tier: 2, skills: { olfato: 9 }, back: 0 } })
+  expect([fuse(b, pet({ id: 3, kind: 'poni' }), 0, () => 0), fuse(a, pet({ id: 3, tier: 3 }), 0, () => 0), fuse(a, { ...b, back: 5 }, 0, () => 0), fuse(a, a, 0, () => 0)]).toEqual([null, null, null, null])
+  expect(fuse(b, pet({ id: 3, kind: 'nieve' }), 0, () => 0)!.pet.tier).toBe(3)
+  expect([fuseChance(5, 0.1), fuseChance(1, 0.5), keepChance(9, 5)].map(n => Math.round(100 * n))).toEqual([70, 100, 100])
+  const grownUp = fuse(pet({ tier: 10, up: true }), pet({ id: 2, tier: 10, up: true }), 0, () => 0)!.pet
+  expect([grownUp.best, grownUp.up, grownUp.skills.luchadora]).toEqual([true, true, 1])
+  expect(asPets(JSON.parse(JSON.stringify([grownUp])))).toEqual([grownUp])
+  expect([scoreOf(pet({ tier: 5 })), scoreOf(pet({ tier: 5, skills: { epica: 9 } })), mightOf(pet({ tier: 5 })), mightOf(pet({ tier: 5, kind: 'panda' }))]).toEqual([25, 655, 5, 6])
+  expect(contest(3.7, [], () => 0.5).order.length).toBe(5)
+  // la luchadora ayuda contra los dragones
+  const duel = { ...ready(0), pets: [pet({ skills: { luchadora: 9 } })] }
+  const [helped, alone] = [duel, ready(0)].map(g => { const f = play(g, 'entrar', {}, NOW)!.game; return f.fight!.hp - (play(f, 'golpe', { move: DUNGEONS[0]!.moves[0] }, NOW, () => 0.3)!.game.fight?.hp ?? 0) })
+  expect(helped).toBeGreaterThan(alone!)
+})
+
+test('las mascotas especiales llegan de su fiesta, del árbol, de los regalos, del vacío y de los viajes', () => {
+  const kinds = (g: Game | undefined) => (g?.pets ?? []).map(p => p.kind)
+  expect([PET_KINDS.length, SPECIALS.length, special([], 'conejito').skills]).toEqual([17, 12, { veloz: 1 }])
+  for (const [id, party] of Object.entries(PARTIES)) {
+    const day = party.when(2027)[0] + 1
+    const g = at(3, { feast: { id, year: 2027, n: 60, got: {} } })
+    const got = play(g, 'fiesta', { id: 'mascota' }, day)!.game
+    expect([kinds(got), got.feast!.n, isSpecial(party.pet)]).toEqual([[party.pet], 0, true])
+    expect(play({ ...got, feast: { ...got.feast!, n: 60 } }, 'fiesta', { id: 'mascota' }, day)).toBe(null)
+  }
+  // Navidad
+  const x = { season: 2026, copos: 900, gifts: [0, 0, 0, 40], adornos: 0, opened: 30, joined: 3, babas: 3, days: 3, day: 0, tree: { adornos: 100, troncos: 40 } }
+  const tree = play(at(3, { xmas: x }), 'premioArbol', {}, XMAS)!.game
+  expect([kinds(tree), play(tree, 'mascotaArbol', {}, XMAS)]).toEqual([['nieve'], null])
+  // quien ya había cobrado el árbol la reclama igual
+  expect(kinds(play(at(3, { xmas: { ...x, prize: true } }), 'mascotaArbol', {}, XMAS)!.game)).toEqual(['nieve'])
+  expect(play(at(3, { xmas: { ...x, days: 0 } }), 'mascotaArbol', {}, XMAS)).toBe(null)
+  const ball = play(at(3, { xmas: x }), 'comprarNavidad', { id: 'muneco' }, XMAS)!.game
+  expect([kinds(ball), ball.xmas!.copos, play(ball, 'comprarNavidad', { id: 'muneco' }, XMAS)]).toEqual([['muneco'], 500, null])
+  const gifts = play(at(3, { xmas: x }), 'abrirNavidad', { tier: 3, n: 30 }, XMAS, () => 0.5)!.game
+  expect([kinds(gifts), kinds(play(gifts, 'abrirNavidad', { tier: 3, n: 10 }, XMAS, () => 0.01)!.game)]).toEqual([['pinguino'], ['pinguino']])
+  expect(asGame(JSON.parse(JSON.stringify(gifts)))).toEqual(gifts)
+  // el vacío y los viajes
+  const deep = at(15, { level: 900, voids: 3, here: 18, life: 1e6 })
+  expect([kinds(play(deep, 'aventura', {}, NOW, () => 0.01)?.game), kinds(play(deep, 'aventura', {}, NOW, () => 0.5)?.game)]).toEqual([['perrovacio'], []])
+  const ten = play(at(12, { travels: 9 }), 'viajeTiempo', {}, NOW, () => 0.99)!.game
+  expect([kinds(ten), kinds(play({ ...ten, area: 12 }, 'viajeTiempo', {}, NOW, () => 0.99)!.game)]).toEqual([['panda'], ['panda']])
+  // las especiales no ocupan lugar
+  const full = at(3, { pets: Array.from({ length: 6 }, (_, i) => newPet(Array.from({ length: i }, (_, k) => ({ id: k + 1 }) as Pet), 'gato', 1)), stray: { kind: 'loro', tier: 1, love: 95, food: 95, left: 5 } })
+  expect([play(full, 'adoptar', {}, NOW, () => 0), play({ ...full, travels: 1 }, 'adoptar', {}, NOW, () => 0)!.game.pets.length, roomOf({ travels: 99 })]).toEqual([null, 7, 20])
+  expect(play({ ...full, pets: full.pets.map((p, i) => (i ? p : { ...p, kind: 'poni' as const })) }, 'adoptar', {}, NOW, () => 0)!.game.pets.at(-1)!.skills).toEqual({ veloz: 1 })
+})
+
 test('mascotas y gremio en el menú', async ($, on) => {
   const w = world(on)
   const s = server(on, w, at(4, { coins: 90_000, stray: { kind: 'gato', tier: 1, love: 90, food: 90, left: 2 }, pets: asPets([{ id: 1, kind: 'gato', tier: 1, skill: '', back: 0 }]) }))
@@ -2129,10 +2217,13 @@ test('mascotas y gremio en el menú', async ($, on) => {
   await bag.press({ key: 'acariciar' })
   await bag.press({ key: 'adoptar' })
   expect(s.game.pets.length).toBe(2)
-  await bag.press({ key: 'fusionar-1' })
+  await bag.press({ key: 'mascota-1' })
+  await bag.press({ key: 'fusionar-1-2' })
   expect(s.game.pets.map(p => p.tier)).toEqual([2])
-  await bag.press({ key: 'pasear' })
-  expect(s.game.pets[0]!.back).toBeGreaterThan(0)
+  await bag.press({ key: 'especiales' })
+  expect(await bag.find({ type: 'Text', text: 'Perro del vacío' })).toBeDefined()
+  await bag.press({ key: 'pasear-buscar' })
+  expect([s.game.pets[0]!.back > 0, s.game.pets[0]!.way]).toEqual([true, 'buscar'])
   await bag.press({ key: 'torneo' })
   expect(s.game.done.torneo).toBe(1)
   await say($, 'gremio')
@@ -2336,6 +2427,29 @@ test('artefactos por piezas: cada una sale en su lugar, y cada uno hace lo suyo'
   expect([most.items[deal.get], barterLeft(most, NOW), play(most, 'truequeDia', { n: 1 }, NOW), play(hat, 'truequeDia', { n: 23 }, NOW), barterLeft(most, NOW + 86_400_000)]).toEqual([22 * deal.m, 0, null, null, 22])
   expect(BARTERS.every(b => Math.abs(b.m * priceOf(b.get) / (b.n * priceOf(b.give)) - 2) < 0.01)).toBe(true)
   expect(asGame(JSON.parse(JSON.stringify(most)))).toEqual(most)
+})
+
+test('el taller y las áreas dicen qué se desbloquea y dónde', async ($, on) => {
+  const w = world(on)
+  server(on, w, at(2, { level: 6, gear: { espada: 'pez', armadura: 'lobo' }, items: { tronco: 29, super: 9 } }))
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await say($, 'taller')
+  for (const text of [/65 manzanas \(sale desde el área 3\)/, /40 troncos \(tenés 29\)/, /^Armadura épica$/]) expect([String(text), !!(await bag.find({ type: 'Text', text }))]).toEqual([String(text), true])
+  await say($, 'areas')
+  const has = async (...texts: string[]) => { for (const text of texts) expect([text, !!(await bag.find({ type: 'Text', text }))]).toEqual([text, true]) }
+  await has('Vas por la 2 de 15', 'Área 3', 'La próxima', 'Recoger', 'Ojo de zombi', 'Espada de manzana')
+  await bag.press({ key: 'area-ver-2' })
+  await has('Estás acá', 'Entrenar', 'Armadura épica', 'Dragón Bisabuelo')
+  await bag.press({ key: 'area-ver-15' })
+  await has('Bloqueada', 'Trascender')
+  await bag.unmount()
+  // cada área abre algo, y cada pieza y cada material salen en una sola
+  const all = AREAS.map((_, i) => unlocksOf(i + 1))
+  expect(all.map(u => u.ways.length + u.things.length > 0)).toEqual(AREAS.map(() => true))
+  expect(all.flatMap(u => u.gear).length).toBe(GEAR.espada.length + GEAR.armadura.length)
+  expect(all.flatMap(u => u.things).length).toBe(ITEMS.filter(item => !item.startsWith('caja')).length)
 })
 
 test('colección y viaje en el menú', async ($, on) => {
@@ -2974,7 +3088,7 @@ test('la rueda, los dados y las fiestas del año', () => {
   expect([g.badge, g.parties, g.feast!.n, play(g, 'fiesta', { id: 'insignia' }, now), play(g, 'fiesta', { id: 'caja' }, day(12, 1))]).toEqual(['brujas', ['brujas'], 55, null, null])
   expect(play(g, 'fiesta', { id: 'epicas' }, now)!.game.epic - g.epic).toBe(5)
   expect(asGame(JSON.parse(JSON.stringify(g)))).toEqual(g)
-  expect(FEAST_SHOP.length).toBe(4)
+  expect(FEAST_SHOP.length).toBe(5)
 })
 
 test('las pantallas de rarezas, dados, mejoras, códigos, fondos e insignias', async ($, on) => {

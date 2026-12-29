@@ -21,7 +21,8 @@ import { isCalled } from './events.ts'
 import { betCap, GIANT, handOf, isBet, newTable, playBet, playTable } from './bets.ts'
 import { perkOf, practice } from './careers.ts'
 import { CAREER_UP, careerOfWeek } from './turns.ts'
-import { arrive, ascendPet, barter, labor, makeWish, skipDragon, welcome } from './game.ts'
+import { isWay } from './pets.ts'
+import { arrive, ascendPet, barter, foundPet, snowPet, labor, makeWish, skipDragon, welcome } from './game.ts'
 import { partyNow } from './feasts.ts'
 import { type Chance, feastRelic, seek, SHINY } from './relics.ts'
 import { findExtra, findThings } from './finds.ts'
@@ -236,7 +237,8 @@ const ACTS: Record<string, Act> = {
   tareasNavidad: (game, _, now) => claimChores(game, now),
   mimar: (game, { how }, _, random) => (how === 'acariciar' || how === 'alimentar' ? some(soothePet(game, how, random)) : null),
   adoptar: (game, _, __, random) => befriend(game, random),
-  pasear: (game, _, now) => some(walkPets(game, now)),
+  pasear: (game, { way }, now, random) => some(walkPets(game, now, isWay(way) ? way : 'cavar', random)),
+  mascotaArbol: (game, _, now) => some(snowPet(game, now)),
   recibir: (game, _, now, random) => welcomePets(game, now, random),
   ascenderMascota: (game, { id }) => some(ascendPet(game, amount(id))),
   bienvenida: (game, _, now) => welcome(game, now),
@@ -339,7 +341,7 @@ function chancesOf(before: Game, done: Done, act: string, args: Record<string, u
   return out
 }
 const relicked = (before: Game, done: Done | null, act: string, args: Record<string, unknown>, now: number, random: () => number): Done | null =>
-  done && !done.died ? { ...done, game: seek(done.game, chancesOf(before, done, act, args, now), random) } : done
+  done && !done.died ? { ...done, game: foundPet(before, seek(done.game, chancesOf(before, done, act, args, now), random), act, args, random) } : done
 /** Con una carta redonda en uso no hay calabozos, caballo ni cartas. */
 const LOCKED = new Set(['entrar', 'saltear', 'entrarGalaxia', 'pelearEterno', 'criar', 'carrera', 'mano', 'turnoMano', 'baraja', 'redonda'])
 /** La jugada, o null si no se puede. */

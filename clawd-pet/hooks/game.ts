@@ -15,7 +15,7 @@ import type { Found, Xmas } from './xmas.ts'
 import { asHorse, breedHorse, epicChance, EPICNESS, type Horse, HORSE, horseBoost, levelCap, newHorse, otherKind, RACE_PRIZE, type Runner, runRace, trainCost } from './horse.ts'
 import { perkOf } from './careers.ts'
 import { COMEBACK, COMEBACK_GIFTS, type Comeback, dayOf, FOE_UP, foeAt, waitTimes, WISH, WISHES, wishing, type Prize as Award } from './turns.ts'
-import { ASCEND, asPets, asStray, befriendChance, contest, fuseChance, newStray, PET, type Pet, petHaul, rollSkill, soothe, type Stray } from './pets.ts'
+import { ASCEND, asPets, asStray, befriendChance, contest, fuse, isFull, mightOf, newPet, newStray, PET, type Pet, petHaul, type PetKind, rollSkill, scoreOf, sendPets, type Skill, skillChance, soothe, special, type Stray, type Way } from './pets.ts'
 import { type Hand, isQuick, ROUND } from './cards.ts'
 import { addCard, cardBoost, hasArtifact, SETS } from './finds.ts'
 import { barterAt, barterMost, feastRelic, givePart, hasRelic, RELIC, seek, watchCut } from './relics.ts'
@@ -407,10 +407,15 @@ export function strike(game: Game, move: Move, random: () => number = Math.rando
   const fight = game.fight
   const dungeon = fight && dungeonOf(fight.dungeon)
   if (!fight || !dungeon?.moves.includes(move)) return null
-  const { life, lost, dragon, text } = clash({ attack: attackOf(game), defense: defenseOf(game), life: game.life, max: maxLife(game) }, fight, dungeon.name, move, random)
+  const helper = Math.max(0, ...game.pets.map(p => p.skills.luchadora ?? 0))
+  const helped = helper > 0 && random() < 0.04 * helper
+  const { life, lost, dragon, text: told } = clash({ attack: Math.round(attackOf(game) * (helped ? 1.5 : 1)), defense: defenseOf(game), life: game.life, max: maxLife(game) }, fight, dungeon.name, move, random)
+  const text = helped ? `${told} Su mascota ayudó.` : told
   if (dragon.hp === 0) {
     const coins = between(dungeon.coins, random)
-    return { end: 'gana', text, hurt: false, dungeon, coins, game: passed({ ...game, life, coins: game.coins + coins, fight: null }, fight.dungeon) }
+    // la luchadora a veces junta llamas del dragón, si ya hay para qué
+    const flames = helper && game.eternal && random() < 0.175 + 0.075 * helper ? between([1, 3], random) : 0
+    return { end: 'gana', text, hurt: false, dungeon, coins, game: passed({ ...game, life, coins: game.coins + coins, fight: null, ...(flames ? { eternal: { ...game.eternal!, flames: game.eternal!.flames + flames } } : {}) }, fight.dungeon) }
   }
   if (life <= 0) return { end: 'pierde', text, hurt: true, dungeon, coins: 0, game: { ...game, life: 1, fight: null } }
   return { end: 'sigue', text, hurt: lost > 0, dungeon, coins: 0, game: { ...game, life, fight: { ...dragon, text } } }
@@ -584,12 +589,16 @@ export function race(game: Game, rivals: readonly Runner[], now: number, random:
   return { order, place, coins, game: place === 1 ? tally(after, 'carreraGanada') : after }
 }
 // --- mascotas ---
-export const bestPet = (game: Game): Pet | null => game.pets.reduce<Pet | null>((best, p) => (!best || p.tier > best.tier ? p : best), null)
+export const bestPet = (game: Game): Pet | null => game.pets.reduce<Pet | null>((best, p) => (!best || scoreOf(p) > scoreOf(best) ? p : best), null)
+/** La que compite, con lo que vale en un torneo. */
+export const racerOf = (game: Game): { tier: number } | null => { const pet = bestPet(game); return pet && { tier: mightOf(pet) } }
+/** Suma una de las especiales, que siempre entran. */
+export const gainPet = (game: Game, kind: PetKind): Game => ({ ...game, pets: [...game.pets, special(game.pets, kind)] })
 /** A veces aparece una después de entrenar. La primera llega seguro a la tercera respuesta correcta. */
 export function meetStray(game: Game, random: () => number): Game | null {
-  if (game.stray || game.pets.length >= PET.most) return null
+  if (game.stray || isFull(game)) return null
   const first = !game.pets.length && !game.done.mascota && (game.done.acierto ?? 0) >= 3
-  return first || random() < PET.chance * (1 + boostOf(game, 'pets', game.last)) * (hasRelic(game, 'mascara') ? RELIC.pets : 1) ? { ...game, stray: newStray(random) } : null
+  return first || random() < PET.chance * (1 + boostOf(game, 'pets', game.last)) * (hasRelic(game, 'mascara') ? RELIC.pets : 1) ? { ...game, stray: newStray(random, 0, game.pets) } : null
 }
 export const soothePet = (game: Game, how: 'acariciar' | 'alimentar', random: () => number): Game | null => {
   // con el cepillo, cada mimo vale por dos
@@ -597,46 +606,78 @@ export const soothePet = (game: Game, how: 'acariciar' | 'alimentar', random: ()
   const stray = once && game.brush ? { ...once, love: Math.min(100, 2 * once.love - game.stray!.love), food: Math.min(100, 2 * once.food - game.stray!.food) } : once
   return stray ? { ...game, stray } : null
 }
-export function befriend(game: Game, random: () => number): { game: Game; won: boolean; kind: Pet['kind'] } | null {
+export function befriend(game: Game, random: () => number): { game: Game; won: boolean; kind: PetKind; skills: Pet['skills'] } | null {
   const s = game.stray
-  if (!s || game.pets.length >= PET.most) return null
+  if (!s || isFull(game)) return null
   const won = random() < befriendChance(s)
-  const pet: Pet = { id: 1 + Math.max(0, ...game.pets.map(p => p.id)), kind: s.kind, tier: s.tier, skill: won ? rollSkill(random) : '', back: 0 }
-  return { won, kind: s.kind, game: won ? tally({ ...game, stray: null, pets: [...game.pets, pet] }, 'mascota') : { ...game, stray: null } }
+  const skills = won && random() < skillChance(s.left) ? rollSkill(random) : {}
+  return { won, kind: s.kind, skills, game: won ? tally({ ...game, stray: null, pets: [...game.pets, newPet(game.pets, s.kind, s.tier, skills)] }, 'mascota') : { ...game, stray: null } }
 }
 /** Salen todas las que están en casa. */
-export const walkPets = (game: Game, now: number): Game | null =>
-  game.pets.some(p => !p.back) ? { ...game, pets: game.pets.map(p => (p.back ? p : { ...p, back: now + Math.round((p.skill === 'veloz' ? PET.fast : PET.trip) * (1 - boostOf(game, 'trip', now))) })) } : null
-export function welcomePets(game: Game, now: number, random: () => number): { game: Game; coins: number; items: Items; pets: number } | null {
+export function walkPets(game: Game, now: number, way: Way, random: () => number): Game | null {
+  const pets = sendPets(game.pets, way, now, boostOf(game, 'trip', now), random)
+  return pets && { ...game, pets }
+}
+type Lesson = { kind: PetKind; skill: Skill; n: number }
+export function welcomePets(game: Game, now: number, random: () => number): { game: Game; coins: number; items: Items; pets: number; learned: Lesson[]; brought?: PetKind; joined?: number } | null {
   const home = game.pets.filter(p => p.back && p.back <= now)
   if (!home.length) return null
   let coins = 0
   let items: Items = {}
-  for (const p of home) {
-    const haul = petHaul(p, game.area, random)
+  const learned: Lesson[] = []
+  let pets = game.pets.map((p): Pet => {
+    if (!home.includes(p)) return p
+    const haul = petHaul(p, game.area, game.pets, random)
     coins += haul.coins
-    if (haul.box >= 0) items = add(items, { [BOXES[haul.box]!]: 1 })
+    items = add(items, haul.items)
+    if (haul.learned) learned.push({ kind: p.kind, ...haul.learned })
+    const { way: _, ...rested } = p
+    return { ...rested, back: 0, ...(haul.learned ? { skills: { ...p.skills, [haul.learned.skill]: haul.learned.n } } : {}) }
+  })
+  const bringer = !game.stray && !isFull(game) && home.find(p => p.up && random() < ASCEND.per * p.tier)
+  const better = bringer ? Math.floor((bringer.skills.maestra ?? 0) / 3) : 0
+  const stray = bringer ? newStray(random, better, game.pets) : game.stray
+  // la perfecta a veces trae hasta dos más, que se quedan sin que haga falta mimarlas
+  let joined = 0
+  if (bringer && bringer.best) for (let i = 0; i < 2; i++) if (random() < 0.4 && !isFull({ ...game, pets })) {
+    const extra = newStray(random, better)
+    pets = [...pets, newPet(pets, extra.kind, extra.tier)]
+    joined++
   }
-  const bringer = !game.stray && game.pets.length < PET.most && home.find(p => p.up && random() < ASCEND.per * p.tier)
-  return { coins, items, pets: home.length, ...(bringer ? { brought: bringer.kind } : {}), game: tally({ ...game, ...(bringer ? { stray: newStray(random) } : {}), coins: game.coins + coins, items: add(game.items, items), pets: game.pets.map(p => (home.includes(p) ? { ...p, back: 0 } : p)) }, 'paseo') }
+  return { coins, items, pets: home.length, learned, ...(bringer ? { brought: bringer.kind } : {}), ...(joined ? { joined } : {}), game: tally({ ...game, stray, coins: game.coins + coins, items: add(game.items, items), pets }, 'paseo') }
 }
 /** Dos del mismo rango, las dos en casa. */
-export function fusePets(game: Game, a: number, b: number, random: () => number): { game: Game; won: boolean } | null {
-  const [one, two] = [a, b].map(id => game.pets.find(p => p.id === id && !p.back))
-  if (!one || !two || one === two || one.tier !== two.tier || one.tier >= PET.top) return null
-  const won = random() < fuseChance(one.tier)
-  const pets = game.pets.filter(p => p !== two).map(p => (p === one ? { ...one, tier: one.tier + (won ? 1 : 0), skill: one.skill || two.skill, ...(one.up || two.up ? { up: true as const } : {}) } : p))
-  return { won, game: tally({ ...game, pets }, won ? 'fusion' : 'fusionFallida') }
+export function fusePets(game: Game, a: number, b: number, random: () => number): { game: Game; won: boolean; lost: Skill[]; pet: Pet } | null {
+  const [one, two] = [a, b].map(id => game.pets.find(p => p.id === id))
+  const out = one && two && fuse(one, two, game.travels, random)
+  return out && { ...out, game: tally({ ...game, pets: game.pets.filter(p => p !== two).map(p => (p === one ? out.pet : p)) }, out.won ? 'fusion' : 'fusionFallida') }
 }
-/** Hace falta haber viajado en el tiempo, y una mascota de rango 5 con habilidad, que se pierde. */
-export const canAscendPet = (game: Game, p: Pet) => game.travels > 0 && p.tier >= ASCEND.tier && !!p.skill && !p.up && !p.back
-export const ascendPet = (game: Game, id: number): Game | null =>
-  game.pets.some(p => p.id === id && canAscendPet(game, p)) ? tally({ ...game, pets: game.pets.map(p => (p.id === id ? { ...p, skill: '' as const, up: true as const } : p)) }, 'mascotaAscendida') : null
+/** Hace falta haber viajado en el tiempo, y una mascota de rango 5 con alguna habilidad, que se pierde. */
+export const canAscendPet = (game: Game, p: Pet) => game.travels > 0 && p.tier >= ASCEND.tier && Object.keys(p.skills).length > 0 && !p.up && !p.back
+export const ascendPet = (game: Game, id: number): Game | null => {
+  const pet = game.pets.find(p => p.id === id)
+  return pet && canAscendPet(game, pet) ? tally({ ...game, pets: asPets(game.pets.map(p => (p === pet ? { ...p, skills: {}, up: true } : p))) }, 'mascotaAscendida') : null
+}
+/** Las especiales que salen jugando: el perro en el vacío, el pingüino en los regalos y el panda viajando. */
+export function foundPet(before: Game, game: Game, act: string, args: Record<string, unknown>, random: () => number): Game {
+  const own = (kind: PetKind) => game.pets.filter(p => p.kind === kind).length
+  if (act === 'aventura' && before.here > AREAS.length) return random() < (0.015 * (before.here - AREAS.length)) / (1 + own('perrovacio')) ? gainPet(game, 'perrovacio') : game
+  if (act === 'viajeTiempo') return game.travels >= 10 && !game.done.panda ? tally(gainPet(game, 'panda'), 'panda') : game
+  const x = game.xmas
+  if (act !== 'abrirNavidad' || !x || x.pets.includes('pinguino') || Number(args.tier) < 2) return game
+  const opened = (before.xmas?.gifts[Number(args.tier)] ?? 0) - x.gifts[Number(args.tier)]!
+  return random() < 1 - (1 - (args.tier === 3 ? 0.2 : 0.03)) ** opened ? gainPet({ ...game, xmas: { ...x, pets: [...x.pets, 'pinguino'] } }, 'pinguino') : game
+}
+/** La bola de nieve viene con el árbol completo, una vez por Navidad. */
+export function snowPet(game: Game, now: number): Game | null {
+  const x = xmasOf(game, now)
+  return x?.prize && !x.pets.includes('nieve') ? gainPet({ ...game, xmas: { ...x, pets: [...x.pets, 'nieve'] } }, 'nieve') : null
+}
 export const freePet = (game: Game, id: number): Game | null => (game.pets.some(p => p.id === id) ? { ...game, pets: game.pets.filter(p => p.id !== id) } : null)
 export function petContest(game: Game, rivals: readonly { name: string; tier: number }[], now: number, random: () => number) {
   const pet = bestPet(game)
   if (!pet || waitOf(game, 'torneo', now) > 0) return null
-  const { order, place } = contest(pet.tier, rivals, random)
+  const { order, place } = contest(mightOf(pet), rivals, random)
   const coins = Math.round(1.5 * RACE_PRIZE[place - 1]! * game.area ** 3 * (hasArtifact(game, 'herradura') ? 1.5 : 1))
   const epic = place === 1 ? 1 : 0
   const after = rest(tally({ ...game, coins: game.coins + coins, epic: game.epic + epic }, 'torneo'), 'torneo', now)
@@ -868,7 +909,7 @@ export function buyFeast(game: Game, id: unknown, now: number): Game | null {
   const feast = feastOf(game, party)
   if (feast.n < it.price || (feast.got[it.id] ?? 0) >= it.most || (it.badge && game.parties.includes(party.id))) return null
   return {
-    ...game, epic: game.epic + (it.epic ?? 0), items: add(game.items, it.items ?? {}), ...(it.badge ? { parties: [...game.parties, party.id], badge: party.id } : {}),
+    ...(it.pet ? gainPet(game, party.pet) : game), epic: game.epic + (it.epic ?? 0), items: add(game.items, it.items ?? {}), ...(it.badge ? { parties: [...game.parties, party.id], badge: party.id } : {}),
     feast: { ...feast, n: feast.n - it.price, got: { ...feast.got, [it.id]: (feast.got[it.id] ?? 0) + 1 } },
   }
 }
@@ -1057,16 +1098,18 @@ export function cashTree(game: Game, now: number): { game: Game; coins: number; 
   const x = xmasOf(game, now)
   if (!x || x.prize || treeOf(x) < 100) return null
   const { coins, box } = treePrize(game.area)
-  return { coins, items: { [box]: 2 }, game: tally({ ...game, xmas: { ...x, prize: true }, coins: game.coins + coins, items: add(game.items, { [box]: 2 }) }, 'arbol') }
+  const paid = tally({ ...game, xmas: { ...x, prize: true }, coins: game.coins + coins, items: add(game.items, { [box]: 2 }) }, 'arbol')
+  return { coins, items: { [box]: 2 }, game: snowPet(paid, now) ?? paid }
 }
 export function buyXmas(game: Game, id: unknown, now: number): Game | null {
   const x = xmasOf(game, now)
   const it = XMAS_SHOP.find(s => s.id === id)
-  if (!x || !it || x.copos < it.copos || (id === 'reno' && game.done.reno) || (id === 'llave' && x.key)) return null
+  if (!x || !it || x.copos < it.copos || (id === 'reno' && game.done.reno) || (id === 'llave' && x.key) || (id === 'muneco' && x.pets.includes('muneco'))) return null
   const paid = { ...game, xmas: { ...x, copos: x.copos - it.copos } }
   if (id === 'adornos') return { ...paid, xmas: { ...paid.xmas, adornos: x.adornos + 5 } }
   if (id === 'raro') return { ...paid, xmas: { ...paid.xmas, gifts: x.gifts.map((n, i) => (i === 1 ? n + 1 : n)) } }
   if (id === 'llave') return { ...paid, xmas: { ...paid.xmas, key: true } }
+  if (id === 'muneco') return gainPet({ ...paid, xmas: { ...paid.xmas, pets: [...x.pets, 'muneco'] } }, 'muneco')
   if (id === 'pocion') return { ...paid, potions: game.potions + 1 }
   return id === 'reno' ? tally(paid, 'reno') : { ...paid, items: add(game.items, { caja2: 1 }) }
 }

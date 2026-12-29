@@ -35,7 +35,7 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/oficios` | En qué se está haciendo bueno Clawd |
 | `/logros` | Los logros, que pagan monedas épicas y dejan títulos |
 | `/apuestas` | Cara o cruz, dado, vasos, tragamonedas, rueda, veintiuno, lotería y el Dado gigante, con monedas del juego |
-| `/mascotas` | Las mascotas: pasearlas, fusionarlas y competir |
+| `/mascotas` | Las mascotas: mandarlas a cavar, buscar o aprender, fusionarlas y competir |
 | `/gremio` | El gremio: asaltar juntos y cobrar cada semana |
 | `/loteria`, `/loteria 3` | El pozo del día, y comprar boletos |
 | `/santevil` | Pegarle al jefe que comparten todos en Navidad |
@@ -50,10 +50,17 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/coleccion` | El álbum de cartas, la baraja y los artefactos |
 | `/mano` | La mano de cartas de cada día y las cartas redondas |
 | `/minijefe`, `/arena` | Llaman a los amigos a pelear juntos |
+| `/areas` | Lo que se desbloquea en cada área |
 | `/mision` | Pide una misión, muestra cómo va o la cobra |
 | `/navidad` | Regalos, árbol y calendario, del 1 de diciembre al 5 de enero |
 | `/personalizar` | Color, sombrero y nombre |
 | `/clawdsito help` | Todos los demás |
+
+### Mascotas
+
+Aparecen al entrenar. Hay lugar para seis, y uno más por cada viaje en el tiempo. Cada habilidad tiene nivel, de F a SS+, y
+sube mandándolas a aprender o fusionando dos del mismo rango. Además hay doce especiales, que no ocupan lugar: siete se
+consiguen en las fiestas del año, tres en Navidad, una en el vacío y otra con diez viajes en el tiempo.
 
 ## Cuenta
 

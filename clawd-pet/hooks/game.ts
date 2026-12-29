@@ -16,6 +16,7 @@ import { asBoard, type Board, type BoardMove, isSolo, newBoard, stepBoard } from
 import { asSummit, face, type Feat, newSummit, type Summit, SUMMIT } from './summit.ts'
 import { isColor, isHat } from './looks.ts'
 import { asSummer, isSummer, type Summer, summerIn } from './summer.ts'
+import { asFair, type Fair, fairIn, isFair } from './fairs.ts'
 import { asXmas, beatBoss, beatCandy, BOSS, bossHit, cashChores, countChore, dress, findXmas, joinPresents, openDay, treeOf, unwrap, XMAS_SHOP, xmasOf } from './xmas.ts'
 import type { Found, Xmas } from './xmas.ts'
 import { asHorse, bredKind, breedHorse, epicChance, EPICNESS, type Horse, HORSE, horseBoost, levelCap, newHorse, otherKind, RACE_PRIZE, type Runner, runRace, trainCost } from './horse.ts'
@@ -35,11 +36,13 @@ import type { BoxId, Dungeon, Foe, Item, Items, Move, Piece, Range, Slot } from 
 
 const MIN = 60_000
 const HOUR = 60 * MIN
+/** Donde salía una caja extrema, cada cuánto sale una del vacío. */
+const VOID_BOX = 0.01
 /** Las esperas de cada cosa. */
 export const WAITS = {
   cazar: MIN, aventura: HOUR, trabajo: 5 * MIN, cultivar: 10 * MIN, entrenar: 15 * MIN,
   caja: 3 * HOUR, calabozo: 12 * HOUR, diario: 24 * HOUR - 10 * MIN, semanal: 7 * 24 * HOUR, mision: 3 * HOUR,
-  surf: 3 * HOUR, criar: 12 * HOUR, carrera: 2 * HOUR, minijefe: 12 * HOUR, arena: 24 * HOUR - 10 * MIN, galleta: 2 * HOUR, apuesta: 20_000,
+  surf: 3 * HOUR, compartir: 30 * MIN, maquina: 15 * MIN, bu: 2 * HOUR, criar: 12 * HOUR, carrera: 2 * HOUR, minijefe: 12 * HOUR, arena: 24 * HOUR - 10 * MIN, galleta: 2 * HOUR, apuesta: 20_000,
   epica: 12 * HOUR, torneo: 12 * HOUR, asalto: 2 * HOUR, trueque: 3 * HOUR, santevil: HOUR, eterno: 2 * HOUR, modulo: 2 * HOUR, galaxia: 3 * HOUR, mano: 24 * HOUR - 10 * MIN,
 } as const
 export type Wait = keyof typeof WAITS
@@ -99,6 +102,10 @@ export type Game = {
   board: Board | null
   /** Lo del verano: palmeras, tablas, el surf en curso, el equipo y las tareas. Los cocos van en `feast`. */
   summer: Summer | null
+  /** Lo de Los enamorados, Pascua o la Noche de brujas; ver fairs.ts. Las fichas van en `feast`. */
+  fair: Fair | null
+  /** Las insignias que muestra además de la principal. */
+  pins: string[]
 }
 export type Start = { life: number; attack: number; defense: number }
 /** Un trueque que vale hasta `until`. */
@@ -108,7 +115,7 @@ export const newGame = (): Game => ({
   enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0, horse: null,
   jobs: {}, epic: 0, won: {}, title: '', mega: 0, table: null, pets: [], stray: null, guild: { week: 0, met: 0 }, cards: {}, parts: {}, travels: 0,
   rings: 0, lotto: asLotto(null), offer: null, bank: null, brews: {}, cool: 0, waves: null, eternal: null, galaxy: null, voids: 0, ascended: false, shared: 0, meet: 0,
-  badge: '', backs: [], back: '', dances: [], dance: '', parties: [], feast: null, summer: null, odd: null, codes: [], brush: false, world: {}, passes: 0, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null, board: null, meals: { life: 0, force: 0 },
+  badge: '', backs: [], back: '', dances: [], dance: '', parties: [], feast: null, summer: null, fair: null, pins: [], odd: null, codes: [], brush: false, world: {}, passes: 0, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null, board: null, meals: { life: 0, force: 0 },
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -156,7 +163,7 @@ export function asGame(raw: unknown): Game {
     deeds: count(g.deeds?.week) ? { week: count(g.deeds.week), from: counts(g.deeds.from), paid: Array.isArray(g.deeds.paid) ? g.deeds.paid.filter((id: unknown) => typeof id === 'string') : [] } : null,
     swag: count(g.swag?.month) ? { month: count(g.swag.month), n: count(g.swag.n) } : null,
     start: g.start && typeof g.start === 'object' ? { life: count(g.start.life), attack: count(g.start.attack), defense: count(g.start.defense) } : null,
-    abyss: asAbyss(g.abyss, count(g.done?.calabozo15)), summit: asSummit(g.summit), board: asBoard(g.board), summer: asSummer(g.summer), meals: asMeals(g.meals),
+    abyss: asAbyss(g.abyss, count(g.done?.calabozo15)), summit: asSummit(g.summit), board: asBoard(g.board), summer: asSummer(g.summer), fair: asFair(g.fair), pins: Array.isArray(g.pins) ? g.pins.filter((id: unknown) => typeof id === 'string' && Object.hasOwn(BADGES, id)).slice(0, 4) : [], meals: asMeals(g.meals),
     spent: counts(g.spent), deck: deckOf(g.deck, 52), rounds: count(g.rounds), round: count(g.round),
     hand: g.hand && deckOf(g.hand.cards, 53).length >= 2 && deckOf(g.hand.cards, 53).length < 5 ? { cards: deckOf(g.hand.cards, 53), gone: deckOf(g.hand.gone, 53) } : null,
   }
@@ -343,6 +350,8 @@ export function trip(before: Game, kind: 'cazar' | 'aventura', now: number, rand
   if (random() < (hunting ? 0.03 : 0.2) * drops * crates * (hasArtifact(game, 'lupa') ? 2 : 1)) items[BOXES[Math.min(BOXES.length - 1, roll(BOXES.map((_, i) => [i, BOX_ODDS[i]!] as const), random) + boostOf(game, 'boxUp', now))]!] = 1
   // en difícil, una extrema a veces es algo mejor
   if (hard && items.caja4) { const up = random(); if (up < 0.11) { delete items.caja4; items[up < 0.01 ? 'caja6' : 'caja5'] = 1 } }
+  // la del vacío sale rarísimo, donde iba una extrema, y solo a quien ya viajó
+  if (game.travels && items.caja4 && random() < VOID_BOX) { delete items.caja4; items.caja7 = 1 }
   // la sortija a veces trae todo dos veces, más cuanto más lleno está el banco
   if (hasRelic(game, 'sortija') && Object.keys(items).length && random() < RELIC.double * bankFill(game)) for (const item of Object.keys(items) as Item[]) items[item]! *= 2
   // en el tercer vacío a veces se lo llevan en vez de dejarlo; nunca más de lo que tiene
@@ -439,7 +448,7 @@ export function enter(game: Game, now: number, deep = false): Game | null {
   return { ...rest(game, 'calabozo', now), key: deep ? game.key : keyLeft(game, now), fight: { dungeon: at, hp: dungeon.hp, max: dungeon.hp, at: dungeon.at, second: false, text: '' } }
 }
 /** Venció al dragón `dungeon`: se abre el área que sigue. */
-const passed = (game: Game, dungeon: number): Game => {
+export const passed = (game: Game, dungeon: number): Game => {
   if (isAbyssal(dungeon)) {
     const k = dungeon - ABYSS
     return tally({ ...game, epic: game.epic + 5 * k, abyss: { ...game.abyss, energy: game.abyss.energy + 20 * k, essence: game.abyss.essence + 1, jumps: game.abyss.jumps + 1, won: Math.max(game.abyss.won, k) } }, `calabozo${dungeon + 1}`)
@@ -605,7 +614,7 @@ export const profileOf = (raw: Game, now: number) => { const game = now > 0 ? { 
   level: game.level, area: game.area, here: game.here, deepCan: abyssReady(game, now), life: game.life, max: maxLife(game), attack: attackOf(game), defense: defenseOf(game), coins: game.coins,
   gear: (pieceOf(game, 'espada')?.stat ?? 0) + (pieceOf(game, 'armadura')?.stat ?? 0),
   enchant: (['espada', 'armadura'] as const).reduce((sum, slot) => sum + (ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0), 0),
-  space: game.galaxy ? game.galaxy.level : -1, spaceCan: spaceReady(game, now), ready: duoReady(game, now), candy: candyReady(game, now), can: partyReady(game, now), key: hasKey(game, now), name: game.name, color: game.color, hat: game.hat ?? '', badge: ownsBadge(game, game.badge) ? game.badge : '', back: game.back, dance: game.dance, title: titleText(game.title), travels: game.travels, pet: bestPet(game)?.kind ?? '', petTier: bestPet(game)?.tier ?? 0, horse: game.horse?.tier ?? 0, horseLevel: game.horse?.level ?? 0, cups: Object.values(game.won).reduce((a, n) => a + n, 0),
+  pins: game.pins, space: game.galaxy ? game.galaxy.level : -1, spaceCan: spaceReady(game, now), ready: duoReady(game, now), candy: candyReady(game, now), can: partyReady(game, now), key: hasKey(game, now), name: game.name, color: game.color, hat: game.hat ?? '', badge: ownsBadge(game, game.badge) ? game.badge : '', back: game.back, dance: game.dance, title: titleText(game.title), travels: game.travels, pet: bestPet(game)?.kind ?? '', petTier: bestPet(game)?.tier ?? 0, horse: game.horse?.tier ?? 0, horseLevel: game.horse?.level ?? 0, cups: Object.values(game.won).reduce((a, n) => a + n, 0),
 } }
 /** Los regalos nuevos quedan cerrados hasta que los abre. Las versiones viejas del plugin no saben abrirlos: con `closed` en falso van derecho a la mochila. */
 export function takeGifts(game: Game, gifts: readonly { id: number; giver?: number; what: string; n: number }[], closed = true): Game | null {
@@ -668,11 +677,15 @@ export function cashEvent(game: Game, past: PastEvent, now = 0): ({ game: Game }
   if (past.id <= game[mark]) return null
   const prize = eventPrize(past.kind, past.people, game.area, past.luck, past.place)
   const paid = { ...game, [mark]: past.id, coins: game.coins + prize.coins, epic: game.epic + (prize.epic ?? 0), items: add(game.items, prize.items) }
+  const party = prize.eggs ? partyNow(now) : null
+  const eggs = party?.id === 'pascua' ? fairIn(game, 'pascua', party.year) : null
   const sunned = addCocos({
     ...paid, ...(prize.surf ? { next: { ...paid.next, surf: 0 } } : {}),
+    ...(eggs && prize.gold ? { fair: { ...eggs, n: { ...eggs.n, dorados: (eggs.n.dorados ?? 0) + prize.gold }, made: { ...eggs.made, dorados: (eggs.made.dorados ?? 0) + prize.gold } } } : {}),
     ...(prize.beach ? { brews: { ...paid.brews, 'sol-playa': Math.max(now, paid.brews['sol-playa'] ?? 0) + prize.beach * HOUR } } : {}),
   }, prize.cocos ?? 0, now)
-  return { ...prize, game: tally(prize.levels ? learn(sunned, needOf(game.level)) : sunned, 'evento') }
+  const hatched = eggs ? addFair(sunned, prize.eggs!, now) : sunned
+  return { ...prize, game: tally(prize.levels ? learn(hatched, needOf(game.level)) : hatched, 'evento') }
 }
 /** Convocar un minijefe o la arena gasta su espera; el premio llega con el evento. */
 export const callEvent = (game: Game, kind: Called, now: number): Game | null => (waitOf(game, kind, now) > 0 || game.fight ? null : rest(tally(game, kind), kind, now))
@@ -1098,6 +1111,14 @@ export function addCocos(game: Game, n: number, now: number): Game {
   const s = summerIn(game, party.year)
   return { ...game, feast: { ...feast, n: Math.max(0, feast.n + n) }, summer: { ...s, made: { ...s.made, cocos: s.made.cocos + Math.max(0, n) } } }
 }
+/** Suma o gasta las fichas de una de las tres fiestas completas; lo que se junta cuenta para su misión. */
+export function addFair(game: Game, n: number, now: number): Game {
+  const party = partyNow(now)
+  if (!party || !isFair(party.id) || !n) return game
+  const feast = feastOf(game, party)
+  const f = fairIn(game, party.id, party.year)
+  return { ...game, feast: { ...feast, n: Math.max(0, feast.n + n) }, fair: { ...f, made: { ...f.made, fichas: (f.made.fichas ?? 0) + Math.max(0, n) } } }
+}
 /** Las fichas que trae una jugada mientras dura una fiesta. */
 export function partying(game: Game, act: string, now: number, random: () => number): { game: Game; tokens: number } | null {
   const party = Object.hasOwn(FINDS, act) ? partyNow(now) : null
@@ -1108,6 +1129,7 @@ export function partying(game: Game, act: string, now: number, random: () => num
   const relic = feastRelic(party.id)
   const tokens = Math.floor((relic && hasRelic(game, relic) ? 2 * n : n) * (1 + (isSummer(party) ? boostOf(game, 'sun', now) + random() : 0)))
   if (isSummer(party)) return { tokens, game: addCocos(game, tokens, now) }
+  if (isFair(party.id)) return { tokens, game: addFair(game, tokens, now) }
   return { tokens, game: { ...game, feast: { ...feast, n: feast.n + tokens } } }
 }
 export const feastPrice = (game: Game, price: number, now: number) => (isSummer(partyNow(now)) && game.summer?.teams[weekOf(now)] === 'rosa' ? Math.ceil(0.7 * price) : price)
@@ -1116,8 +1138,8 @@ export function buyFeast(game: Game, id: unknown, now: number): Game | null {
   const it = FEAST_SHOP.find(x => x.id === id)
   if (!party || !it) return null
   const feast = feastOf(game, party)
-  // la tortuga se gana con su misión; el equipo rosa paga menos
-  if (isSummer(party) && it.pet) return null
+  // la tortuga y las de las tres fiestas completas se ganan con su misión; el equipo rosa paga menos
+  if ((isSummer(party) || isFair(party.id)) && it.pet) return null
   const price = feastPrice(game, it.price, now)
   if (feast.n < price || (feast.got[it.id] ?? 0) >= it.most || (it.badge && game.parties.includes(party.id))) return null
   return {

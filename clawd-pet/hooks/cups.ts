@@ -85,6 +85,14 @@ export const CUPS: Record<string, Cup> = {
   baraja: cup('Varios', 'Armar cartas redondas', 'redonda', 'Tahúr', [1, 5, 15, 40, 100]),
   boleto: cup('Varios', 'Comprar boletos', 'boleto', 'Esperanzado', [1, 10, 50, 150, 400]),
   loteria: cup('Varios', 'Ganar la lotería', 'boleto', 'Tocado por la suerte', [1, 2, 3, 5, 10]),
+  compartir: cup('Amigos', 'Compartir amor', 'corazon', 'Cupido', [1, 8, 20, 40, 80]),
+  coqueteo: cup('Peleas', 'Enamorar dragones', 'corazon', 'Rompecorazones', [1, 2, 4, 6, 9]),
+  maquina: cup('Varios', 'Jugar en la máquina de las fiestas', 'corazon', 'Mano pesada', [1, 10, 30, 80, 200]),
+  domar: cup('Varios', 'Domar conejos de Pascua', 'conejo', 'Encantador de conejos', [1, 4, 10, 25, 60]),
+  diosConejo: cup('Varios', 'Ver al dios conejo', 'huevoredondo', 'Bendecido', [1, 2, 3, 5, 8]),
+  susto: cup('Peleas', 'Asustar en la Noche de brujas', 'calabaza', 'Fantasma', [1, 8, 20, 50, 100]),
+  murcielago: cup('Peleas', 'Frenar los tres vuelos del murciélago', 'murcielago', 'Cazador nocturno', [1, 3, 8, 15, 30]),
+  jefeFiesta: cup('Amigos', 'Vencer al jefe de una fiesta entre todos', 'calabazamadre', 'Uno para todos', [1, 3, 6, 12, 25]),
   deseo: cup('Varios', 'Cumplir deseos', 'florcita', 'Soñador', [1, 3, 10, 25, 50]),
 }
 /** Lo que paga cada escalón, en monedas épicas. */

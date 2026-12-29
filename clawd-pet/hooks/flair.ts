@@ -1,6 +1,7 @@
 /** Lo que se muestra al lado del nombre: insignias ganadas y fondos comprados. Corre también en el servidor. */
+import { cupsWon } from './cups.ts'
 import { CARDS_ALL, cardsOf } from './finds.ts'
-type Seen = { done: Record<string, number>; travels: number; ascended: boolean; bank: number | null; cards: Record<string, number>; parties: string[] }
+type Seen = { done: Record<string, number>; travels: number; ascended: boolean; bank: number | null; cards: Record<string, number>; parties: string[]; cool: number; won: Record<string, number>; horse: { tier: number } | null }
 type Badge = { label: string; icon: string; how: string; has: (game: Seen) => boolean }
 const count = (what: string, n: number) => (game: Seen) => (game.done[what] ?? 0) >= n
 const feast = (id: string) => (game: Seen) => game.parties.includes(id)
@@ -26,8 +27,13 @@ export const BADGES: Record<string, Badge> = {
   reyplaya: { label: 'Rey de la playa', icon: 'tablamega', how: 'Ganar el torneo de colores del verano', has: count('colores', 1) },
   primavera: { label: 'Florecido', icon: 'florcita', how: 'En la fiesta de la primavera', has: feast('primavera') },
   brujas: { label: 'Embrujado', icon: 'calabaza', how: 'En la noche de brujas', has: feast('brujas') },
+  ...Object.fromEntries([1, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 20_000].map(n => [`onda${n}`, { label: `Onda ${n.toLocaleString('es-AR')}`, icon: 'anteojos', how: `Llegar a ${n.toLocaleString('es-AR')} de onda`, has: (g: Seen) => g.cool >= n }])),
+  ...Object.fromEntries([10, 25, 75, 125, 175, 225, 275].map(n => [`logros${n}`, { label: `${n} logros`, icon: 'medalla', how: `Cobrar ${n} logros`, has: (g: Seen) => cupsWon(g as never) >= n }])),
 }
 export const ownsBadge = (game: Seen, id: unknown): id is string => typeof id === 'string' && Object.hasOwn(BADGES, id) && BADGES[id]!.has(game)
+
+/** Cuántas insignias se pueden mostrar a la vez. */
+export const pinRoom = (game: { horse: { tier: number } | null }) => ((game.horse?.tier ?? 0) >= 10 ? 5 : 3)
 
 /** Los fondos van detrás de Clawd: el color del cielo y el del piso. */
 export const BACKS: Record<string, { label: string; price: number; sky: string; ground: string }> = {

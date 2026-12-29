@@ -141,7 +141,7 @@ const THINGS = {
   escama: { art: ['...w...', '..wgg..', '.wgggG.', 'wggdgGG', 'ggdgdGG', 'ggggGGG', '.gggGG.', '..gGG..', '...G...'], key: { w: 'gemLight', g: 'gem', G: 'gemDark', d: 'gemDark' } },
   chip: { art: ['.y.y.y.', 'yggggGy', '.gkkkG.', 'ygkwkGy', '.gkkkG.', 'ygGGGGy', '.y.y.y.'], key: { y: 'spark', g: 'leaf', G: 'leafDark', k: 'coalDark', w: 'gem' } },
   caja0: box('sparkLight', 'wood', 'woodDark'), caja1: box('leafLight', 'leaf', 'leafDark'), caja2: box('waterLight', 'water', 'waterDark'),
-  caja3: box('plumLight', 'plum', 'plumDark'), caja4: box('redLight', 'red', 'redDark'), caja5: box('gemLight', 'gem', 'gemDark'), caja6: box('gemLight', 'spark', 'goldDark'),
+  caja3: box('plumLight', 'plum', 'plumDark'), caja4: box('redLight', 'red', 'redDark'), caja5: box('gemLight', 'gem', 'gemDark'), caja6: box('gemLight', 'spark', 'goldDark'), caja7: box('plumLight', 'plumDark', 'coalDark'),
 }
 const ICONS = {
   llave: { art: ['.www....', 'wg.gG...', 'wg.gGggg', '.ggG.G.G'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark' } },
@@ -287,6 +287,7 @@ const ICONS = {
   iman: { art: ['..rrrrrrr..', '.rrrrrrrrR.', 'rrrrrrrrrRR', 'rrrR...rrRR', 'rrR.....rRR', 'rrR.....rRR', 'rrR.....rRR', 'rrR.....rRR', 'wwm.....wmm', 'wwm.....wmm'], key: { r: 'red', R: 'redDark', w: 'gemLight', m: 'metal' } },
 }
 // el verano
+const potionLike = (w, g, G) => ({ art: ['..kkk..', '..l.l..', '.l...l.', 'lwgggGl', 'lggwgGl', '.lgGGl.', '..lll..'], key: { k: 'woodDark', l: 'fishLight', w, g, G } })
 const DRINK = ['.....r.y.', '....r.yyy', 'lllrllly.', 'lwgggggl.', 'lgggggGl.', '.lgggGl..', '..lgGl...', '...ll....', '...ll....', '.llllll..']
 const drink = (w, g, G) => ({ art: DRINK, key: { r: 'red', y: 'spark', l: 'fishLight', w, g, G } })
 const BOARD = ['...w...', '..wgw..', '.wglgw.', '.wglgG.', 'wgglggG', 'wgglggG', 'wllllgG', 'wgglggG', 'wgglggG', '.wglgG.', '.wglgG.', '..GGG..']
@@ -305,6 +306,24 @@ Object.assign(ICONS, {
   tablaamarilla: board('sparkLight', 'spark', 'orange', 'red'), tablamega: board('gemLight', 'plumLight', 'plum', 'spark'),
 })
 Object.assign(ICONS, { ficha: { art: ['..yyyyy..', '.yYYYYYy.', 'yYmmYmmYy', 'yYmYYYmYy', 'yYmYYYmYy', 'yYmmYmmYy', 'yYYmmmYYy', '.yYYYYYy.', '..yyyyy..'], key: { y: 'goldDark', Y: 'spark', m: 'metalDark' } } })
+// Los enamorados, Pascua y la Noche de brujas
+const EGG = ['..ww..', '.wggG.', 'wgggGG', 'gggggG', 'gggggG', 'ggggGG', '.gggG.', '..GG..']
+Object.assign(ICONS, {
+  huevoredondo: { art: ['..www..', '.wgggG.', 'wgyggyG', 'gyggygG', 'gggyggG', '.gyggG.', '..GGG..'], key: { w: 'gemLight', g: 'plumLight', G: 'plum', y: 'spark' } },
+  huevocuadrado: { art: ['wwwwwww', 'wggggGG', 'wgyygGG', 'wgyygGG', 'wggggGG', 'wggggGG', 'GGGGGGG'], key: { w: 'gemLight', g: 'sparkLight', G: 'bread', y: 'orange' } },
+  huevodorado: { art: EGG, key: { w: 'sparkLight', g: 'spark', G: 'goldDark' } }, huevorosa: { art: EGG, key: { w: 'gemLight', g: 'octoLight', G: 'octo' } },
+  invocador: { art: ['.......www', '......wyyG', '.....wyyyG', '...wwyyyyG', '.wwyyyyyGG', 'wyyyyyGGG.', 'wyyGGG....', '.GG.......'], key: { w: 'sparkLight', y: 'spark', G: 'goldDark' } },
+  arcoiris: { art: ['.....ll.', '....lLl.', '..rrrl..', '..ooor..', '.yyyy...', '.gggg...', 'bbb.....', 'pp......'], key: { l: 'leafLight', L: 'leaf', r: 'red', o: 'orange', y: 'spark', g: 'leaf', b: 'water', p: 'plum' } },
+  conejogigante: { art: ['.gg.....gg.', '.gp.....pg.', '.gp.....pg.', '.ggg...ggg.', '..ggggggg..', '.ggggggggG.', 'gkrgggggrkG', 'ggggpppggGG', '.ggwgwgwGG.', '..gwwwwwG..', '...ggGGG...'], key: { g: 'metal', G: 'metalDark', p: 'octoLight', r: 'red', k: 'coalDark', w: 'gemLight' } },
+  calabazamadre: { art: ['.....l.....', '....ll.....', '..ggggggg..', '.ggggggggG.', 'gkkgggggkkG', 'gkrkgggkrkG', 'ggkkkgkkkgG', 'ggggggggggG', 'gkwkwkwkwkG', '.gkwkwkwkG.', '..GGGGGGG..'], key: { l: 'leafDark', g: 'orange', G: 'orangeDark', k: 'coalDark', r: 'red', w: 'spark' } },
+  alma: { art: ['..www..', '.wwwww.', 'wwkwkwm', 'wwkwkwm', 'wwwwwwm', 'wwwkwwm', 'wwwwwmm', 'w.wm.mm'], key: { w: 'gemLight', m: 'waterLight', k: 'coalDark' } },
+  orbe: { art: ['..ppp..', '.pwppP.', 'pwpppPP', 'pppkppP', 'ppppPPP', '.ppPPP.', '..PPP..'], key: { p: 'plum', P: 'plumDark', w: 'plumLight', k: 'orange' } },
+  pergamino: { art: ['wbbbbbbbw', 'wbkkbkkbw', '.bbbbbbb.', '.bkkkbkb.', '.bbbbbbb.', '.bkbkkkb.', '.bbbbbbb.', 'wbkkkbbbw', 'wbbbbbbbw'], key: { w: 'wood', b: 'sparkLight', k: 'woodDark' } },
+  escoba: { art: ['.......kk', '......kk.', '.....kk..', '....kk...', '..rkk....', '.yyrr....', 'yyyYr....', 'yYyyY....', 'Yy.yY....'], key: { k: 'wood', r: 'red', y: 'spark', Y: 'bread' } },
+  dormilona: potionLike('plumLight', 'skyDark', 'plumDark'), campana: { art: ['...r...', '..www..', '.wgggG.', '.wrrrG.', '.wgggG.', 'wggggGG', 'rrrrrrr', '...k...'], key: { w: 'gemLight', g: 'octoLight', G: 'octo', r: 'red', k: 'coalDark' } },
+  maquina: { art: ['.rrrrrrr...', 'rrrrrrrrr.y', 'rkkkkkkkr.y', 'rkwkwkwkr.m', 'rkykrkykrmm', 'rkwkwkwkrm.', 'rkkkkkkkr..', 'rRRRRRRRR..', 'rRyyyyyRR..', 'RRRRRRRRR..'], key: { r: 'red', R: 'redDark', k: 'coalDark', w: 'gemLight', y: 'spark', m: 'metalDark' } },
+  fichaamor: { art: ['..ppppp..', '.pwwwwwp.', 'pwrrwrrwp', 'pwrrrrrwp', 'pwrrrrrwp', 'pwwrrrwwp', 'pwwwrwwwp', '.pwwwwwp.', '..ppppp..'], key: { p: 'octo', w: 'octoLight', r: 'red' } },
+})
 // las mascotas especiales
 Object.assign(ICONS, {
   pezrosa: { art: ['....ppp...', '...pppPP..', 'p.wppppPp.', 'pppppppepp', 'PpppPpppp.', 'P.PpPPpP..', '....PPP...'], key: { p: 'redLight', P: 'octo', w: 'octoLight', e: 'eye' } },

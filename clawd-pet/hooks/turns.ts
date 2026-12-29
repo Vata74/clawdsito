@@ -56,10 +56,12 @@ export function wishing(now: number): boolean {
   const [month, day] = [d.getUTCMonth() + 1, d.getUTCDate()]
   return partyNow(now)?.id === 'aniversario' || (month === 12 && day >= 28) || (month === 1 && day <= 4)
 }
+/** Lo que se acorta en cada fiesta completa. */
+const FASTER: Record<string, Record<string, number>> = { amor: { cazar: 0.75, aventura: 0.9 }, pascua: { todo: 0.9 }, brujas: { calabozo: 0.67, minijefe: 0.67 } }
 /** Cuánto dura una espera, en partes de uno: menos al volver, en el aniversario (la mitad el primer día) y, para la cría, en el festival del caballo. */
 export function waitTimes(what: string, now: number, comeback: Comeback | null): number {
   if (what === 'diario' || what === 'semanal' || what === 'apuesta' || what === 'galleta' || what === 'mano') return 1
   const party = partyNow(now)
   const birthday = party?.id === 'aniversario' ? Math.min(1, 1 - 0.1 * Math.ceil((party.ends - now) / DAY)) : 1
-  return Math.min(comeback && comeback.until > now ? COMEBACK.waits : 1, birthday, party?.id === 'caballos' && what === 'criar' ? 0.65 : party?.id === 'verano' && what === 'trabajo' ? 0.5 : 1)
+  return Math.min(comeback && comeback.until > now ? COMEBACK.waits : 1, birthday, party?.id === 'caballos' && what === 'criar' ? 0.65 : party?.id === 'verano' && what === 'trabajo' ? 0.5 : party ? FASTER[party.id]?.[what] ?? FASTER[party.id]?.todo ?? 1 : 1)
 }

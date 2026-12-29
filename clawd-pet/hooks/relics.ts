@@ -14,11 +14,11 @@ export const RELICS = {
   tomo: { label: 'Tomo del vacío', gives: 'El doble de combustible, y lo que aporta al vacío vale 25% más', parts: ['Calabozo 4 de la GALAXIA', 'Calabozo 8 de la GALAXIA', 'Calabozo 12 de la GALAXIA', 'Calabozo 16 de la GALAXIA', 'Calabozo 20 de la GALAXIA'] },
   picota: { label: 'Pico brillante', gives: 'Minar trae 2,5 veces más', parts: ['Un lobo dorado, cazando en las áreas 1 y 2', 'Un zombi de rubí, en las áreas 3 y 4', 'Un unicornio de diamante, en las áreas 5 y 6', 'Una sirena de esmeralda, en las áreas 7 y 8', 'Un robot de zafiro, en las áreas 9 y 10'] },
   mazo: { label: 'Caja de naipes', gives: 'La mano del día paga 2,5 veces más', parts: ['Con un par o algo mejor en la mano del día', 'Con las cinco cartas de la mano en la baraja', 'Con una escalera o algo mejor', 'Terminando cualquier mano'] },
-  dientes: { label: 'Dientes de vampiro', gives: '5% más de hallazgos al pelear, y el doble de calabazas', feast: 'brujas', parts: ['Peleando en la Noche de brujas', 'Trabajando en la Noche de brujas', 'Cambiando calabazas'] },
+  dientes: { label: 'Dientes de vampiro', gives: '5% más de hallazgos al pelear, y el doble de calabazas', feast: 'brujas', parts: ['Asustando con «¡bú!»', 'Contra el murciélago calabaza', 'Cambiando calabazas'] },
   cinturon: { label: 'Cinturón navideño', gives: '5% más de cajas al pelear, y el doble de copos y adornos en los regalos', feast: 'navidad', parts: ['Venciendo al Dragón de Caramelo', 'Abriendo regalos de Navidad, más con los mejores'] },
   anteojos: { label: 'Anteojos de sol', gives: '5% de chance de quedar como nuevo al pelear, y el doble de cocos', feast: 'verano', parts: ['Terminando las tres olas del surf', 'Tomando tragos de colores'] },
-  bombones: { label: 'Caja de bombones', gives: 'Cazar espera 2% menos, y el doble de corazones', feast: 'amor', parts: ['Peleando en Los enamorados', 'Trabajando en Los enamorados', 'Cambiando corazones'] },
-  mascara: { label: 'Máscara de conejo', gives: '10% más de chance de encontrar mascotas, y el doble de huevos', feast: 'pascua', parts: ['Peleando en Pascua', 'Trabajando en Pascua', 'Cambiando huevos'] },
+  bombones: { label: 'Caja de bombones', gives: 'Cazar espera 2% menos, y el doble de corazones', feast: 'amor', parts: ['Compartiendo amor', 'En la máquina', 'Cambiando corazones'] },
+  mascara: { label: 'Máscara de conejo', gives: '10% más de chance de encontrar mascotas, y el doble de huevos', feast: 'pascua', parts: ['Domando conejos', 'En la máquina', 'Con el dios conejo'] },
 } as const satisfies Record<string, Relic>
 export type RelicId = keyof typeof RELICS
 export const RELIC_NAMES = Object.keys(RELICS) as RelicId[]

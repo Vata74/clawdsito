@@ -11,7 +11,7 @@ const THINGS = {
   papa: ['Papa', 2_000, 4], zanahoria: ['Zanahoria', 2_500, 4], pan: ['Pan', 3_000, 4], semilla: ['Semilla', 2_000, 4],
   sempapa: ['Semilla de papa', 4_000, 4], semzanahoria: ['Semilla de zanahoria', 4_000, 4], sempan: ['Semilla de pan', 4_000, 4], galletita: ['Galletita de arena', 10, 1],
   piel: ['Piel de lobo', 500, 1], ojo: ['Ojo de zombi', 2_000, 3], cuerno: ['Cuerno de unicornio', 7_500, 5], pelo: ['Pelo de sirena', 30_000, 7], chip: ['Chip', 100_000, 9], escama: ['Escama de dragón', 250_000, 11],
-  caja0: ['Caja común', 400, 1], caja1: ['Caja rara', 3_000, 1], caja2: ['Caja muy rara', 20_000, 1], caja3: ['Caja épica', 75_000, 1], caja4: ['Caja extrema', 210_000, 1], caja5: ['Caja ultra', 2_500_000, 1], caja6: ['Caja divina', 40_000_000, 1],
+  caja0: ['Caja común', 400, 1], caja1: ['Caja rara', 3_000, 1], caja2: ['Caja muy rara', 20_000, 1], caja3: ['Caja épica', 75_000, 1], caja4: ['Caja extrema', 210_000, 1], caja5: ['Caja ultra', 2_500_000, 1], caja6: ['Caja divina', 40_000_000, 1], caja7: ['Caja del vacío', 100_000_000, 1],
 } as const satisfies Record<string, readonly [string, number, number]>
 export type Item = keyof typeof THINGS
 export type Items = Partial<Record<Item, number>>
@@ -27,7 +27,7 @@ export const priceOf = (item: Item): number => THINGS[item][1]
 export const areaOf = (item: Item): number => THINGS[item][2]
 export const BOXES = ['caja0', 'caja1', 'caja2', 'caja3', 'caja4'] as const
 /** Las que no se venden: salen de las otras, muy de vez en cuando. */
-export const ALL_BOXES = [...BOXES, 'caja5', 'caja6'] as const
+export const ALL_BOXES = [...BOXES, 'caja5', 'caja6', 'caja7'] as const
 export type BoxId = (typeof ALL_BOXES)[number]
 /** La semilla que da solo ese cultivo. */
 export const SEED_OF = { papa: 'sempapa', zanahoria: 'semzanahoria', pan: 'sempan' } as const
@@ -140,7 +140,7 @@ export const ENCHANTS = [
   ['Común', 5, 0.24], ['Bueno', 15, 0.2], ['Genial', 25, 0.17], ['Mega', 40, 0.14], ['Épico', 60, 0.1], ['Híper', 70, 0.07],
   ['Supremo', 80, 0.043], ['Perfecto', 90, 0.022], ['Extremo', 95, 0.01], ['Ultraextremo', 100, 0.005],
   // estos salen solo después de tantos viajes en el tiempo
-  ['Omega', 125, 0.002, 1], ['Ultraomega', 150, 0.0008, 3], ['Divino', 200, 0.0003, 5], ['Vacío', 300, 0.0001, 15],
+  ['Omega', 125, 0.002, 1], ['Ultraomega', 150, 0.0008, 3], ['Divino', 200, 0.0003, 5], ['Vacío', 300, 0.0001, 15], ['Eterno', 305, 0.00005, 150],
 ] as const satisfies readonly (readonly [string, number, number, number?])[]
 
 /** Cada caja: [precio, nivel que pide, cuántas cosas trae, lo común, lo menos común, lo raro]. */
@@ -152,6 +152,7 @@ export const BOX_LOOT: Record<BoxId, { price: number; level: number; units: Rang
   caja4: { price: 420_666, level: 10, units: [19, 26], loot: [['epico', 'dorado', 'banana', 'rubi'], ['piel', 'ojo', 'cuerno', 'pelo', 'chip', 'super', 'mega'], ['pezepico', 'hiper', 'ultra', 'caja3']] },
   caja5: { price: 0, level: 0, units: [31, 44], loot: [['mega', 'pezepico', 'rubi'], ['hiper', 'escama', 'chip', 'galletita'], ['ultra', 'caja3', 'caja4']] },
   caja6: { price: 0, level: 0, units: [500, 800], loot: [['galletita', 'mega', 'rubi'], ['hiper', 'escama', 'chip', 'pezepico'], ['ultra', 'definitivo', 'caja4']] },
+  caja7: { price: 0, level: 0, units: [900, 1_400], loot: [['mega', 'rubi', 'hiper'], ['escama', 'chip', 'pezepico', 'ultra'], ['definitivo', 'caja4', 'caja5']] },
 }
 export const WEEKLY_BOX: readonly BoxId[] = ['caja0', 'caja0', 'caja1', 'caja1', 'caja2', 'caja2', 'caja3', 'caja3', 'caja4', 'caja4', 'caja4', 'caja4', 'caja4', 'caja4', 'caja4']
 export const BOOSTS = [['A', 10, 10_000], ['B', 25, 100_000], ['C', 50, 1_000_000]] as const

@@ -1,3 +1,5 @@
+import { bunnyChance, CHORES_OF, FOES, fairIn, foeAt, foePool, QUESTS as FAIR_QUESTS, REPLIES, spin, tameChance, tasksReady } from '../hooks/fairs.ts'
+import { fairOf, foeDue, lovedBack } from '../hooks/fairground.ts'
 import { bestTeam, summerIn, sunsOf, trickChance } from '../hooks/summer.ts'
 import { bredKind } from '../hooks/horse.ts'
 import { boostOf } from '../hooks/extras.ts'
@@ -1162,7 +1164,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 89
+  let build = 90
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -2200,7 +2202,7 @@ test('las mascotas especiales llegan de su fiesta, del árbol, de los regalos, d
   const kinds = (g: Game | undefined) => (g?.pets ?? []).map(p => p.kind)
   expect([PET_KINDS.length, SPECIALS.length, special([], 'conejito').skills]).toEqual([18, 13, { veloz: 1 }])
   for (const [id, party] of Object.entries(PARTIES)) {
-    if (id === 'verano') continue // la tortuga se gana con su misión
+    if (['verano', 'amor', 'pascua', 'brujas'].includes(id)) continue // esas se ganan con su misión
     const day = party.when(2027)[0] + 1
     const g = at(3, { feast: { id, year: 2027, n: 60, got: {} } })
     const got = play(g, 'fiesta', { id: 'mascota' }, day)!.game
@@ -2437,7 +2439,7 @@ test('artefactos por piezas: cada una sale en su lugar, y cada uno hace lo suyo'
   expect([got(at(3, { ...old, items: { tronco: 5 } }), 'vender', { item: 'tronco', n: 5 }), got(at(5, { ...old, items: JUICE.items }), 'cocinar')]).toEqual([['sortija-0'], ['sarten-1']])
   expect([got(at(12, old), 'viajeTiempo'), got(at(3, old), 'cazar', {}, NOW, () => 0.99)]).toEqual([['bolsillo-1'], []])
   const feast = PARTIES.amor!.when(2027)[0] + 1
-  expect([got(at(1, { life: 900 }), 'cazar', {}, feast), got(at(1), 'trabajar', { job: 'talar' }, feast)]).toEqual([['bombones-0'], ['bombones-1']])
+  expect([got(at(1, { potions: 1 }), 'compartirAmor', {}, feast), got(at(1, { feast: { id: 'amor', year: 2027, n: 9, got: {} } }), 'maquina', {}, feast)]).toEqual([['bombones-0'], ['bombones-1']])
   // el tomo no depende de la suerte: una pieza cada cuatro calabozos
   const space = (level: number) => endSpace(at(15, { travels: 5, galaxy: { ...newGalaxy(), level: level - 1 } }), { level, solo: true } as never, true, NOW).game
   expect([4, 9, 20].map(n => partsOf(space(n), 'tomo'))).toEqual([1, 2, 5])
@@ -3688,4 +3690,136 @@ test('logros nuevos: cuentan cocinar, encantar, quedar ileso y salvarse por poco
   expect([magic.done.encantar, magic.done.encanto! > 0]).toEqual([1, true])
   expect(play(at(1, { level: 90, life: 500 }), 'cazar', {}, NOW, () => 0.5)!.game.done.ileso).toBe(1)
   expect(cupAt({ ...newGame(), won: { cazar: 3, logros: 2, area: 1 } }, 'logros')).toBe(4)
+})
+
+// --- Los enamorados, Pascua y la Noche de brujas ---
+const FAIR_DAY = { amor: PARTIES.amor!.when(2027)[0] + 40 * 3_600_000, pascua: PARTIES.pascua!.when(2027)[0] + 40 * 3_600_000, brujas: PARTIES.brujas!.when(2027)[0] + 40 * 3_600_000 }
+const inFair = (id: 'amor' | 'pascua' | 'brujas', fair: Record<string, unknown> = {}, more: Partial<Game> = {}, tokens = 100) => {
+  const g = at(5, { life: 300, level: 30, potions: 5, feast: { id, year: 2027, n: tokens, got: {} } as never, ...more })
+  return { ...g, fair: { ...fairIn(g, id, 2027), ...fair } } as Game
+}
+test('compartir amor: solo, con un amigo y con la pareja, y lo que se lleva la otra persona', () => {
+  const now = FAIR_DAY.amor
+  const got = (args: Record<string, unknown>) => play(inFair('amor'), 'compartirAmor', args, now, () => 0.99)!
+  expect([got({}).hearts, got({ friend: true }).hearts, got({ friend: true, wed: true }).hearts]).toEqual([2, 5, 8])
+  const one = got({ friend: true }).game
+  expect([one.potions, one.feast!.n, one.fair!.made.compartir, one.fair!.made.fichas, one.done.compartir, play(one, 'compartirAmor', {}, now)]).toEqual([4, 105, 1, 5, 1, null])
+  expect([play(inFair('amor', {}, { potions: 0 }), 'compartirAmor', {}, now), play(inFair('amor'), 'compartirAmor', {}, FAIR_DAY.brujas)]).toEqual([null, null])
+  expect(lovedBack(at(1), false, now).feast!.n).toBe(3)
+})
+test('la ficha de amor viene con la misión y se abre con un amigo', () => {
+  const now = FAIR_DAY.amor
+  expect(play(inFair('amor'), 'mascotaFiesta', {}, now)).toBe(null)
+  const made = Object.fromEntries(Object.entries(FAIR_QUESTS.amor).map(([id, it]) => [id, it.n]))
+  const won = play(inFair('amor', { made }), 'mascotaFiesta', {}, now)!.game
+  expect([won.pets.at(-1)!.kind, won.fair!.n.ficha, play(won, 'mascotaFiesta', {}, now), play(won, 'fichaAmor', {}, now)]).toEqual(['pezrosa', 1, null, null])
+  const open = play({ ...won, next: { arena: now + 9e6, calabozo: now + 9e6 } }, 'fichaAmor', { friend: true }, now)!.game
+  expect([open.epic - won.epic, open.items.caja4, waitOf(open, 'calabozo', now), waitOf(open, 'arena', now), play(open, 'fichaAmor', { friend: true }, now)]).toEqual([15, 3, 0, 0, null])
+})
+test('coquetear: lo deja pasar sin gastar la espera, o cae', () => {
+  const now = FAIR_DAY.amor
+  const fight = { dungeon: 4, hp: 9e6, max: 9e6, at: 1, second: false, text: '' }
+  const g = inFair('amor', {}, { fight, next: { calabozo: now + 9e6 } })
+  const won = play(g, 'coquetear', {}, now, () => 0.5)!
+  expect([won.end, won.game.area, won.game.fight, waitOf(won.game, 'calabozo', now), won.game.feast!.n]).toEqual(['gana', 6, null, 0, 90])
+  const lost = play(g, 'coquetear', {}, now, () => 0.9)!
+  expect([lost.end, lost.game.life, lost.game.area, waitOf(lost.game, 'calabozo', now) > 0]).toEqual(['pierde', 1, 5, true])
+  expect([play({ ...g, area: 10, fight: { ...fight, dungeon: 9 } }, 'coquetear', {}, now), play({ ...g, fight: null }, 'coquetear', {}, now)]).toEqual([null, null])
+})
+test('la máquina de las fiestas: paga menos de lo que parece, pero no arruina', () => {
+  const now = FAIR_DAY.amor
+  expect([0.01, 0.1, 0.3, 0.9].map(n => spin(() => n).pay)).toEqual([60, 15, 6, 0])
+  const best = play(inFair('amor'), 'maquina', {}, now, () => 0.01)!
+  expect([best.best, best.game.feast!.n, best.game.items.caja3, waitOf(best.game, 'maquina', now) > 0]).toEqual([true, 155, 1, true])
+  expect([play(inFair('brujas'), 'maquina', {}, FAIR_DAY.brujas), play(inFair('amor', {}, {}, 4), 'maquina', {}, now)]).toEqual([null, null])
+})
+test('el conejo de Pascua: se lo mima seis veces y se prueba', () => {
+  const now = FAIR_DAY.pascua
+  const bunny = { hunger: 40, joy: 40, left: 6 }
+  expect([tameChance(bunny), tameChance({ hunger: 0, joy: 85, left: 0 }), tameChance({ hunger: 90, joy: 0, left: 0 })]).toEqual([0.15, 1, 0.05])
+  let g = inFair('pascua', { bunny })
+  for (let i = 0; i < 6; i++) g = play(g, 'conejo', { how: i < 2 ? 'alimentar' : 'acariciar' }, now, () => 0.5)!.game
+  expect([g.fair!.bunny, play(g, 'conejo', { how: 'alimentar' }, now)]).toEqual([{ hunger: 0, joy: 80, left: 0 }, null])
+  const got = play(g, 'conejo', { how: 'domar' }, now, () => 0.2)!
+  expect([got.tamed, got.horn, got.tokens, got.game.fair!.n, got.game.fair!.made.domar, got.game.fair!.bunny]).toEqual([true, true, 6, { dorados: 1, rosas: 2, invocadores: 1 }, 1, null])
+  const again = play({ ...got.game, fair: { ...got.game.fair!, bunny } }, 'conejo', { how: 'domar' }, now, () => 0.1)!
+  expect([again.tamed, again.horn, again.tokens]).toEqual([true, false, 18]) // el invocador, uno por día
+  expect(play(inFair('pascua', { bunny }), 'conejo', { how: 'domar' }, now, () => 0.9)!.game.fair!.bunny).toBe(null)
+  expect(Math.round(100 * bunnyChance(inFair('pascua', { n: { zanahorias: 30 } }).fair!))).toBe(11)
+})
+test('el dios conejo, el huevo cuadrado y el jefe conejo', () => {
+  const now = FAIR_DAY.pascua
+  const g = inFair('pascua', { n: { redondos: 7, cuadrados: 1, invocadores: 1 } })
+  const god = play(g, 'dios', { i: 0 }, now, () => 0.99)!.game
+  expect([god.epic - g.epic, god.fair!.n.redondos, boostOf(god, 'xp', now), god.brews['feria-bendicion']! - now, play(god, 'dios', { i: 0 }, now)]).toEqual([25, 0, 0.6, 7 * 86_400_000, null])
+  const ate = play(g, 'huevoCuadrado', { id: 'cajas' }, now)!.game
+  expect([boostOf(ate, 'boxes', now), play(ate, 'huevoCuadrado', { id: 'cajas' }, now), play(g, 'huevoCuadrado', { id: 'bendicion' }, now)]).toEqual([1, null, null])
+  const called = play(g, 'provocar', { kind: 'conejo' }, now)!.game
+  expect([called.fair!.n.invocadores, play(called, 'provocar', { kind: 'conejo' }, now)]).toEqual([0, null])
+  const won = cashEvent(g, { id: 9, kind: 'conejo', people: 3, luck: 0.1 }, now)!
+  expect([won.won, won.game.fair!.n.dorados, won.game.fair!.made.dorados, won.game.feast!.n, won.game.items.caja4]).toEqual([true, 2, 2, 130, 1])
+  expect(cashEvent(g, { id: 9, kind: 'conejo', people: 1, luck: 0.9 }, now)!.game.feast!.n).toBe(108)
+  // cobrado después de la fiesta no rompe nada
+  expect(cashEvent(g, { id: 9, kind: 'conejo', people: 3, luck: 0.1 }, FAIR_DAY.brujas)!.game.fair).toEqual(g.fair)
+})
+test('¡bú!, la poción dormilona, la escoba y el caballo fantasma', () => {
+  const now = FAIR_DAY.brujas
+  const g = inFair('brujas')
+  const boo = play(g, 'bu', {}, now, () => 0)!
+  expect([boo.scared, boo.tokens, boo.game.fair!.n, play(boo.game, 'bu', {}, now)]).toEqual([true, 8, { dormilonas: 1, escobas: 1 }, null])
+  expect(play(g, 'bu', {}, now, () => 0.9)!.scared).toBe(false)
+  const slept = play({ ...boo.game, next: { ...boo.game.next, diario: now + 9e6 } }, 'dormilona', {}, now)!.game
+  expect([waitOf(slept, 'bu', now), waitOf(slept, 'diario', now)]).toEqual([3_600_000, 9e6])
+  const fly = (roll: number, area = 5) => play({ ...boo.game, area, here: area }, 'escoba', {}, now, () => roll)
+  expect([fly(0.5)!.game.area, fly(0.8)!.game.area, fly(0.95)!.game.area, fly(0.8, 9)!.game.area, fly(0.1, 10)]).toEqual([6, 7, 5, 10, null])
+  const horse = { kind: 'dorado', tier: 1, level: 1, fails: 0 } as never
+  const ghost = play(inFair('brujas', {}, { horse }), 'disfrazCaballo', {}, now)!.game
+  expect([ghost.feast!.n, play(ghost, 'disfrazCaballo', {}, now), play(ghost, 'bu', {}, now, () => 0)!.tokens]).toEqual([70, null, 10])
+})
+test('el murciélago calabaza: a cada lado se le contesta distinto', () => {
+  const now = FAIR_DAY.brujas
+  expect(play(inFair('brujas', { n: { orbes: 3 } }), 'pergamino', {}, now)).toBe(null)
+  let g = play(inFair('brujas', { n: { orbes: 5 } }), 'pergamino', {}, now, () => 0.3)!.game
+  expect([g.fair!.n.orbes, g.fair!.bat, play(g, 'pergamino', {}, now)]).toEqual([1, { step: 0, hits: 0, side: 'izquierda' }, null])
+  let out: any
+  for (let i = 0; i < 3; i++) { out = play(g, 'frenar', { side: g.fair!.bat!.side }, now, () => 0.6)!; g = out.game }
+  expect([out.over, out.hits, out.tokens, g.items.caja3, g.fair!.bat, g.done.murcielago, Object.keys(REPLIES).length]).toEqual([true, 3, 50, 1, null, 1, 4])
+  const missed = play(inFair('brujas', { bat: { step: 2, hits: 0, side: 'derecha' } }), 'frenar', { side: 'atras' }, now, () => 0.9)!
+  expect([missed.hit, missed.tokens, missed.box]).toEqual([false, 5, false])
+})
+test('lo que aparece jugando en cada fiesta, y las tareas', () => {
+  const kinds = (g: Game, act: string, args: Record<string, unknown>, now: number, roll = 0) => (play({ ...g, life: 9000, start: { life: 9000, attack: 0, defense: 0 } }, act, args, now, () => roll)?.luck ?? []).map((l: any) => l.kind)
+  expect([kinds(inFair('amor'), 'cazar', {}, FAIR_DAY.amor), kinds(inFair('pascua'), 'cazar', {}, FAIR_DAY.pascua), kinds(inFair('brujas'), 'cazar', {}, FAIR_DAY.brujas), kinds(inFair('brujas'), 'trabajar', { job: 'pescar' }, FAIR_DAY.brujas), kinds(inFair('amor'), 'cazar', {}, FAIR_DAY.amor, 0.99)])
+    .toEqual([['loba'], ['conejo', 'redondo'], ['despierta', 'alma'], ['alma', 'campana'], []])
+  const now = FAIR_DAY.pascua
+  let g = inFair('pascua', {}, { life: 9000, start: { life: 9000, attack: 0, defense: 0 } as never })
+  for (let i = 0; i < 10; i++) g = play({ ...g, next: {}, life: 9000 }, 'cazar', {}, now, () => 0.99)!.game
+  expect(tasksReady(g.fair!, now)).toEqual(['cazarHoy'])
+  const paid = play(g, 'tareasFiesta', {}, now, () => 0)!
+  expect([paid.tokens, paid.square, paid.game.fair!.n.cuadrados, play(paid.game, 'tareasFiesta', {}, now)]).toEqual([CHORES_OF.pascua.cazarHoy!.pay, true, 1, null])
+  expect(asGame(JSON.parse(JSON.stringify(paid.game))).fair).toEqual(paid.game.fair)
+})
+test('el jefe de todos: se le tira lo juntado y cada vuelta que cae se cobra una vez', () => {
+  const now = FAIR_DAY.brujas
+  const life = FOES.brujas!.life
+  const g = inFair('brujas', { n: { almas: 12 } })
+  expect(play(g, 'tirar', {}, now)).toBe(null) // sin servidor no hay cuenta
+  const shot = play(g, 'tirar', { total: life * 2 + 75 }, now)!
+  expect([shot.hit, shot.game.fair!.foe, shot.game.fair!.n.almas, foeDue(shot.game.fair!, life * 2 + 75), play(shot.game, 'tirar', { total: 0 }, now)]).toEqual([12, 2, 0, 0, null])
+  const paid = play(shot.game, 'cobrarJefe', { total: life * 4 }, now)!
+  expect([paid.tokens, paid.epic, paid.boxes, play(paid.game, 'cobrarJefe', { total: life * 4 }, now), play(g, 'cobrarJefe', { total: life * 9 }, now)]).toEqual([40, 6, 2, null, null])
+  expect([foeAt(80, 170), new Set([foePool('amor', 2027), foePool('pascua', 2027), foePool('brujas', 2027), foePool('amor', 2028)]).size]).toEqual([{ round: 2, hp: 70 }, 4])
+})
+test('el refuerzo de cada fiesta y lo que acorta', () => {
+  const up = play(inFair('brujas'), 'refuerzoFiesta', {}, FAIR_DAY.brujas)!.game
+  expect([up.feast!.n, boostOf(up, 'drops', FAIR_DAY.brujas), boostOf(up, 'drops', FAIR_DAY.brujas + 5 * 3_600_000)]).toEqual([80, 0.35, 0])
+  expect([play(inFair('brujas', {}, {}, 19), 'refuerzoFiesta', {}, FAIR_DAY.brujas), fairOf(up, FAIR_DAY.amor)!.f.n]).toEqual([null, {}])
+})
+test('la caja del vacío, y varias insignias a la vez', () => {
+  const box = play(at(3, { items: { caja7: 1 } }), 'abrir', { box: 'caja7' }, 1e12, () => 0)!
+  expect([box.capsule, box.game.travels, box.game.items.caja7, box.game.done.cajaAlta]).toEqual([true, 1, undefined, 1])
+  let g = at(3, { cool: 600, travels: 1 })
+  for (const id of ['onda1', 'onda100', 'onda200']) g = play(g, 'insignia', { id }, 1e12)!.game
+  expect([g.badge, g.pins, play(g, 'insignia', { id: 'onda500' }, 1e12), play(g, 'insignia', { id: 'onda1000' }, 1e12)]).toEqual(['onda1', ['onda100', 'onda200'], null, null])
+  expect([play(g, 'insignia', { id: 'onda1' }, 1e12)!.game.badge, asGame(g).pins]).toEqual(['onda100', ['onda100', 'onda200']])
 })

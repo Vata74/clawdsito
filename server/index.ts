@@ -14,6 +14,8 @@ import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet
 import { drawEvent, EVENT, isCalled, isMeet, MEETS, nextMeet, phraseOf, placeIn, saidRight, type EventKind } from '../clawd-pet/hooks/events.ts'
 import { betCap, GIANT, rollGiant, rollOff } from '../clawd-pet/hooks/bets.ts'
 import { partyNow } from '../clawd-pet/hooks/feasts.ts'
+import { foePool, FOES, isFair } from '../clawd-pet/hooks/fairs.ts'
+import { lovedBack } from '../clawd-pet/hooks/fairground.ts'
 import { bestTeam, COLORS, isSummer, type Tides, teamDue, teamOf } from '../clawd-pet/hooks/summer.ts'
 import { asGame, BOON, cashCode, isBeachParty, isBoon, isProvoked, payBoon, racerOf, cashBoss, cashGuild, cashLotto, fortify, hitBoss, raid, spend, cashDuels, cashDuo, cashEvent, cashParty, type Game, giveAway, learn, isGift, newGame, num, payTask, profileOf, takeGifts, worthOf } from '../clawd-pet/hooks/game.ts'
 import { deedOf, type GuildView, goalsMet, GUILD, guildLevel, raidLoss, sigilGain, TASK, TASKS, tasksOf, weekOf } from '../clawd-pet/hooks/guild.ts'
@@ -92,7 +94,11 @@ async function spouseOf(me: Me): Promise<Me | null> {
   const { id } = me.player
   const it = ok(await db.from('friends').select('low,high').or(inBond(id)).eq('wed', true).limit(1).maybeSingle()) as { low: number; high: number } | null
   if (!it) return null
-  const p: any = ok(await db.from('players').select(`${PLAYER},accounts(id,version,game)`).eq('id', it.low === id ? it.high : it.low).single())
+  return playerMe(it.low === id ? it.high : it.low)
+}
+/** La cuenta de otra persona, para poder darle algo. */
+async function playerMe(id: number): Promise<Me> {
+  const p: any = ok(await db.from('players').select(`${PLAYER},accounts(id,version,game)`).eq('id', id).single())
   const account = one(p.accounts)
   return { account: account.id, device: 0, version: account.version, game: asGame(account.game), player: p, closed: true }
 }
@@ -111,6 +117,9 @@ async function tidesOf(week: number): Promise<Tides> {
   const n = (what: string) => count(rows.find(r => r.what === what)?.n, 1e9)
   return Object.fromEntries(COLORS.map(id => [id, { olas: n(`${id}-olas`), caidas: n(`${id}-caidas`) }]))
 }
+/** Lo que le tiraron entre todos al jefe de la fiesta de ahora, y dónde se anota. */
+const foePlace = (now: number) => { const party = partyNow(now); return party && isFair(party.id) && FOES[party.id] ? foePool(party.id, party.year) : 0 }
+const foeTotal = async (place: number) => (place ? count((ok(await db.from('void_pool').select('n').match({ area: place, what: 'tiros' }).maybeSingle()) as { n: number } | null)?.n, 1e12) : 0)
 type Dice = { id: number; host: number; guest: number; bet: number; status: string; rolls: { host: number[]; guest: number[] } | null; created_at: string }
 const openDice = async (id: number) => ok(await db.from('dice').select('*').or(inDuel(id)).eq('status', 'espera').gt('created_at', new Date(Date.now() - 3_600_000).toISOString()).order('id', { ascending: false }).limit(1).maybeSingle()) as Dice | null
 const diceView = (d: Dice, id: number) => ({ id: d.id, mine: d.host === id, other: d.host === id ? d.guest : d.host, bet: d.bet, own: d.rolls?.[d.host === id ? 'host' : 'guest'] ?? [], theirs: d.rolls?.[d.host === id ? 'guest' : 'host'] ?? [] })
@@ -250,7 +259,7 @@ async function setMeet(now: number) {
 /** Cada tanto una jugada trae un evento, si esa persona tiene amigos y no trajo otro hace poco. */
 async function happen(me: Me, act: string, args: any): Promise<EventKind | null> {
   const called = act === 'convocar' && isCalled(args?.kind) ? args.kind : null
-  const wanted = act === 'provocar' && (isProvoked(args?.kind) || isBeachParty(args?.kind)) ? args.kind : called
+  const wanted = act === 'provocar' && (isProvoked(args?.kind) || isBeachParty(args?.kind) || args?.kind === 'conejo') ? args.kind : called
   const kind = me.player && (wanted ?? drawEvent(act, args?.job))
   if (!me.player || !kind) return null
   const { id, group_id } = me.player
@@ -406,7 +415,7 @@ async function view(me: Me, body: any = {}) {
   const last = ended![0] as Fight | undefined
   const role = f && roleOf(f, id)
   return {
-    ...shown(me), ...guilds, giant, voids, tides: isSummer(partyNow(now)) ? await tidesOf(weekOf(now)) : {}, topTeam: teamDue(me.game.summer, now) ? bestTeam(await tidesOf(weekOf(now) - 1)) : '', lottery, boss: bossView(boss, id, now),
+    ...shown(me), ...guilds, giant, voids, tides: isSummer(partyNow(now)) ? await tidesOf(weekOf(now)) : {}, topTeam: teamDue(me.game.summer, now) ? bestTeam(await tidesOf(weekOf(now) - 1)) : '', lottery, foe: await foeTotal(foePlace(now)), boss: bossView(boss, id, now),
     bossOver: bossOver.map(b => ({ id: b.id, n: b.n, ...cashBoss({ ...newGame(), area: me.game.area }, pastBoss(b, id), now), game: undefined })), me: id, nick, group: { name: 'Amigos' },
     asks: bonds.filter(b => !b.accepted).map(b => ({ id: otherIn(b), nick: (asking as any[]).find(p => p.id === otherIn(b))?.nick ?? '', mine: b.asked_by === id })),
     players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, friend: friends.has(p.id), nick: p.nick, wed: p.id === id ? '' : wedIn(p.id), doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
@@ -547,7 +556,14 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     delete args.winner
     if (body.act === 'colores') args.winner = bestTeam(await tidesOf(weekOf(Date.now()) - 1))
     if (body.act === 'torneo') args.rivals = await rivalsOf(me, racerOf)
+    for (const key of ['friend', 'wed', 'total']) delete args[key]
+    const loved = (body.act === 'compartirAmor' || body.act === 'fichaAmor') && args.other ? (await friendOf(me, args.other)).id : 0
+    if (loved) { args.friend = true; args.wed = (ok(await db.from('friends').select('wed').match(between(inGroup(me).id, loved)).single()) as { wed: boolean }).wed }
+    const foe = body.act === 'tirar' || body.act === 'cobrarJefe' ? foePlace(Date.now()) : 0
+    if (foe) args.total = await foeTotal(foe)
     const out = await change(me, game => play(game, String(body.act), args, Date.now()))
+    if (loved && out) await change(await playerMe(loved), game => ({ game: lovedBack(game, body.act === 'fichaAmor', Date.now()) }))
+    if (foe && out && body.act === 'tirar') ok(await db.rpc('clawd_give', { k: foe, thing: 'tiros', plus: out.hit }))
     if (spouse && out && !out.died) {
       const part = (n: number) => Math.round(n * WED.share)
       await change(spouse, game => ({ game: { ...learn({ ...game, coins: game.coins + part(out.coins) }, part(out.xp)), shared: game.shared + part(out.coins) } }))

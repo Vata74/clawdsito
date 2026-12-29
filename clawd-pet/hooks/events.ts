@@ -20,6 +20,7 @@ export const EVENTS = {
   granJefe: { label: 'Jefe grande', join: 'Anotarme', icon: 'minijefe', from: {}, job: '' },
   pelota: { label: 'Pelota de playa', join: 'Jugar', icon: 'pelota', from: { ola: 0.1 }, job: '' },
   playa: { label: 'Fiesta de playa', join: 'Ir', icon: 'sombrilla', from: {}, job: '' },
+  conejo: { label: 'Jefe conejo', join: 'Pelear', icon: 'conejogigante', from: {}, job: '' },
   arena: { label: 'Arena', join: 'Entrar', icon: 'copa', from: {}, job: '' },
 } as const
 /** Lo que hay que escribirle al dios: la misma frase para todos los del evento. */
@@ -65,7 +66,7 @@ export function placeIn(id: number, players: readonly number[], luckOf: (who: nu
   const all = [...players, ...Array.from({ length: Math.max(0, ARENA.least - players.length) }, (_, i) => 1e9 + i)]
   return 1 + all.map(who => ({ who, luck: luckOf(who) })).sort((a, b) => b.luck - a.luck || a.who - b.who).findIndex(p => p.who === id)
 }
-export type Prize = { won: boolean; coins: number; items: Items; levels: number; epic?: number; cocos?: number; surf?: true; beach?: number }
+export type Prize = { won: boolean; coins: number; items: Items; levels: number; epic?: number; cocos?: number; surf?: true; beach?: number; eggs?: number; gold?: number }
 /** Lo que se lleva cada uno. `luck` es el mismo número para todos los del evento. */
 export function eventPrize(kind: EventKind, people: number, area: number, luck: number, place = 1): Prize {
   const n = Math.max(1, Math.min(EVENT.most, people))
@@ -84,6 +85,8 @@ export function eventPrize(kind: EventKind, people: number, area: number, luck: 
     case 'granJefe': return luck < meetChance(n) ? { ...got(500 * area ** 3, { escama: 2 + n }), epic: 2 } : got(0, {}, 0, false)
     case 'pelota': return { ...got(0, { [place === 1 ? 'caja3' : 'caja1']: 1 }, 0, place === 1), cocos: place === 1 ? 40 : 20, ...(place === 1 ? { surf: true as const } : {}) }
     case 'playa': return { ...got(0), beach: beachHours(n) }
+    // más fácil que el legendario, y los que pierden igual se llevan algo
+    case 'conejo': return luck < Math.min(0.95, bossChance(n) + 0.25) ? { ...got(0, { galletita: 15, [n > 2 ? 'caja4' : 'caja3']: 1 }), eggs: 15 + 5 * n, gold: n > 1 ? 2 : 1, epic: 3 } : { ...got(0, {}, 0, false), eggs: 8 }
     case 'jefe': return luck < bossChance(n) ? got(100 * area ** 3, {}, 1) : got(0, {}, 0, false)
   }
 }

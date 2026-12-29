@@ -9,7 +9,8 @@ import {
 import { buyTable, cashSuns, cashTeam, megaBox, paddle, rideWave, sip, sunny, takeTurtle, throwParty } from './beach.ts'
 import { isColorSip, isSummer } from './summer.ts'
 import { buyBack, buyDance, buyFeast, isBeachParty, isProvoked, partying, provoke, resolveOdd } from './game.ts'
-import { ownsBadge } from './flair.ts'
+import { ownsBadge, pinRoom } from './flair.ts'
+import { answerBat, askGod, blowHorn, boo, buyUp, cashFoe, cashTasks, dressHorse, eatSquare, flirt, handleBunny, lucky, nap, openToken, pullReel, readScroll, rideBroom, shareLove, takeFairPet, throwAll } from './fairground.ts'
 import { horseBoost } from './horse.ts'
 import { drawOddity, ODD_MS } from './odd.ts'
 import type { Company, Game, Job } from './game.ts'
@@ -204,7 +205,11 @@ const ACTS: Record<string, Act> = {
     const scales = after ? scalesOf(game, item as Item, amount(n), random) : 0
     return after && (scales ? { scales, game: addItems(after, { escama: scales }) } : { game: after })
   },
-  abrir: (game, { box }, _, random) => (isBox(box) ? open(game, box, random) : null),
+  abrir(game, { box }, _, random) {
+    const got = isBox(box) ? open(game, box, random) : null
+    // la del vacío a veces trae una cápsula del tiempo: un viaje sin empezar de nuevo
+    return got && box === 'caja7' && random() < 0.1 ? { ...got, capsule: true, game: { ...got.game, travels: got.game.travels + 1 } } : got
+  },
   abrirRegalo: (game, { id }) => openPresent(game, id),
   pociones: (game, { n }) => (amount(n) ? some(buyPotions(game, amount(n))) : null),
   llave: game => some(buyKey(game)),
@@ -295,7 +300,7 @@ const ACTS: Record<string, Act> = {
     const { table, back, text } = playTable(game.table, stand === true, random)
     return back === null ? { game: { ...game, table } } : { ...settled({ ...game, table: null }, table.bet, back, text), table }
   },
-  provocar: (game, { kind }, now) => some(isBeachParty(kind) ? throwParty(game, now) : isProvoked(kind) ? provoke(game, kind) : null),
+  provocar: (game, { kind }, now) => some(kind === 'conejo' ? blowHorn(game, now) : isBeachParty(kind) ? throwParty(game, now) : isProvoked(kind) ? provoke(game, kind) : null),
   surfear: (game, _, now, random) => paddle(game, now, random),
   ola: (game, { trick }, now, random) => rideWave(game, trick, now, random),
   trago: (game, { id }, now) => sip(game, id, now),
@@ -304,8 +309,34 @@ const ACTS: Record<string, Act> = {
   tortuga: (game, _, now) => some(takeTurtle(game, now)),
   tareasVerano: (game, _, now) => cashSuns(game, now),
   colores: (game, { winner }, now) => cashTeam(game, winner, now),
+  refuerzoFiesta: (game, _, now) => some(buyUp(game, now)),
+  tareasFiesta: (game, _, now, random) => cashTasks(game, now, random),
+  mascotaFiesta: (game, _, now) => some(takeFairPet(game, now)),
+  maquina: (game, _, now, random) => pullReel(game, now, random),
+  tirar: (game, { total }, now) => throwAll(game, total, now),
+  cobrarJefe: (game, { total }, now) => cashFoe(game, total, now),
+  // `friend` y `wed` los pone el servidor
+  compartirAmor: (game, { friend, wed }, now) => shareLove(game, friend === true, wed === true, now),
+  fichaAmor: (game, { friend }, now) => some(openToken(game, friend === true, now)),
+  coquetear: (game, _, now, random) => flirt(game, now, random),
+  conejo: (game, { how }, now, random) => handleBunny(game, how, now, random),
+  dios: (game, { i }, now) => askGod(game, i, now),
+  huevoCuadrado: (game, { id }, now) => some(eatSquare(game, id, now)),
+  bu: (game, _, now, random) => boo(game, now, random),
+  dormilona: (game, _, now) => some(nap(game, now)),
+  escoba: (game, _, now, random) => rideBroom(game, now, random),
+  disfrazCaballo: (game, _, now) => some(dressHorse(game, now)),
+  pergamino: (game, _, now, random) => some(readScroll(game, now, random)),
+  frenar: (game, { side }, now, random) => answerBat(game, side, now, random),
   elegir: (game, { i }, now, random) => (typeof i === 'number' ? resolveOdd(game, i, now, random) : null),
-  insignia: (game, { id }) => (id === '' || ownsBadge(game, id) ? { game: { ...game, badge: id as string } } : null),
+  /** Tocar una puesta la saca. La primera es la principal; las demás van al lado, mientras haya lugar. */
+  insignia(game, { id }) {
+    if (id === '') return { game: { ...game, badge: '', pins: [] } }
+    if (!ownsBadge(game, id)) return null
+    const worn = [game.badge, ...game.pins].filter(Boolean)
+    const next = worn.includes(id) ? worn.filter(b => b !== id) : [...worn, id]
+    return next.length > pinRoom(game) ? null : { game: { ...game, badge: next[0] ?? '', pins: next.slice(1) } }
+  },
   comprarFondo: (game, { id }) => some(buyBack(game, id)),
   comprarAnimacion: (game, { id }) => some(buyDance(game, id)),
   animacion: (game, { id }) => (id === '' || game.dances.includes(id as string) ? { game: { ...game, dance: id as string } } : null),
@@ -347,9 +378,13 @@ function chancesOf(before: Game, done: Done, act: string, args: Record<string, u
   const sunset = isSummer(party)
   if (relic && sunset && act === 'ola' && done.over && done.wave) out.push([relic, 0, 0.35])
   if (relic && sunset && act === 'trago' && isColorSip(args.id)) out.push([relic, 1, 0.35])
-  if (relic && !sunset && fighting) out.push([relic, 0, fighting === 'cazar' ? 0.02 : 0.1])
-  if (relic && !sunset && act === 'trabajar') out.push([relic, 1, 0.05])
-  if (relic && !sunset && act === 'fiesta') out.push([relic, 2, 0.35])
+  if (relic && act === 'compartirAmor') out.push([relic, 0, 0.15])
+  if (relic && act === 'conejo' && done.tamed) out.push([relic, 0, 0.35])
+  if (relic && act === 'bu' && done.scared) out.push([relic, 0, 0.25])
+  if (relic && act === 'maquina') out.push([relic, 1, done.best ? 1 : done.pay ? 0.25 : 0.05])
+  if (relic && act === 'frenar' && done.over) out.push([relic, 1, 0.15 + 0.15 * done.hits])
+  if (relic && act === 'dios') out.push([relic, 2, 1])
+  if (relic && !sunset && party.id !== 'pascua' && act === 'fiesta') out.push([relic, 2, 0.35])
   if (fighting && (here === 3 || here === 5)) out.push(fighting === 'cazar' ? ['galera', 0, 0.03] : ['galera', 1, 0.12])
   if (fighting === 'aventura' && here >= 11 && here <= 15) out.push(['maestra', 1, 0.06])
   if (fighting === 'aventura' && here > 15) out.push(['bolsillo', 4, 0.06])
@@ -408,7 +443,7 @@ function noted(done: Done | null, act: string, args: Record<string, unknown>, no
   if (act === 'cocinar' || act === 'alquimia' || act === 'encantar') game = tally(game, act)
   if (act === 'alquimia') most('coctel', Object.keys(game.brews).filter(id => isBrew(id) && game.brews[id]! > now).length)
   if (act === 'encantar') most('encanto', Math.max(...(['espada', 'armadura'] as const).map(slot => ENCHANTS[game.enchant[slot] - 1]?.[1] ?? 0)))
-  if (act === 'abrir' && (args.box === 'caja5' || args.box === 'caja6')) game = tally(game, 'cajaAlta')
+  if (act === 'abrir' && (args.box === 'caja5' || args.box === 'caja6' || args.box === 'caja7')) game = tally(game, 'cajaAlta')
   if (act === 'cazar' || act === 'aventura') {
     if (done.lost === 0) game = tally(game, 'ileso')
     if (game.life > 0 && game.life < 0.1 * maxLife(game)) game = tally(game, 'pelito')
@@ -432,9 +467,9 @@ function foraged(done: Done | null, act: string, args: Record<string, unknown>, 
   const chance = !done || done.died ? 0 : act === 'trabajar' && args.job === 'recoger' ? 0.08 : act === 'cazar' ? 0.003 : act === 'aventura' ? 0.03 : 0
   return done && chance && done.game.horse && random() < chance ? { ...done, berry: 1, game: { ...done.game, berries: done.game.berries + 1 } } : done
 }
-/** En verano: palmeras, babas, los anteojos y las tareas. */
+/** En verano: palmeras, babas, los anteojos y las tareas. En las otras fiestas completas, lo de cada una. */
 function basked(done: Done | null, act: string, args: Record<string, unknown>, now: number, random: () => number): Done | null {
-  const more = done && !done.died && (act !== 'contestar' || done.won) ? sunny(done.game, act, args, now, random) : null
+  const more = done && !done.died && (act !== 'contestar' || done.won) ? sunny(done.game, act, args, now, random) ?? lucky(done.game, act, args, now, random) : null
   return more ? { ...done, ...more } : done
 }
 export const likeOf = (act: string) => (act === 'cazarJuntos' ? 'cazar' : act)

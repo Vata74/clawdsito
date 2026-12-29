@@ -1,6 +1,8 @@
 import { scenerySvg, sceneryOf } from './scenery.ts'
-import { BACKS, BADGES, DANCES as NUMBERS, isBack, isDance, ownsBadge } from './flair.ts'
+import { BACKS, BADGES, DANCES as NUMBERS, isBack, isDance, ownsBadge, pinRoom } from './flair.ts'
 import { FEAST_SHOP, feastOf, partyNow } from './feasts.ts'
+import { canFlirt, canRide, fairOf, foeDue, type Luck } from './fairground.ts'
+import { BAT, BLESSINGS, BROOM, BUNNY, CHORES_OF, FOE_PAY, foeAt, FOES, FROM_SIDE, GHOST, isFair, LOVE, ORBS, QUESTS, questReady, REEL, REPLIES, ROUND_EGGS, SIDES, tameChance, taskAt, tasksOf, tasksReady, UP_PRICE, type UpId, upKey, UPS, YOLKS } from './fairs.ts'
 import { canSip, inCocos, MEGA_BOX, type Sun, summerOf } from './beach.ts'
 import { BEACH, type Color, COLORS, GOAL_NAMES, TURTLE, isSummer, PERKS, SIP_NAMES, type SipId, sipKey, SIPS, sunAt, SUNS, sunsOf, sunsReady, SURF, SURFBOARDS, teamDue, TEAM_PRIZE, teamOf, type Trick, trickChance, STUNTS, turtleReady, wavePay } from './summer.ts'
 import { isOddity, ODDITIES } from './odd.ts'
@@ -1983,6 +1985,7 @@ async function trade($: Dollar, act: string, args: Record<string, unknown> = {})
   if (out?.floated) tell($, `Sin gravedad, se le fue de la mochila: ${countOf(out.floated[0], out.floated[1], num(out.floated[1]))}.`)
   if (out?.sun?.baba) tell($, `¡Una baba de verano! +5 cocos y un ${SIPS[out.sun.baba as SipId].label.toLowerCase()} gratis.`)
   if (out?.sun?.mega) tell($, '¡Encontró una palmera MEGA!')
+  for (const { kind, tokens } of (out?.luck ?? []) as Luck[]) { const note = LUCK[kind](tokens)[1]; if (note) tell($, note) }
   if (out?.berry) tell($, 'Encontró una baya épica, para el caballo.')
   if (playError && act !== 'respuesta') tell($, playError)
   if (out?.event && isEvent(out.event)) {
@@ -2045,6 +2048,12 @@ const foundBits = (found?: Found): Bit[] => !found ? [] : [
   ...(found.gift === null ? [] : [[`+1 ${PRESENTS[found.gift]!.toLowerCase()}`, 'cosa'] as Bit]),
   [`+${found.copos} ${found.copos === 1 ? 'copo' : 'copos'}`, 'xp'],
 ]
+/** What a feast can leave besides its tokens, as a bit and, when it is worth a word, as a note. */
+const LUCK: Record<Luck['kind'], (n: number) => [string, string]> = {
+  loba: n => [`Lobo rosa: +${n} corazones`, `¡Un lobo rosa! +${n} corazones.`], conejo: () => ['Apareció un conejo', '¡Apareció un conejo! Está en la fiesta, en Jugar: hay que ganarse su confianza.'],
+  despierta: n => [`Calabaza despierta: +${n} calabazas`, `¡Una calabaza despierta! +${n} calabazas.`], redondo: () => ['+1 huevo redondo', '¡Un huevo redondo! Con siete se llama al dios conejo.'],
+  zanahoria: () => ['+1 zanahoria arcoíris', ''], rosa: () => ['+1 huevo rosa', ''], alma: () => ['+1 alma', ''], orbe: () => ['+1 orbe', ''], campana: () => ['+1 campana', ''],
+}
 /** What a feast added: its tokens, and in summer palms and slime. */
 const partyBits = (out: Done): Bit[] => {
   const token = partyNow(clockNow())?.token
@@ -2052,6 +2061,7 @@ const partyBits = (out: Done): Bit[] => {
   return [
     ...(out.tokens && token ? [[`+${out.tokens} ${token[out.tokens === 1 ? 0 : 1]}`, 'xp'] as Bit] : []), ...(sun?.palmas ? [[`+${sun.palmas} ${sun.palmas === 1 ? 'palmera' : 'palmeras'}`, 'cosa'] as Bit] : []),
     ...(sun?.mega ? [['+1 palmera MEGA', 'cosa'] as Bit] : []), ...(sun?.baba ? [['Baba de verano: +5 cocos', 'cosa'] as Bit] : []), ...(sun?.healed ? [['Lo curaron los anteojos', 'vida'] as Bit] : []),
+    ...((out.luck ?? []) as Luck[]).map(({ kind, tokens }) => [LUCK[kind](tokens)[0], 'cosa'] as Bit),
   ]
 }
 const foundText = (found?: Found) => found && found.gift !== null ? ` +1 ${PRESENTS[found.gift]!.toLowerCase()}` : ''
@@ -2136,10 +2146,10 @@ async function goDungeon($: Dollar, deep = false) {
   if (await trade($, 'entrar', deep ? { deep } : {})) { bagTab = 'jugar'; say($, `¡es ${dungeonOf(game.fight!.dungeon)!.name}!`, '#efb154', 4000) }
 }
 
-async function goStrike($: Dollar, move: Move) {
+async function goStrike($: Dollar, move: Move | 'coquetear') {
   await syncClock($)
   if (busyFighting(clockNow())) return
-  const turn = await trade($, 'golpe', { move })
+  const turn = await (move === 'coquetear' ? trade($, 'coquetear') : trade($, 'golpe', { move }))
   if (!turn) return
   const { end, text, coins } = turn
   const dungeon = dungeonOf(turn.dungeon)!
@@ -2481,7 +2491,7 @@ function eventsMoved($: Dollar, before: Crew | null, old: Seen, level: number) {
   for (const x of crew!.eventsOver) {
     if (x.id <= (isMeet(x.kind) ? old.meet : old.event)) continue
     const { label, icon } = EVENTS[x.kind]
-    const bits = [coinsBit(x.coins), ...itemBits(x.items), x.levels > 0 && (['+1 nivel', 'xp'] as Bit), x.epic > 0 && ([`+${x.epic} épicas`, 'cosa'] as Bit), x.cocos > 0 && ([`+${x.cocos} cocos`, 'xp'] as Bit), x.beach > 0 && ([`10% más de todo por ${x.beach} horas`, 'cosa'] as Bit)]
+    const bits = [coinsBit(x.coins), ...itemBits(x.items), x.levels > 0 && (['+1 nivel', 'xp'] as Bit), x.epic > 0 && ([`+${x.epic} épicas`, 'cosa'] as Bit), x.cocos > 0 && ([`+${x.cocos} cocos`, 'xp'] as Bit), x.beach > 0 && ([`10% más de todo por ${x.beach} horas`, 'cosa'] as Bit), x.eggs > 0 && ([`+${x.eggs} huevos`, 'xp'] as Bit), x.gold > 0 && ([`+${x.gold} ${x.gold === 1 ? 'huevo dorado' : 'huevos dorados'}`, 'cosa'] as Bit)]
     const got = bits.filter(b => b !== false).map(b => (b as Bit)[0]).join(', ')
     const many = x.people > 1 ? `, entre ${x.people}` : ''
     const good = x.won || x.coins > 0 || x.cocos > 0
@@ -2630,6 +2640,20 @@ async function goBeach($: Dollar, act: string, args: Record<string, unknown>, te
   if (out.joined) tell($, `Esta semana juega para el equipo ${out.joined}: ${PERKS[out.joined as Color]}.`)
   react($, act === 'tortuga' || out.won ? or('confettiCine', 'startHop') : 'startHop')
   if (act === 'colores') tell($, out.won ? `¡Ganó tu equipo! +${out.megas} palmeras MEGA, ${out.epic} épicas y la insignia Rey de la playa.` : `Esta vez no ganó tu equipo. +${out.megas} palmera MEGA y ${out.epic} épicas.`)
+  kick($)
+}
+/** What the last thing of the feast left, said on its page until the next one. */
+let fairSaid: { at: string; text: string } = { at: '', text: '' }
+/** Any play of Valentine's, Easter or Halloween: what it was, what it left, and what is said of it. */
+async function goFair($: Dollar, act: string, args: Record<string, unknown>, picture: string, tale: (out: Done) => { text: string; note?: string; bits?: (Bit | false)[]; good?: boolean }) {
+  await syncClock($)
+  const out = await trade($, act, args)
+  if (!out) return
+  const { text, note, bits = [], good = true } = tale(out)
+  if (text) void jot($, 'premio', text, bits, picture)
+  fairSaid = { at: act, text: note ?? '' }
+  const big = act === 'mascotaFiesta' || act === 'dios' || act === 'cobrarJefe' || out.best || out.tamed
+  react($, !good ? 'Dizzy' : big ? or('confettiCine', 'startHop') : 'startHop')
   kick($)
 }
 async function goFeast($: Dollar, id: string, label: string) {
@@ -4299,6 +4323,7 @@ export const register: Register = on => {
           {text !== '' && <Text>{text}</Text>}
           {title('Elegí un golpe', busyFighting(now) ? 'Peleando…' : '')}
           {card(...dungeon.moves.map((move, n) => row('', MOVES[move].label, busyFighting(now) ? null : button(move, 'Usar', () => goStrike($, move), n === 0), stack(dim(moveText(move)), dim(oddsText(MOVES[move].chance))))))}
+          {partyNow(now)?.id === 'amor' && i < LOVE.flirtTop && card(row('corazon', 'Coquetearle', canFlirt(game, now) && !busyFighting(now) ? button('coquetear', `${LOVE.flirt} corazones`, () => goStrike($, 'coquetear')) : dim(`${LOVE.flirt} corazones`), 'Siete de cada diez veces lo deja pasar, y no gasta la espera. Si no le gusta, cae'))}
           {dim(isAbyssal(i) ? 'Si pierde, queda con 1 de vida.' : 'Si pierde, queda con 1 de vida y la llave se gasta igual.')}
         </Box>
       )
@@ -4727,8 +4752,8 @@ export const register: Register = on => {
       const own = all.filter(([id]) => ownsBadge(game, id))
       return (
         <Box flexDirection="column" rowGap={1}>
-          {dim('Se ve al lado del nombre, también en el menú de tus amigos.')}
-          {own.length > 0 && card(...own.map(([id, b]) => row(b.icon, b.label, button(`insignia-${id}`, game.badge === id ? 'Sacar' : 'Usar', () => trade($, 'insignia', { id: game.badge === id ? '' : id }), game.badge === id))))}
+          {dim(`Se ven al lado del nombre, también en el menú de tus amigos. Podés usar hasta ${pinRoom(game)}${pinRoom(game) < 5 ? '; con un caballo de rango 10, 5' : ''}.`)}
+          {own.length > 0 && card(...own.map(([id, b]) => row(b.icon, b.label, (worn => worn.includes(id) || worn.length < pinRoom(game) ? button(`insignia-${id}`, worn.includes(id) ? 'Sacar' : 'Usar', () => trade($, 'insignia', { id }), worn.includes(id)) : null)([game.badge, ...game.pins].filter(Boolean)))))}
           {own.length < all.length && title('Por ganar', `${own.length} de ${all.length}`)}
           {own.length < all.length && card(...all.filter(([id]) => !ownsBadge(game, id)).map(([, b]) => row(b.icon, b.label, null, b.how)))}
         </Box>
@@ -4765,7 +4790,7 @@ export const register: Register = on => {
                 const got = out ? listItems(out.items) : ''
                 await celebrate($, Promise.resolve(out), () => `+${got}`)
                 if (out && got) void jot($, 'premio', nameOfItem(item), [coinsBit(out.coins ?? 0), ...itemBits(out.items)], item)
-                if (got) tell($, `En la ${nameOfItem(item).toLowerCase()} había ${got}.`)
+                if (got) tell($, `En la ${nameOfItem(item).toLowerCase()} había ${got}.${out!.capsule ? ' ¡Y una cápsula del tiempo! Un viaje más, sin empezar de nuevo.' : ''}`)
               }, true), boxText(box))
             }))}
           </Box>
@@ -5808,11 +5833,11 @@ export const register: Register = on => {
       card(...WISHES.map(w => row(w.icon, w.label, game.wishes ? button(`deseo-${w.id}`, 'Pedir', () => goWish($, w.id)) : null, `${String(Math.round(1000 * w.chance) / 10).replace('.', ',')}% de chance`))),
     )
     const party = partyNow(now)
-    const relicRow = () => { const id = party && feastRelic(party.id); return id && card(row(id, RELICS[id].label, hasRelic(game, id) ? good('Armado') : <Text weight="semibold">{`${partsOf(game, id)}/${RELICS[id].parts.length}`}</Text>, `${RELICS[id].gives}. ${summer ? 'Las piezas salen al pasar las tres olas y con los tragos de colores' : `Las piezas salen peleando, trabajando y cambiando ${party!.token[1]}`}`)) }
+    const relicRow = () => { const id = party && feastRelic(party.id); return id && card(row(id, RELICS[id].label, hasRelic(game, id) ? good('Armado') : <Text weight="semibold">{`${partsOf(game, id)}/${RELICS[id].parts.length}`}</Text>, `${RELICS[id].gives}. ${summer ? 'Las piezas salen al pasar las tres olas y con los tragos de colores' : `Las piezas: ${RELICS[id].parts.map(p => p[0]!.toLowerCase() + p.slice(1)).join(', ')}`}`)) }
     const feastShop = () => {
       const feast = feastOf(game, party!)
       const many = party!.token[1]
-      return stack2(title('Cambiar'), card(...FEAST_SHOP.filter(it => !(summer && it.pet)).map(it => row(it.badge ? party!.icon : it.pet ? party!.pet : it.icon, it.pet ? PETS[party!.pet].label : it.label, (it.badge && game.parties.includes(party!.id)) || (feast.got[it.id] ?? 0) >= it.most ? good('✓ Listo') : buyFeast(game, it.id, now) ? button(`fiesta-${it.id}`, `${feastPrice(game, it.price, now)} ${many}`, () => goFeast($, it.id, it.pet ? PETS[party!.pet].label : it.label)) : dim(`${feastPrice(game, it.price, now)} ${many}`), it.pet ? `${infoOf(party!.pet).gift}: ${infoOf(party!.pet).gives}` : it.most > 1 ? `${feast.got[it.id] ?? 0} de ${it.most}` : 'Una sola vez'))))
+      return stack2(title('Cambiar'), card(...FEAST_SHOP.filter(it => !((summer || isFair(party!.id)) && it.pet)).map(it => row(it.badge ? party!.icon : it.pet ? party!.pet : it.icon, it.pet ? PETS[party!.pet].label : it.label, (it.badge && game.parties.includes(party!.id)) || (feast.got[it.id] ?? 0) >= it.most ? good('✓ Listo') : buyFeast(game, it.id, now) ? button(`fiesta-${it.id}`, `${feastPrice(game, it.price, now)} ${many}`, () => goFeast($, it.id, it.pet ? PETS[party!.pet].label : it.label)) : dim(`${feastPrice(game, it.price, now)} ${many}`), it.pet ? `${infoOf(party!.pet).gift}: ${infoOf(party!.pet).gives}` : it.most > 1 ? `${feast.got[it.id] ?? 0} de ${it.most}` : 'Una sola vez'))))
     }
     const summer = summerOf(game, now)
     /** Drinks in use, and how long each has left. */
@@ -5880,6 +5905,110 @@ export const register: Register = on => {
         wishCards(),
       )
     }
+    const fair = fairOf(game, now)
+    /** Valentine's, Easter and Halloween: each with its own game first, then what the three share. */
+    const fairPage = () => {
+      const { f, tokens } = fair!
+      const many = party!.token[1]
+      const has = (what: string) => f.n[what] ?? 0
+      const said = (...acts: string[]) => fairSaid.text !== '' && acts.includes(fairSaid.at) ? <Text>{fairSaid.text}</Text> : null
+      const pays = (n: number): Bit | false => n > 0 && [`+${num(n)} ${party!.token[n === 1 ? 0 : 1]}`, 'xp']
+      const part = (at: string, n: number) => <Text weight="semibold">{`${at}/${n}`}</Text>
+      const mates = crew ? ranking(crew).filter(p => p.id !== crew!.me) : []
+      const c = tasksOf(f, now)
+      const ready = tasksReady(f, now)
+      const tasks = (span: 'd' | 'w') => Object.entries(CHORES_OF[f.id]).filter(([, t]) => t.span === span).map(([id, t]) => row('mision', t.text, c.paid.includes(id) ? good('✓ Cobrada') : part(num(taskAt(c, t)), t.n), `${t.pay} ${many}`))
+      const up = UPS[f.id]
+      const left = (id: UpId) => (game.brews[upKey(id)] ?? 0) - now
+
+      const love = () => stack2(
+        title('Compartir amor', 'Pide una poción'),
+        said('compartirAmor', 'fichaAmor'),
+        card(
+          ...mates.map(p => row(friendFace(p.id, 30), p.nick, game.potions ? action('compartir', `amor-${p.id}`, 'Compartir', () => goFair($, 'compartirAmor', { other: p.id }, 'corazon', out => ({ text: `Compartió amor con ${p.nick}`, bits: [pays(out.hearts)], note: `+${out.hearts} corazones, y ${LOVE.other} para ${p.nick}.` })), true) : dim('Falta una poción'), p.wed === 'si' ? `${LOVE.spouse} corazones, por ser tu pareja` : `${LOVE.friend} corazones`)),
+          row('corazon', 'Mimarse un rato', game.potions ? action('compartir', 'amor-solo', 'Compartir', () => goFair($, 'compartirAmor', {}, 'corazon', out => ({ text: 'Se mimó un rato', bits: [pays(out.hearts)], note: `+${out.hearts} corazones.` }))) : dim('Falta una poción'), `${LOVE.alone} corazones, sin compañía`),
+        ),
+        has('ficha') > 0 && callCard(row('fichaamor', 'Ficha de amor', null, 'Se abre con un amigo: 15 épicas, 80 galletitas, 3 cajas extremas, y deja listos la arena, el calabozo y el caballo'),
+          mates.length ? line(...mates.slice(0, 6).map(p => button(`ficha-${p.id}`, p.nick, () => goFair($, 'fichaAmor', { other: p.id }, 'fichaamor', () => ({ text: `Abrió la ficha de amor con ${p.nick}`, bits: [['+15 épicas', 'cosa'], ...itemBits({ caja4: 3 })], note: `La abrió con ${p.nick}, que también se lleva algo.` }))))) : dim('Agregá a un amigo para abrirla.')),
+        reels(),
+        dim(`Cazando puede aparecer un lobo rosa, que deja ${LOVE.wolfPay} corazones. Y a los primeros nueve dragones se les puede coquetear, en plena pelea.`),
+      )
+      const reels = () => stack2(
+        title('La máquina', 'Tres dibujos'),
+        said('maquina'),
+        card(row('maquina', 'Tirar de la palanca', tokens >= REEL.cost ? action('maquina', 'maquina', `${REEL.cost} ${many}`, () => goFair($, 'maquina', {}, 'maquina', out => ({ text: out.pay ? 'Ganó en la máquina' : 'Perdió en la máquina', bits: [pays(out.pay), out.best && ['+1 caja épica', 'cosa']], good: out.pay > 0, note: out.best ? `¡Tres iguales! +${out.pay} ${many} y una caja épica.` : out.pay ? `Salieron dos iguales: +${out.pay} ${many}.` : 'No salió nada.' }))) : dim(`${REEL.cost} ${many}`), `Tres iguales pagan ${REEL.odds[0][1]} ${many} y una caja épica`)),
+      )
+      const eggs = () => {
+        const b = f.bunny
+        const pet = (how: string) => () => goFair($, 'conejo', { how }, 'conejo', out => out.tamed === undefined ? { text: '' } : out.tamed ? { text: 'Domó un conejo', bits: [pays(out.tokens), ['+1 huevo dorado', 'cosa'], ['+2 huevos rosas', 'cosa'], out.horn && ['+1 invocador', 'cosa']], note: `¡Se hizo amigo! +${out.tokens} huevos, un huevo dorado y dos rosas.${out.horn ? ' Era un falso conejo dorado: dejó un invocador.' : ''}` } : { text: 'Se le escapó un conejo', good: false, note: 'Se asustó y se fue. Ya va a aparecer otro.' })
+        return stack2(
+          title('El conejo', b ? `Le ${b.left === 1 ? 'queda' : 'quedan'} ${b.left} ${b.left === 1 ? 'mimo' : 'mimos'} de paciencia` : ''),
+          said('conejo'),
+          b ? callCard(row('conejo', 'Un conejo te mira', null, `Se deja ${Math.round(100 * tameChance(b))}% de las veces`), meter('Hambre', b.hunger, 100, `${b.hunger}/100`, '#efb154'), meter('Felicidad', b.joy, 100, `${b.joy}/100`, '#c46685'),
+            line(b.left > 0 && button('conejo-comer', 'Alimentar', pet('alimentar')), b.left > 0 && button('conejo-mimar', 'Acariciar', pet('acariciar')), button('conejo-domar', 'Domar', pet('domar'), true)), dim(`Cada mimo que sobra suma ${BUNNY.spare} huevos.`))
+            : card(row('conejo', 'No hay ninguno cerca', null, 'Aparecen al cazar'), row('arcoiris', `Zanahorias arcoíris (${has('zanahorias')}/${BUNNY.carrots})`, null, 'Salen de la huerta, y hacen que aparezca más seguido')),
+          title('El dios conejo', has('redondos') < ROUND_EGGS.need ? `${has('redondos')} de ${ROUND_EGGS.need} huevos redondos` : 'Elegí un deseo'),
+          said('dios'),
+          card(...(has('redondos') >= ROUND_EGGS.need ? BLESSINGS.map((w, i) => row(w.icon, w.label, button(`dios-${i}`, 'Pedir', () => goFair($, 'dios', { i }, 'huevoredondo', () => ({ text: `El dios conejo le dio ${w.label}`, note: 'Deseo cumplido, y una semana de bendición.' })), true))) : [row('huevoredondo', 'Se lo llama con siete', null, 'Salen al cazar. Cumple un deseo')]),
+            row(UPS.bendicion.icon, UPS.bendicion.label, left('bendicion') > 0 ? good(clock(left('bendicion'))) : null, `${UPS.bendicion.about}, por 7 días`)),
+          has('cuadrados') > 0 && stack2(title('Huevo cuadrado', 'Elegí la yema'), card(...YOLKS.map(id => row(UPS[id].icon, UPS[id].label, button(`yema-${id}`, 'Comer', () => goFair($, 'huevoCuadrado', { id }, 'huevocuadrado', () => ({ text: UPS[id].label }))), `${UPS[id].about}, por ${UPS[id].ms / 3_600_000} horas`)))),
+          account && title('El jefe conejo', 'Con amigos'),
+          account && card(row('invocador', `Invocadores (${has('invocadores')})`, has('invocadores') && mates.length ? button('invocar-conejo', 'Llamarlo', () => goFair($, 'provocar', { kind: 'conejo' }, 'conejogigante', () => ({ text: 'Llamó al jefe conejo' })), true) : null, 'Los dejan los falsos conejos dorados. Cuantos más vayan, más fácil: hasta 2 huevos dorados para cada uno')),
+          reels(),
+        )
+      }
+      const witch = () => stack2(
+        title('Asustar', 'Cada 2 horas'),
+        said('bu'),
+        card(row('alma', 'Decir ¡bú!', action('bu', 'bu', '¡Bú!', () => goFair($, 'bu', {}, 'alma', out => out.scared ? { text: 'Asustó a alguien', bits: [pays(out.tokens), out.potion && ['+1 poción dormilona', 'cosa'], out.broom && ['+1 escoba sospechosa', 'cosa']], note: `¡Qué susto! +${out.tokens} calabazas${out.potion ? ', una poción dormilona' : ''}${out.broom ? ', una escoba sospechosa' : ''}.` } : { text: 'No asustó a nadie', good: false, note: 'Se rieron de él.' }), true), 'Siete de cada diez veces sale bien')),
+        title('El murciélago calabaza', f.bat ? `Vuelo ${f.bat.step + 1} de ${BAT.rounds}` : ''),
+        said('frenar'),
+        f.bat ? callCard(row('murcielago', FROM_SIDE[f.bat.side], null), line(...SIDES.map(side => button(`frenar-${side}`, REPLIES[side], () => goFair($, 'frenar', { side }, 'murcielago', out => out.over ? { text: `Frenó ${out.hits} de ${BAT.rounds} vuelos del murciélago`, bits: [pays(out.tokens), out.box && ['+1 caja épica', 'cosa']], good: out.hits > 0, note: `${out.hit ? '¡Frenado!' : 'Le dio.'} En total, ${out.hits} de ${BAT.rounds}: +${out.tokens} calabazas${out.box ? ' y una caja épica' : ''}.` } : { text: '', good: out.hit, note: out.hit ? '¡Frenado!' : 'Por ahí no era: le dio.' })))))
+          : card(row('orbe', `Orbes (${has('orbes')})`, has('orbes') >= ORBS.need ? button('pergamino', 'Hacer pergamino', () => goFair($, 'pergamino', {}, 'pergamino', () => ({ text: 'Leyó un pergamino', note: '' })), true) : <Text weight="semibold">{`${has('orbes')}/${ORBS.need}`}</Text>, 'Salen en la aventura. Un pergamino llama al murciélago'), row('campana', `Campanas de caramelo (${has('campanas')}/${ORBS.bells})`, null, 'Salen trabajando. Cada una suma 1% de chance de orbe')),
+        f.bat && dim('De frente, bazuca. Por la izquierda, calabaza. Por la derecha, atacar. Por atrás, esquivar.'),
+        title('Cosas raras'),
+        said('dormilona', 'escoba', 'disfrazCaballo'),
+        card(
+          row('dormilona', `Poción dormilona (${has('dormilonas')})`, has('dormilonas') ? button('dormilona', 'Tomar', () => goFair($, 'dormilona', {}, 'dormilona', () => ({ text: 'Durmió una siesta', note: 'Todas las esperas se adelantaron una hora.' }))) : null, 'Adelanta una hora todas las esperas'),
+          row('escoba', `Escoba sospechosa (${has('escobas')})`, has('escobas') && canRide(game) ? button('escoba', 'Volar', () => goFair($, 'escoba', {}, 'escoba', out => ({ text: out.up ? `Voló al área ${game.area}` : 'La escoba se rompió', good: out.up > 0, note: out.up ? `¡Voló hasta el área ${game.area}!` : 'Se rompió al despegar.' }))) : null, `Casi siempre lo lleva al área siguiente, sin dragón. Hasta el área ${BROOM.top}`),
+          row('poni', 'Disfrazar el caballo de fantasma', has('fantasma') ? good('✓ Listo') : game.horse && tokens >= GHOST ? button('fantasma', `${GHOST} calabazas`, () => goFair($, 'disfrazCaballo', {}, 'poni', () => ({ text: 'Disfrazó el caballo de fantasma' }))) : dim(game.horse ? `${GHOST} calabazas` : 'Falta un caballo'), 'Los sustos dan 30% más, y hay más orbes'),
+        ),
+      )
+      const boss = FOES[f.id]
+      const foeCard = () => {
+        if (!boss || !crew || !account) return null
+        const at = foeAt(boss.life, crew.foe)
+        const due = foeDue(f, crew.foe)
+        const mine = has(boss.shot)
+        return stack2(
+          title(boss.label, 'Entre todos'),
+          due > 0 && callCard(row(boss.icon, due === 1 ? '¡Cayó!' : `¡Cayó ${due} veces!`, button('cobrar-jefe', 'Cobrar', () => goFair($, 'cobrarJefe', {}, boss.icon, out => ({ text: `Venció a ${boss.label.replace(/^El /, 'el ').replace(/^La /, 'la ')}`, bits: [pays(out.tokens), [`+${out.epic} épicas`, 'cosa'], ...itemBits({ caja3: out.boxes })] })), true), `${due * FOE_PAY.tokens} ${many}, ${due * FOE_PAY.epic} épicas y ${due === 1 ? 'una caja épica' : `${due} cajas épicas`}`)),
+          card(row(boss.icon, `Vuelta ${at.round + 1}`, null, 'Le tiran todos los que juegan. Cada vez que cae, vuelve'), meter('Vida', at.hp, boss.life, `${at.hp}/${boss.life}`, '#c46685'),
+            row(boss.shot === 'almas' ? 'alma' : 'huevorosa', `Tenés ${num(mine)} ${boss.ammo[mine === 1 ? 0 : 1]}`, mine ? button('tirar', 'Tirar todo', async () => { await goFair($, 'tirar', {}, boss.icon, out => ({ text: `Le tiró ${out.hit} ${boss.ammo[out.hit === 1 ? 0 : 1]} al jefe` })); void readCrew($) }, true) : null, f.id === 'pascua' ? 'Salen en la aventura, entrenando y domando conejos' : 'Salen al cazar, pescar y entrenar')),
+        )
+      }
+      return stack2(
+        title(party!.label, `Termina en ${clock(party!.ends - now)}`),
+        card(row(party!.icon, `Tenés ${num(tokens)} ${party!.token[tokens === 1 ? 0 : 1]}`, null, 'Salen jugando a todo')),
+        ready.length > 0 && callCard(row('mision', ready.length === 1 ? 'Una tarea lista' : `${ready.length} tareas listas`, button('cobrar-tareas', 'Cobrar', () => goFair($, 'tareasFiesta', {}, 'mision', out => ({ text: 'Tareas de la fiesta', bits: [pays(out.tokens), out.square && ['+1 huevo cuadrado', 'cosa']] })), true))),
+        f.id === 'amor' ? love() : f.id === 'pascua' ? eggs() : witch(),
+        foeCard(),
+        title(up.label, left(f.id) > 0 ? `Le quedan ${clock(left(f.id))}` : ''),
+        card(row(up.icon, `Por ${up.ms / 3_600_000} horas`, tokens >= UP_PRICE ? button('refuerzo-fiesta', `${UP_PRICE} ${many}`, () => goFair($, 'refuerzoFiesta', {}, up.icon, () => ({ text: up.label }))) : dim(`${UP_PRICE} ${many}`), up.about)),
+        title('Tareas de hoy'),
+        card(...tasks('d')),
+        title('Tareas de la semana'),
+        card(...tasks('w')),
+        title(PETS[party!.pet].label, f.pet ? 'Ya es tu mascota' : 'Por completar la misión'),
+        card(
+          row(party!.pet, PETS[party!.pet].label, f.pet ? good('✓ Listo') : questReady(f) ? button('mascota-fiesta', 'Adoptar', () => goFair($, 'mascotaFiesta', {}, party!.pet, () => ({ text: `Adoptó ${PETS[party!.pet].one}` })), true) : null, `${infoOf(party!.pet).gift}: ${infoOf(party!.pet).gives}${f.id === 'amor' && !f.pet ? '. Viene con una ficha de amor' : ''}`),
+          ...(f.pet ? [] : Object.entries(QUESTS[f.id]).map(([what, it]) => row('', it.text, (f.made[what] ?? 0) >= it.n ? good('✓ Listo') : part(num(f.made[what] ?? 0), it.n)))),
+        ),
+        relicRow(),
+        feastShop(),
+        wishCards(),
+      )
+    }
     const feastCard = () => {
       if (!party) return game.wishes || wishing(now) ? callCard(row('estrella', 'Deseos', button('ver-fiesta', 'Entrar', () => { bagTab = 'fiesta'; redraw() }, true), game.wishes ? `Tenés ${num(game.wishes)} para pedir` : 'Vienen con el premio diario')) : null
       const { n } = feastOf(game, party)
@@ -5887,12 +6016,15 @@ export const register: Register = on => {
         const news = [summer.s.surf ? `Ola ${summer.s.surf.round + 1} de ${SURF.rounds}` : waitOf(game, 'surf', now) === 0 && 'Se puede surfear', sunsReady(summer.s, now).length > 0 && 'tareas para cobrar', turtleReady(summer.s) && 'la tortuga te espera'].filter(Boolean).join(', ')
         return callCard(row(party.icon, party.label, button('ver-fiesta', 'Entrar', () => { bagTab = 'fiesta'; redraw() }, true), news || `${num(n)} cocos`))
       }
-      return callCard(row(party.icon, party.label, button('ver-fiesta', 'Entrar', () => { bagTab = 'fiesta'; redraw() }, true), `${num(n)} ${party.token[n === 1 ? 0 : 1]}`))
+      const { id, bunny, bat } = fair?.f ?? {}
+      const news = !fair ? '' : [bunny && 'Hay un conejo', bat && 'El murciélago está atacando', id === 'amor' && waitOf(game, 'compartir', now) === 0 && 'se puede compartir amor', id === 'brujas' && waitOf(game, 'bu', now) === 0 && 'se puede asustar', tasksReady(fair.f, now).length > 0 && 'tareas para cobrar', questReady(fair.f) && 'la mascota te espera'].filter(Boolean).join(', ')
+      return callCard(row(party.icon, party.label, button('ver-fiesta', 'Entrar', () => { bagTab = 'fiesta'; redraw() }, true), news ? news[0]!.toUpperCase() + news.slice(1) : `${num(n)} ${party.token[n === 1 ? 0 : 1]}`))
     }
     const feastPage = () => {
       if (!party) return stack2(teamCard(), wishCards(), title('Fiestas'), dim('Ahora no hay ninguna. Son El verano en enero, Los enamorados en febrero, El aniversario en marzo, Pascua, La amistad en julio, Festival del caballo en agosto, La primavera en septiembre, Noche de brujas en octubre y Navidad.'))
       const feast = feastOf(game, party)
       if (summer) return summerPage()
+      if (fair) return fairPage()
       return stack2(
         wishCards(),
         title(party.label, `Termina en ${clock(party.ends - now)}`),
@@ -6279,8 +6411,8 @@ export const register: Register = on => {
             {giftFor === p.id ? giftCard(p) : [
               <Box flexDirection="column" alignItems="center" rowGap="xs">
                 {friendly(p, 88)}
-                <Box flexDirection="row" columnGap={1} alignItems="center">{p.badge && icon(BADGES[p.badge]!.icon, 20)}<Text size="heading" weight="bold">{p.nick}</Text></Box>
-                {p.badge && dim(`Insignia: ${BADGES[p.badge]!.label}`)}
+                <Box flexDirection="row" columnGap={1} alignItems="center">{[p.badge, ...p.pins].filter(Boolean).map(id => icon(BADGES[id]!.icon, 20))}<Text size="heading" weight="bold">{p.nick}</Text></Box>
+                {p.badge && dim(`${p.pins.length ? 'Insignias' : 'Insignia'}: ${[p.badge, ...p.pins].map(id => BADGES[id]!.label).join(', ')}`)}
                 <Text size="footnote" dimColor>{`${p.title ? `${p.title}. ` : ''}Nivel ${p.level}, área ${p.area}${p.travels ? `, ${p.travels} ${p.travels === 1 ? 'viaje' : 'viajes'}` : ''}`}</Text>
                 {p.petTier > 0 && Object.hasOwn(PETS, p.pet) && <Box flexDirection="row" columnGap={1} alignItems="center">{icon(p.pet, 20)}<Text size="footnote" dimColor>{`${PETS[p.pet as PetKind].label} de rango ${p.petTier}`}</Text></Box>}
               </Box>,
@@ -6345,7 +6477,7 @@ export const register: Register = on => {
           <Box flexDirection="row" columnGap={1} alignItems="center">
             {twin()}
             <Box flexDirection="column">
-              <Box flexDirection="row" columnGap={1} alignItems="center"><Text weight="bold" size="heading" color={tint()}>{nameOf()}</Text>{ownsBadge(game, game.badge) && icon(BADGES[game.badge]!.icon, 18)}</Box>
+              <Box flexDirection="row" columnGap={1} alignItems="center"><Text weight="bold" size="heading" color={tint()}>{nameOf()}</Text>{[game.badge, ...game.pins].filter(id => ownsBadge(game, id)).map(id => icon(BADGES[id]!.icon, 18))}</Box>
               {dim(`Nivel ${game.level}, área ${game.area}`)}
               {button('ver-look', 'Personalizar', () => { bagTab = 'look'; $.ui.invalidate('ui.render') }, bagTab === 'look')}
             </Box>

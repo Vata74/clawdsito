@@ -4,6 +4,7 @@
  */
 import { hasRelic, RELIC } from './relics.ts'
 import { sipBoost } from './summer.ts'
+import { upBoost } from './fairs.ts'
 import type { Area, Foe, Items } from './world.ts'
 
 /** Guardar monedas suma experiencia al pelear: hasta `top`, con `per` por área al cuadrado. */
@@ -59,7 +60,7 @@ export const isBrew = (id: unknown): id is Brew => typeof id === 'string' && Obj
 /** Cuánto suman las que están en uso. */
 export function boostOf(game: { brews?: Record<string, number> }, kind: Boost, now: number): number {
   let sum = 0
-  if (now > 0) for (const id in game.brews) if (game.brews[id]! > now) sum += isBrew(id) ? (BREWS[id] as Recipe).gives[kind] ?? 0 : sipBoost(id, kind)
+  if (now > 0) for (const id in game.brews) if (game.brews[id]! > now) sum += isBrew(id) ? (BREWS[id] as Recipe).gives[kind] ?? 0 : sipBoost(id, kind) + upBoost(id, kind)
   return sum
 }
 export const flasksFor = (id: Brew) => (BREWS[id].cost as BrewCost).flasks ?? 1
@@ -153,7 +154,7 @@ export const SUPREME = {
 export type Supreme = keyof typeof SUPREME
 export const isSupreme = (id: unknown): id is Supreme => typeof id === 'string' && Object.hasOwn(SUPREME, id)
 /** Cuántos de cada cosa hacen un punto, como en Epic RPG. Lo que no está no suma. */
-export const SCORE: Items = { rubi: 25, escama: 2, chip: 4, pelo: 5, cuerno: 7, ojo: 10, piel: 20, pan: 25, zanahoria: 30, papa: 35, semilla: 2_500, caja0: 20, caja1: 10, caja2: 7, caja3: 5, caja4: 4 }
+export const SCORE: Items = { rubi: 25, escama: 2, chip: 4, pelo: 5, cuerno: 7, ojo: 10, piel: 20, pan: 25, zanahoria: 30, papa: 35, semilla: 2_500, caja0: 20, caja1: 10, caja2: 7, caja3: 5, caja4: 4, caja5: 1 / 5, caja6: 1 / 50, caja7: 1 / 200 }
 export type TravelGift = keyof typeof TRAVEL_GIFTS
 export const isTravelGift = (gift: unknown): gift is TravelGift => typeof gift === 'string' && Object.hasOwn(TRAVEL_GIFTS, gift)
 

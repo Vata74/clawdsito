@@ -65,6 +65,11 @@ Aparecen al entrenar. Hay lugar para seis, y uno más por cada viaje en el tiemp
 sube mandándolas a aprender o fusionando dos del mismo rango. Además hay doce especiales, que no ocupan lugar: siete se
 consiguen en las fiestas del año, tres en Navidad, una en el vacío y otra con diez viajes en el tiempo.
 
+Tres fiestas se juegan enteras, además del verano y la Navidad. En **Los enamorados** (febrero) se comparte amor con los amigos y
+se le puede coquetear a un dragón. En **Pascua** se doman conejos, se junta para el dios conejo y se llama al jefe conejo. En la
+**Noche de brujas** (octubre) se asusta con «¡bú!», se frena al murciélago calabaza y a veces aparece una escoba. Cada una tiene
+tareas, una misión que da su mascota y, en las dos últimas, un jefe al que le tiran entre todos.
+
 ### Cocina
 
 Desde el área 5, en el Taller, hay quince comidas: suman vida, ataque, defensa o niveles, o dan experiencia a un oficio. Lo que

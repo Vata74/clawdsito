@@ -8,10 +8,43 @@ import { fitMod, fly, GALAXY, gather, GOLD_SHOP, type GoldId, newSpace, openGala
 import { canGive, countsAs, DEEP, depthOf, FAILS, type Gift, isUnsealed, TIRING } from './abyss.ts'
 import { hasRelic, RELIC } from './relics.ts'
 import { dayOf } from './turns.ts'
+import { canTop, TOP } from './game.ts'
+import { dungeonOf } from './dragons.ts'
+import { type Act, clashOn, MECHA, newRematch, REMATCH_PAY } from './rematch.ts'
 import { AREAS } from './world.ts'
 import type { Item, Items } from './world.ts'
 
 const less = (items: Items): Items => Object.fromEntries((Object.entries(items) as [Item, number][]).map(([item, n]) => [item, -n]))
+
+// --- la revancha de la cima ---
+/** Lo que pide el mecha, con lo que tiene. */
+export const mechaNeeds = (game: Game) => ({ top: !!game.done.calabozo16, voids: game.voids >= MECHA.voids, energy: game.abyss.energy >= MECHA.energy, items: has(game, MECHA.items) })
+export function buildMecha(game: Game): Game | null {
+  if (game.mecha || !Object.values(mechaNeeds(game)).every(Boolean)) return null
+  return tally({ ...addItems(game, less(MECHA.items)), mecha: true, abyss: { ...game.abyss, energy: game.abyss.energy - MECHA.energy } }, 'fabricar')
+}
+/** Practicar es gratis y sin mecha: no paga, no gasta y no saca vida. */
+export function startRematch(game: Game, now: number, trial: boolean, random: () => number): Game | null {
+  if (!canTop(game) || game.fight || game.waves || game.hand || game.galaxy?.run || (!trial && (!game.mecha || waitOf(game, 'calabozo', now) > 0))) return null
+  return { ...(trial ? game : rested({ ...game, here: AREAS.length }, 'calabozo', now)), rematch: newRematch(now, trial, random) }
+}
+export function faceMecha(game: Game, move: Act, random: () => number): { game: Game; end: 'sigue' | 'gana' | 'pierde'; text: string; coins: number; epic: number; trial: boolean; first: boolean } | null {
+  const got = game.rematch && clashOn(game.rematch, move, random)
+  if (!got) return null
+  const { rematch, end } = got
+  const out = { end, text: rematch.text, coins: 0, epic: 0, trial: rematch.trial, first: false }
+  if (end === 'sigue') return { ...out, game: { ...game, rematch } }
+  if (rematch.trial) return { ...out, game: { ...game, rematch: null } }
+  if (end === 'pierde') return { ...out, game: { ...game, life: 1, rematch: null } }
+  const first = !game.done.revancha
+  const epic = first ? REMATCH_PAY.first : REMATCH_PAY.epic
+  const [least, most] = dungeonOf(TOP)!.coins
+  const coins = 2 * (least + Math.floor(random() * (most - least + 1)))
+  const won = { ...game, rematch: null, coins: game.coins + coins, epic: game.epic + epic, abyss: { ...game.abyss, jumps: game.abyss.jumps + 1 } }
+  return { ...out, coins, epic, first, game: tally(addItems(won, { [first ? 'caja7' : 'caja5']: 1 }), 'revancha') }
+}
+/** Irse cuenta como perder, salvo de una práctica. */
+export const leaveMecha = (game: Game): Game | null => (game.rematch ? { ...game, rematch: null, ...(game.rematch.trial ? {} : { life: 1 }) } : null)
 
 // --- la GALAXIA ---
 const inSpace = (game: Game, galaxy: Game['galaxy']): Game | null => galaxy && { ...game, galaxy }

@@ -34,6 +34,8 @@ import { giveVoid } from '../hooks/deep.ts'
 import { FOOD_NAMES, FOODS } from '../hooks/kitchen.ts'
 import { BOX_LOOT } from '../hooks/world.ts'
 import { answersOf, type Board, type BoardMove, movesOf, newBoard, roomAfter, SOLO, stepBoard } from '../hooks/boards.ts'
+import { type Act as MechaAct, actsOf, breaks, type Rematch, stageOf, stepTo } from '../hooks/rematch.ts'
+import { rematchLooks } from '../hooks/boardart.ts'
 import { answerOf, lastChance, phaseOf } from '../hooks/summit.ts'
 import { bankBoost, type Brew, BREW_NAMES, type BrewCost, BREWS, flasksFor, lastWave, VOID } from '../hooks/extras.ts'
 import { expect, mock, test } from 'claude-code/testing'
@@ -1164,7 +1166,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 91
+  let build = 92
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -3825,4 +3827,84 @@ test('la caja del vacío, y varias insignias a la vez', () => {
   for (const id of ['onda1', 'onda100', 'onda200']) g = play(g, 'insignia', { id }, 1e12)!.game
   expect([g.badge, g.pins, play(g, 'insignia', { id: 'onda500' }, 1e12), play(g, 'insignia', { id: 'onda1000' }, 1e12)]).toEqual(['onda1', ['onda100', 'onda200'], null, null])
   expect([play(g, 'insignia', { id: 'onda1' }, 1e12)!.game.badge, asGame(g).pins]).toEqual(['onda100', ['onda100', 'onda200']])
+})
+
+// --- la revancha ---
+/** Juega bien: mira lo mismo que ve la persona. */
+const pilot = (r: Rematch): MechaAct => {
+  const at = stageOf(r.hp)
+  const can = actsOf(r)
+  if (at === 0) return r.foe === r.me ? 'sable' : r.foe > r.me ? 'arriba' : 'abajo'
+  if (at === 1) return can.length === 1 ? can[0]! : (['arriba', 'abajo', 'izquierda', 'derecha'] as const).find(way => { const to = stepTo(r.me, way); return to >= 0 && !r.marks.includes(to) && !r.burn.includes(to) && (['arriba', 'abajo', 'izquierda', 'derecha'] as const).some(next => { const b = stepTo(to, next); return b >= 0 && !r.marks.includes(b) }) })!
+  if (at === 2) return breaks(r)
+  if (at === 3) return r.shown ? 'listo' : r.order[r.n]!
+  if (at === 4) return r.aims ? 'cubrirse' : r.n > 6 ? 'canon' : 'cargar'
+  return 'sable'
+}
+const pilotable = () => at(15, { done: { calabozo15: 1, calabozo16: 1 }, voids: 5, abyss: asAbyss({ energy: 3_100, essence: 1 }), items: { ultra: 16, chip: 60 }, life: 300 })
+test('la revancha: se arma el mecha, y bien jugada pasa por las seis fases', () => {
+  const king = pilotable()
+  expect([play(king, 'revancha', {}, NOW), play({ ...king, voids: 4 }, 'armarMecha', {}, NOW), play({ ...king, items: {} }, 'armarMecha', {}, NOW)]).toEqual([null, null, null])
+  const ready = play(king, 'armarMecha', {}, NOW)!.game
+  expect([ready.mecha, ready.abyss.energy, ready.items.ultra, play(ready, 'armarMecha', {}, NOW)]).toEqual([true, 100, 1, null])
+  expect(play({ ...ready, area: 15, travels: 1 }, 'viajeTiempo', {}, NOW)!.game.mecha).toBe(true)
+  const start = play(ready, 'revancha', {}, NOW, dicer(3))!.game
+  expect([waitOf(start, 'calabozo', NOW) > 0, asGame(start).rematch, play(start, 'cazar', {}, NOW), play(start, 'curar', {}, NOW), play(start, 'mecha', { move: 'canon' }, NOW), play(start, 'mecha', { move: 'x' }, NOW)]).toEqual([true, start.rematch, null, null, null, null])
+  expect(arrive(start, start.rematch!.until)).toMatchObject({ rematch: null, life: 1 })
+  expect(play(start, 'dejarMecha', {}, NOW)!.game).toMatchObject({ rematch: null, life: 1 })
+  let wins = 0
+  for (let i = 0; i < 60; i++) {
+    const dice = dicer(i)
+    let g = play(ready, 'revancha', {}, NOW, dice)!.game
+    let end = 'sigue'
+    let armor = 3
+    for (let n = 0; end === 'sigue' && n < 400; n++) {
+      const phase = stageOf(g.rematch!.hp)
+      const turn = play(g, 'mecha', { move: pilot(g.rematch!) }, NOW, dice)!
+      g = turn.game
+      end = turn.end
+      // hasta el cañón, jugando bien no se pierde nada
+      if (g.rematch && phase < 4) { expect(g.rematch.armor).toBe(3); armor = g.rematch.armor }
+    }
+    expect([armor, end === 'sigue']).toEqual([3, false])
+    if (end !== 'gana') { expect([g.life, g.rematch]).toEqual([1, null]); continue }
+    wins++
+    expect([g.abyss.jumps, g.epic - ready.epic, g.items.caja7, g.done.revancha, g.coins > ready.coins]).toEqual([1, 100, 1, 1, true])
+  }
+  expect(wins).toBeGreaterThan(45)
+})
+test('la revancha: cada error gasta blindaje, y la práctica no cuesta ni paga', () => {
+  const king = pilotable()
+  let g = play(king, 'revancha', { trial: true }, NOW, dicer(1))!.game
+  expect([waitOf(g, 'calabozo', NOW), g.rematch!.trial, play({ ...king, done: {} }, 'revancha', { trial: true }, NOW)]).toEqual([0, true, null])
+  g = play(g, 'mecha', { move: 'sable' }, NOW)!.game
+  g = play(g, 'mecha', { move: 'sable' }, NOW)!.game
+  expect(g.rematch!.armor).toBe(1)
+  const lost = play(g, 'mecha', { move: 'sable' }, NOW)!
+  expect([lost.end, lost.trial, lost.game.life, lost.game.rematch, lost.game.coins]).toEqual(['pierde', true, 300, null, king.coins])
+  // el campo se dibuja en las tres primeras fases, y siempre se ve al propio
+  for (const hp of [100, 90, 80]) expect(rematchLooks({ ...g.rematch!, hp, me: 4, foe: 2 })!.cells.filter(c => c.mine).length).toBe(1)
+  expect(rematchLooks({ ...g.rematch!, hp: 60 })).toBe(null)
+})
+test('la revancha en el menú', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, pilotable())
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await say($, 'retos')
+  await bag.press({ key: 'practicar-mecha' })
+  await w.clock.advance(100)
+  expect(s.game.rematch?.trial).toBe(true)
+  expect(!!(await bag.find({ type: 'Text', text: /La revancha \(práctica\)/ }))).toBe(true)
+  await bag.press({ key: `mecha-${pilot(s.game.rematch!)}` })
+  await w.clock.advance(100)
+  expect([s.game.rematch?.turn, s.game.rematch?.armor]).toEqual([2, 3])
+  await bag.press({ key: 'dejar-mecha' })
+  await w.clock.advance(100)
+  expect(s.game.rematch).toBe(null)
+  await bag.press({ key: 'armar-mecha' })
+  await w.clock.advance(100)
+  expect(s.game.mecha).toBe(true)
+  await bag.unmount()
 })

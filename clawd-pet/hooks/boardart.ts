@@ -1,3 +1,4 @@
+import { DUEL, type Rematch, stageOf } from './rematch.ts'
 import { ARENA, LAIR, SOLO, tintOf, TILES, type Board } from './boards.ts'
 /** El tablero de un dragón 11 a 15, entero en una sola imagen. */
 const PX = 30
@@ -5,7 +6,7 @@ const GAP = 2
 const COLOR_FILL = ['#5fae7f', '#9b7bd4', '#8a6242', '#d65f52', '#5b8fd1', '#e39a45', '#e3c94f'] as const
 const TINT_FILL = ['#e3c94f', '#5fae7f', '#d65f52', '#5b8fd1'] as const
 const TILE_ICON = { cura: 'corazon', pincha: 'colmillo', orbe: 'energia', ataque: 'espada' } as const
-type Look = { fill: string; soft: number; icon?: string; mine?: boolean }
+export type Look = { fill: string; soft: number; icon?: string; mine?: boolean }
 /** Lo que hay en cada casilla. */
 export function looksOf(b: Board): { wide: number; cells: Look[] } {
   const kind = SOLO[b.dungeon]
@@ -21,8 +22,8 @@ export function looksOf(b: Board): { wide: number; cells: Look[] } {
   return { wide: kind === 'orbes' ? 3 : 8, cells }
 }
 const sized = (source: string, id: string, size: number) => source.replace('<svg ', `<svg id="${id}" width="${size}" height="${size}" `)
-export function boardSvg(b: Board, me: string, tint: string, icons: Readonly<Record<string, string>>): { source: string; ratio: number } {
-  const { wide, cells } = looksOf(b)
+export const boardSvg = (b: Board, me: string, tint: string, icons: Readonly<Record<string, string>>) => cellsSvg(looksOf(b), me, tint, icons)
+export function cellsSvg({ wide, cells }: { wide: number; cells: readonly Look[] }, me: string, tint: string, icons: Readonly<Record<string, string>>): { source: string; ratio: number } {
   const tall = cells.length / wide
   const [w, h] = [wide * (PX + GAP) + GAP, tall * (PX + GAP) + GAP]
   const used = [...new Set(cells.flatMap(c => (c.icon ? [c.icon] : [])))]
@@ -47,4 +48,25 @@ export const goalOfBoard = (b: Board, attack: number): { label: string; value: n
   if (kind === 'fuego') return { label: `Vida del dragón: ${Math.ceil(b.n / Math.max(1, attack))} ${Math.ceil(b.n / Math.max(1, attack)) === 1 ? 'golpe' : 'golpes'}`, value: b.n, max: ARENA.dragon }
   if (kind === 'orbes') return { label: 'Orbes', value: Math.min(ARENA.orbs, b.n), max: ARENA.orbs }
   return null
+}
+
+/** El campo de la revancha en las tres primeras fases; las demás no tienen. */
+export function rematchLooks(r: Rematch): { wide: number; cells: Look[] } | null {
+  const plain: Look = { fill: '#8a8a92', soft: 0.14 }
+  const at = stageOf(r.hp)
+  if (at === 0) return { wide: 5, cells: Array.from({ length: 5 * DUEL.high }, (_, i): Look => {
+    const [x, high] = [i % 5, DUEL.high - Math.floor(i / 5)]
+    return x === 1 && high === r.me ? { ...plain, mine: true } : x === 3 && high === r.foe ? { fill: '#d65f52', soft: 0.22, icon: 'mecharival' } : plain
+  }) }
+  if (at === 1) return { wide: DUEL.wide, cells: Array.from({ length: DUEL.wide ** 2 }, (_, i): Look => ({
+    ...(r.burn.includes(i) ? { fill: '#d65f52', soft: 0.6, icon: 'fuego' } : r.marks.includes(i) ? { fill: '#efb154', soft: 0.4 } : plain), ...(i === r.me ? { mine: true } : {}),
+  })) }
+  if (at === 2) return { wide: 3, cells: [{ ...plain, mine: true }, plain, { ...(r.shield === 'rojo' ? { fill: '#d65f52', soft: 0.75 } : r.shield === 'azul' ? { fill: '#5b8fd1', soft: 0.75 } : plain), icon: 'mecharival' }] }
+  return null
+}
+export const rematchText = (r: Rematch): string[] => {
+  const looks = rematchLooks(r)
+  if (!looks) return []
+  const { wide, cells } = looks
+  return Array.from({ length: cells.length / wide }, (_, y) => cells.slice(y * wide, (y + 1) * wide).map((c, x) => (c.mine ? 'Yo' : c.icon === 'mecharival' ? 'Él' : c.icon ? '^^' : r.marks.includes(y * wide + x) && stageOf(r.hp) === 1 ? '!!' : '· ')).join(' '))
 }

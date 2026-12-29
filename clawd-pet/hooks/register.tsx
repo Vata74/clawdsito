@@ -17,6 +17,9 @@ import { BALL_STEP, flight, type Throw } from './ball.ts'
 import { FOOD_NAMES, type FoodId, FOODS } from './kitchen.ts'
 import { ALL_BOXES, type BoxId } from './world.ts'
 import { canCook } from './game.ts'
+import { type Act as MechaAct, ACT_NAMES, actsOf, ARROWS, DUEL, MECHA, REMATCH_PAY, STAGES, stageOf, winChance } from './rematch.ts'
+import { cellsSvg, rematchLooks, rematchText } from './boardart.ts'
+import { mechaNeeds } from './deep.ts'
 import { type Feat, FEATS, lastChance, PHASES, phaseOf, SUMMIT } from './summit.ts'
 import { abyssReady, summitNeeds } from './game.ts'
 import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent, isMeet, meetChance, phraseOf, saidRight } from './events.ts'
@@ -2873,6 +2876,42 @@ async function goFace($: Dollar, move: Feat) {
     tell($, summitOver)
   })
 }
+let mechaOver = '' // how the last rematch ended
+let mechaOut = false // asked to leave it, and not sure yet
+async function goRematch($: Dollar, trial = false) {
+  await syncClock($)
+  if (crew?.party) return tell($, 'Ya estás en un grupo para el dragón.')
+  if (!(await trade($, 'revancha', trial ? { trial } : {}))) return
+  mechaOver = ''
+  mechaOut = false
+  bagTab = 'jugar'
+  say($, trial ? 'a practicar' : '¡la revancha!', '#efb154', 4000)
+}
+async function buildIt($: Dollar) {
+  if (!(await trade($, 'armarMecha'))) return
+  void jot($, 'nivel', 'Armó el mecha', [], 'mecha')
+  say($, '¡tengo un mecha!', '#77c3ab', 6000)
+  react($, or('confettiCine', 'startHop'))
+  kick($)
+}
+async function goMecha($: Dollar, move: MechaAct) {
+  await syncClock($)
+  if (busyFighting(clockNow())) return
+  mechaOut = false
+  const turn = await trade($, 'mecha', { move })
+  if (!turn || turn.end === 'sigue') return
+  const { end, text, coins, epic, trial, first } = turn
+  const { name } = dungeonOf(TOP)!
+  const won = end === 'gana'
+  const box = first ? 'una caja del vacío' : 'una caja ultra'
+  mechaOver = trial ? (won ? '¡Ganó la práctica!' : `Perdió la práctica. ${text}`) : won ? `¡Ganó la revancha! +${num(coins)} monedas, +${epic} monedas épicas, un salto épico y ${box}.` : `${name} ganó. ${text}`
+  if (!trial) void jot($, 'dragon', won ? 'Ganó la revancha de la cima' : 'Cayó en la revancha de la cima', won ? [coinsBit(coins), [`+${epic} épicas`, 'cosa'], ['+1 salto épico', 'cosa'], [`+${box}`, 'cosa']] : [['Quedó con 1 de vida', 'vida']], 'mecha')
+  bagTab = 'retos'
+  act($, won ? 'Win_dragon27' : 'Fight_dragon27', won ? or('confettiCine', 'startHop') : 'Dizzy', 'peleando en el mecha…', () => {
+    say($, won ? (trial ? '¡práctica ganada!' : '¡gané la revancha!') : 'uf, me ganó', won ? '#77c3ab' : '#e06c5a', 6000)
+    tell($, mechaOver)
+  })
+}
 let cardTab: 'mano' | 'baraja' | 'album' | 'artefactos' = 'mano'
 let lastHand: { cards: number[]; prize: Won } | null = null // the hand of the day that just ended
 let cardOver = '' // how the last thing done with the cards went
@@ -4358,6 +4397,56 @@ export const register: Register = on => {
         dim(at < 4 ? 'Si se equivoca, pierde.' : at === 4 ? 'Si se equivoca, pierde el turno.' : 'Si no entra, pierde.'),
       )
     }
+    /** The rematch, mecha against mecha. */
+    const rematch = () => {
+      const r = game.rematch!
+      const at = stageOf(r.hp)
+      const stage = STAGES[at]!
+      const can = actsOf(r)
+      const step = (move: MechaAct, main = false, label = ACT_NAMES[move]) => can.includes(move) ? button(`mecha-${move}`, label, () => goMecha($, move), main) : null
+      const fact = (name: string, value: string) => <Box flexDirection="row" justifyContent="space-between"><Text dimColor>{name}</Text><Text weight="semibold">{value}</Text></Box>
+      const looks = rematchLooks(r)
+      const field = () => {
+        if (!looks) return null
+        if (e.surface === 'terminal') return stack(...rematchText(r).map(text => <Text>{text}</Text>))
+        const { Svg } = $.ui.resolve(e)
+        const { source, ratio } = cellsSvg(looks, ICONS.mecha!, tint(), ICONS)
+        const width = at === 2 ? 144 : 190
+        return <Box flexDirection="row" justifyContent="center"><Svg key={`revancha-${r.turn}-${r.until}`} source={anew(source, `revancha-${r.turn}-${r.until}`)} alt={rematchText(r).join('\n')} width={width} height={Math.round(width * ratio)} /></Box>
+      }
+      const cross = () => {
+        const slot = (child: unknown) => <Box width={0} flexGrow={1} flexDirection="column" alignItems="center">{child ?? <Text> </Text>}</Box>
+        const three = (...of: unknown[]) => <Box flexDirection="row" columnGap="xs" alignItems="center">{of.map(slot)}</Box>
+        const [up, left, right, down] = (['arriba', 'izquierda', 'derecha', 'abajo'] as const).map(move => step(move, false, move === 'arriba' ? 'Arriba' : move === 'abajo' ? 'Abajo' : ACT_NAMES[move]))
+        return e.surface !== 'desktop' ? line(up, left, right, down) : <Box flexDirection="column" rowGap="xs">{three(null, up, null)}{three(left, null, right)}{three(null, down, null)}</Box>
+      }
+      return stack2(
+        title(`La revancha${r.trial ? ' (práctica)' : ''}`, `Quedan ${clock(r.until - now)}`),
+        card(
+          meter(`Fase ${at + 1} de ${STAGES.length}: ${stage.name}`, r.hp, DUEL.hp, `${r.hp}/${DUEL.hp}`, '#c46685'),
+          meter('Blindaje', r.armor, DUEL.armor, `${r.armor}/${DUEL.armor}`, r.armor === 1 ? '#e06c5a' : '#77c3ab'),
+          at === 4 && meter('Carga del cañón', r.n, DUEL.heat, `${r.n}/${DUEL.heat}`, '#efb154'),
+        ),
+        field(),
+        r.text !== '' && <Text size="footnote">{r.text}</Text>,
+        card(
+          at === 1 && r.n < DUEL.lasers && fact('Láseres esquivados', `${r.n} de ${DUEL.lasers}`),
+          at === 2 && fact('Turno', String(r.turn)),
+          at === 2 && fact('Escudo', r.shield === 'no' ? 'Ninguno' : r.shield === 'rojo' ? 'Rojo' : 'Azul'),
+          at === 3 && (r.shown ? <Text weight="semibold">{r.order.map(way => ARROWS[way]).join('  ')}</Text> : fact('Paso', `${r.n + 1} de ${r.order.length}`)),
+          at === 4 && fact('El rival', r.aims ? 'Está apuntando' : 'Se repara'),
+          at === 5 && fact('Con este blindaje gana', `${Math.round(100 * winChance(r.armor))}% de las veces`),
+          dim(stage.rule),
+        ),
+        busyFighting(now) ? dim('Peleando…')
+          : (at === 1 && r.n < DUEL.lasers) || (at === 3 && !r.shown) ? cross()
+            : line(...can.map(move => step(move, can.length === 1))),
+        dim('Cada error gasta un blindaje.'),
+        mechaOut && !r.trial ? card(<Text>Si se va, pierde.</Text>, line(button('dejar-mecha', 'Irse igual', () => leaveMechaNow()), button('seguir-mecha', 'Seguir', () => { mechaOut = false; redraw() }, true)))
+          : line(button(r.trial ? 'dejar-mecha' : 'salir-mecha', r.trial ? 'Terminar la práctica' : 'Rendirse', () => { if (r.trial) return leaveMechaNow(); mechaOut = true; redraw() })),
+      )
+    }
+    const leaveMechaNow = async () => { mechaOut = false; mechaOver = ''; if (await trade($, 'dejarMecha')) { bagTab = 'retos'; redraw() } }
     /** The board of a dragon 11 to 15. */
     const board = () => {
       const b = game.board!
@@ -4538,6 +4627,7 @@ export const register: Register = on => {
       if (game.fight) return fight()
       if (game.summit) return summit()
       if (game.board) return board()
+      if (game.rematch) return rematch()
       if (crew?.party?.status === 'pelea') return partyCard(crew.party)
       const hard = (kind: 'cazar' | 'aventura') => hardOn && canHard(game, kind)
       const hunting = tripRange(game, 'cazar', now, hard('cazar'))
@@ -5376,6 +5466,23 @@ export const register: Register = on => {
             ready.cool && dim(`Con ${num(game.cool)} de onda, el último golpe entra ${Math.round(100 * lastChance(game.cool))}% de las veces.`),
             summitOver !== '' && <Text size="footnote">{summitOver}</Text>,
           )}
+          {canTop(game) && title('La revancha', game.done.revancha ? `Ganada ${game.done.revancha} ${game.done.revancha === 1 ? 'vez' : 'veces'}` : 'Mecha contra mecha')}
+          {canTop(game) && (() => {
+            const busyNow = !!(waves || game.fight || game.board || game.hand || game.galaxy?.run)
+            const has = mechaNeeds(game)
+            return card(
+              row('mecharival', top.name, !game.mecha || busyNow ? null : topWait ? dim(`En ${clock(topWait)}`) : button('revancha', 'Pelear', () => goRematch($), true), `Seis fases. Deja un salto épico, ${game.done.revancha ? REMATCH_PAY.epic : REMATCH_PAY.first} monedas épicas y una caja ${game.done.revancha ? 'ultra' : 'del vacío'}`),
+              row('mecha', game.mecha ? 'Tu mecha' : 'Armar el mecha', !game.mecha && Object.values(has).every(Boolean) ? button('armar-mecha', 'Armar', () => buildIt($), true) : game.mecha ? good('✓ Listo') : null, game.mecha ? '' : 'Es para siempre'),
+              !game.mecha && stack(
+                need(has.top, 'Vencer en la cima', ''),
+                need(has.voids, `Llegar al vacío ${MECHA.voids}`, `llegó al ${game.voids}`),
+                need(has.energy, `${num(MECHA.energy)} de energía oscura`, `tenés ${num(game.abyss.energy)}`),
+                need(has.items, `${MECHA.items.ultra} troncos ultra y ${MECHA.items.chip} chips`, `tenés ${num(game.items.ultra ?? 0)} y ${num(game.items.chip ?? 0)}`),
+              ),
+              !busyNow && line(button('practicar-mecha', 'Practicar', () => goRematch($, true))),
+              mechaOver !== '' && <Text size="footnote">{mechaOver}</Text>,
+            )
+          })()}
           {canTop(game) && title('El vacío', `Llegó al ${game.voids} de ${VOIDS}`)}
           {canTop(game) && card(row('vacio', 'Más allá del área 15', button('ver-vacio', 'Entrar', () => { voidSeen = 0; bagTab = 'vacio'; redraw() }, true), 'Se abre entre todos los que juegan, por unos días'))}
           {title('GALAXIA')}

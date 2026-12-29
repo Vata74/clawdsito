@@ -144,6 +144,8 @@ const THINGS = {
   caja3: box('plumLight', 'plum', 'plumDark'), caja4: box('redLight', 'red', 'redDark'), caja5: box('gemLight', 'gem', 'gemDark'), caja6: box('gemLight', 'spark', 'goldDark'), caja7: box('plumLight', 'plumDark', 'coalDark'),
 }
 const ICONS = {
+  mecha: { art: ['...y..y...', '...gggg...', '..gggggG..', '..gbbbbG..', '...gggG...', 'r.gggggG.r', 'rrggyygGrr', 'g..gggG..G', 'g..gGgG..G', '...g..G...', '..rr..RR..'], key: { g: 'metal', G: 'metalDark', b: 'sky', y: 'spark', r: 'orange', R: 'orangeDark' } },
+  mecharival: { art: ['...y..y...', '...gggg...', '..gggggG..', '..gbbbbG..', '...gggG...', 'r.gggggG.r', 'rrggyygGrr', 'g..gggG..G', 'g..gGgG..G', '...g..G...', '..rr..RR..'], key: { g: 'coalLight', G: 'coal', b: 'red', y: 'red', r: 'plum', R: 'plumDark' } },
   llave: { art: ['.www....', 'wg.gG...', 'wg.gGggg', '.ggG.G.G'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark' } },
   jugo: { art: ['.....rr', '....r..', 'llllrll', 'lwggrgl', 'lgggGGl', 'lgggGGl', '.lGGGl.'], key: { r: 'red', l: 'fishLight', w: 'sparkLight', g: 'orange', G: 'orangeDark' } },
   jugomanzana: { art: ['.....rr', '....r..', 'llllrll', 'lwggrgl', 'lgggGGl', 'lgggGGl', '.lGGGl.'], key: { r: 'leaf', l: 'fishLight', w: 'redLight', g: 'red', G: 'redDark' } },
@@ -977,6 +979,8 @@ for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon21`] = { fps:
 // los del vacío: 22 a 26
 const DEEPS = [['plumLight', 'plumDark', 'coalDark', 'gemLight'], ['water', 'waterDark', 'coalDark', 'gem'], ['jellyLight', 'jellyDark', 'coalDark', 'red'], ['gemLight', 'plum', 'plumDark', 'sparkLight'], ['spark', 'coal', 'coalDark', 'orange']]
 DEEPS.forEach((look, i) => { for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon${22 + i}`] = { fps: 12, frames: round(O('dragon', look, 2), kind), blocks: true } })
+// el mecha de la revancha
+for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon27`] = { fps: 12, frames: round(O('golem', ['coalLight', 'coal', 'coalDark', 'red', 'plum']), kind), blocks: true }
 for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_rival`] = { fps: 12, frames: kind === 'Fight' ? beaten() : round(rival, kind), blocks: true }
 CLIPS.Lost = { fps: 12, frames: lost(), blocks: true }
 const WHERE = { tronco: GROUND.stump, epico: GROUND.stump, super: GROUND.stump, mega: GROUND.stump, hiper: GROUND.stump, ultra: GROUND.stump, pez: GROUND.pond, dorado: GROUND.pond, pezepico: GROUND.pond, rubi: GROUND.rocks }

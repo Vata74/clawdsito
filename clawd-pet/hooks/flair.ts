@@ -9,6 +9,7 @@ export const BADGES: Record<string, Badge> = {
   dragones: { label: 'Cazadragones', icon: 'dragon', how: 'Vencer al quinto dragón', has: count('calabozo5', 1) },
   viajero: { label: 'Viajero', icon: 'reloj', how: 'Viajar en el tiempo', has: g => g.travels > 0 },
   cima: { label: 'En la cima', icon: 'cima', how: 'Vencer al Dragón Épico', has: count('calabozo16', 1) },
+  mecha: { label: 'Piloto', icon: 'mecha', how: 'Ganar la revancha de la cima', has: count('revancha', 1) },
   galaxia: { label: 'Astronauta', icon: 'nave', how: 'Vencer 5 calabozos de la GALAXIA', has: count('galaxia', 5) },
   eterno: { label: 'Eterno', icon: 'llama', how: 'Vencer a 10 dragones eternos', has: count('eterno', 10) },
   ascendido: { label: 'Ascendido', icon: 'estrella', how: 'Ascender', has: g => g.ascended },

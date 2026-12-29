@@ -86,6 +86,9 @@ Después de vencer al Dragón del Tiempo se puede ir a la cima: una pelea en sei
 de turno. Ganarla da un salto épico, y cada salto sube un área del vacío. El vacío está cerrado hasta que entre todos los que
 juegan se junta lo que pide; entonces queda abierto unos días. Una caja del vacío vale ahí por 25 extremas. Cada área tiene sus contras, su equipo y su dragón.
 
+Después de llegar al vacío 5 se puede armar un mecha y pelear la revancha de la cima, en seis fases: las dos primeras son las de
+Epic RPG y las otras cuatro, propias. Tiene práctica gratis desde que se abre la cima.
+
 ## Cuenta
 
 Sin cuenta se juega solo y la partida queda en esa computadora. Con cuenta hay un solo Clawd, el mismo en todas tus computadoras, y podés jugar con amigos. Para crearla, **Menú**, Amigos, **Entrar con Google**: se abre la página de Google, pegás el código que ya quedó copiado y elegís tu apodo.

@@ -13,6 +13,7 @@ import { DUO } from './duo.ts'
 import { ABYSS, CANDY, clash, isAbyssal } from './dragons.ts'
 import { type Abyss, asAbyss, DEEP, depthOf, energyOf, extraTravel, FADE, isUnsealed, JUMP, STEAL, STRAY, VOIDS, warp } from './abyss.ts'
 import { asBoard, type Board, type BoardMove, isSolo, newBoard, stepBoard } from './boards.ts'
+import { asRematch, type Rematch } from './rematch.ts'
 import { asSummit, face, type Feat, newSummit, type Summit, SUMMIT } from './summit.ts'
 import { isColor, isHat } from './looks.ts'
 import { asSummer, isSummer, type Summer, summerIn } from './summer.ts'
@@ -96,6 +97,8 @@ export type Game = {
   deeds: Deeds | null; swag: Swag | null; start: Start | null
   /** Lo que juntó para el vacío, y la pelea de la cima en curso. */
   abyss: Abyss; summit: Summit | null
+  /** Si ya armó el mecha, y la revancha en curso. */
+  mecha: boolean; rematch: Rematch | null
   /** Lo que suma lo que comió, hasta viajar. */
   meals: Meals
   /** El tablero del dragón 11 a 15 en curso. */
@@ -115,7 +118,7 @@ export const newGame = (): Game => ({
   enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0, horse: null,
   jobs: {}, epic: 0, won: {}, title: '', mega: 0, table: null, pets: [], stray: null, guild: { week: 0, met: 0 }, cards: {}, parts: {}, travels: 0,
   rings: 0, lotto: asLotto(null), offer: null, bank: null, brews: {}, cool: 0, waves: null, eternal: null, galaxy: null, voids: 0, ascended: false, shared: 0, meet: 0,
-  badge: '', backs: [], back: '', dances: [], dance: '', parties: [], feast: null, summer: null, fair: null, pins: [], odd: null, codes: [], brush: false, world: {}, passes: 0, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null, board: null, meals: { life: 0, force: 0 },
+  badge: '', backs: [], back: '', dances: [], dance: '', parties: [], feast: null, summer: null, fair: null, pins: [], mecha: false, rematch: null, odd: null, codes: [], brush: false, world: {}, passes: 0, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null, board: null, meals: { life: 0, force: 0 },
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -163,7 +166,7 @@ export function asGame(raw: unknown): Game {
     deeds: count(g.deeds?.week) ? { week: count(g.deeds.week), from: counts(g.deeds.from), paid: Array.isArray(g.deeds.paid) ? g.deeds.paid.filter((id: unknown) => typeof id === 'string') : [] } : null,
     swag: count(g.swag?.month) ? { month: count(g.swag.month), n: count(g.swag.n) } : null,
     start: g.start && typeof g.start === 'object' ? { life: count(g.start.life), attack: count(g.start.attack), defense: count(g.start.defense) } : null,
-    abyss: asAbyss(g.abyss, count(g.done?.calabozo15)), summit: asSummit(g.summit), board: asBoard(g.board), summer: asSummer(g.summer), fair: asFair(g.fair), pins: Array.isArray(g.pins) ? g.pins.filter((id: unknown) => typeof id === 'string' && Object.hasOwn(BADGES, id)).slice(0, 4) : [], meals: asMeals(g.meals),
+    abyss: asAbyss(g.abyss, count(g.done?.calabozo15)), summit: asSummit(g.summit), mecha: g.mecha === true, rematch: asRematch(g.rematch), board: asBoard(g.board), summer: asSummer(g.summer), fair: asFair(g.fair), pins: Array.isArray(g.pins) ? g.pins.filter((id: unknown) => typeof id === 'string' && Object.hasOwn(BADGES, id)).slice(0, 4) : [], meals: asMeals(g.meals),
     spent: counts(g.spent), deck: deckOf(g.deck, 52), rounds: count(g.rounds), round: count(g.round),
     hand: g.hand && deckOf(g.hand.cards, 53).length >= 2 && deckOf(g.hand.cards, 53).length < 5 ? { cards: deckOf(g.hand.cards, 53), gone: deckOf(g.hand.gone, 53) } : null,
   }
@@ -630,7 +633,7 @@ export function openPresent(game: Game, id: unknown): { game: Game; present: Pre
 export const keyOf = (game: Game) => dungeonOf(game.area - 1)?.key ?? DUO.key
 /** Puede entrar al dragón de a dos: todo el equipo extremo, la llave y sin esperas. */
 export const duoReady = (game: Game, now: number) =>
-  game.area === 10 && (['espada', 'armadura'] as const).every(slot => game.gear[slot] === 'extrema' || !!game.galaxy?.made[slot]) && hasKey(game, now) && !game.fight && !game.summit && waitOf(game, 'calabozo', now) === 0
+  game.area === 10 && (['espada', 'armadura'] as const).every(slot => game.gear[slot] === 'extrema' || !!game.galaxy?.made[slot]) && hasKey(game, now) && !game.fight && !game.summit && !game.rematch && waitOf(game, 'calabozo', now) === 0
 /** Cobra una pelea de a dos que terminó, una sola vez aunque la vean varias sesiones. */
 export function cashDuo(game: Game, id: number, won: boolean, now: number, random: () => number = Math.random): { game: Game; coins: number } | null {
   if (id <= game.duo) return null
@@ -978,10 +981,10 @@ export function payTask(game: Game, id: Task, now: number): Game | null {
   return deeds?.week === weekOf(now) && !deeds.paid.includes(id) ? { ...game, rings: game.rings + TASK.rings, deeds: { ...deeds, paid: [...deeds.paid, id] } } : null
 }
 /** Puede ir a un dragón 1 a 9, solo o en grupo: con la llave y sin esperas. */
-export const partyReady = (game: Game, now: number) => !!dungeonOf(game.area - 1) && !isSolo(game.area - 1) && hasKey(game, now) && !game.fight && !game.summit && waitOf(game, 'calabozo', now) === 0
-export const abyssReady = (game: Game, now: number) => depthOf(game.here) > 0 && !game.fight && !game.summit && !game.board && waitOf(game, 'calabozo', now) === 0
+export const partyReady = (game: Game, now: number) => !!dungeonOf(game.area - 1) && !isSolo(game.area - 1) && hasKey(game, now) && !game.fight && !game.summit && !game.rematch && waitOf(game, 'calabozo', now) === 0
+export const abyssReady = (game: Game, now: number) => depthOf(game.here) > 0 && !game.fight && !game.summit && !game.rematch && !game.board && waitOf(game, 'calabozo', now) === 0
 /** Puede ir al Dragón de Caramelo: en Navidad y con su llave. No gasta la espera de los otros dragones. */
-export const candyReady = (game: Game, now: number) => !!xmasOf(game, now)?.key && !game.fight && !game.summit && !game.board
+export const candyReady = (game: Game, now: number) => !!xmasOf(game, now)?.key && !game.fight && !game.summit && !game.rematch && !game.board
 const candyCoins = (area: number) => 1000 * area ** 3
 function cashCandy(game: Game, past: PastParty, now: number): { game: Game; coins: number } | null {
   if (past.id <= game.party) return null
@@ -1246,6 +1249,7 @@ export const arrive = (game: Game, now: number): Game => ({
   // un área del vacío que se cerró lo devuelve a la 15; y la pelea de la cima tiene su tiempo
   here: depthOf(game.here) && !isUnsealed(game, depthOf(game.here), now) ? AREAS.length : game.here,
   ...(game.summit && game.summit.until <= now ? { summit: null, life: 1 } : {}),
+  ...(game.rematch && game.rematch.until <= now ? { rematch: null, ...(game.rematch.trial ? {} : { life: 1 }) } : {}),
   ...(game.board && game.board.until <= now ? { board: null, ...(game.board.trial ? {} : { life: 1 }) } : {}),
   deeds: game.deeds?.week === weekOf(now) ? game.deeds : startDeeds(game.done, now),
   swag: game.swag?.month === monthOf(now) || (!game.swag && !game.cool) ? game.swag : { month: monthOf(now), n: (game.swag?.n ?? 0) + game.cool },

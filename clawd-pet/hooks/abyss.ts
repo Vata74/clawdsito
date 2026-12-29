@@ -17,11 +17,15 @@ export const boonOf = (k: number) => `vacio${k}`
 type Open = { world: Record<string, number> }
 export const isUnsealed = (game: Open, k: number, now: number) => (game.world[boonOf(k)] ?? 0) > now
 
-export type Gift = 'esencia' | 'energia' | Extract<Item, 'caja4' | 'ultra'>
+export type Gift = 'esencia' | 'energia' | Extract<Item, 'caja4' | 'caja7' | 'ultra'>
 export const GIFTS: Record<Gift, { label: string; icon: string }> = {
-  esencia: { label: 'Esencia del tiempo', icon: 'esencia' }, energia: { label: 'Energía oscura', icon: 'energia' }, caja4: { label: 'Caja extrema', icon: 'caja4' }, ultra: { label: 'Tronco ultra', icon: 'ultra' },
+  esencia: { label: 'Esencia del tiempo', icon: 'esencia' }, energia: { label: 'Energía oscura', icon: 'energia' }, caja4: { label: 'Caja extrema', icon: 'caja4' }, caja7: { label: 'Caja del vacío', icon: 'caja7' }, ultra: { label: 'Tronco ultra', icon: 'ultra' },
 }
 export const isGiven = (what: unknown): what is Gift => typeof what === 'string' && Object.hasOwn(GIFTS, what)
+/** La caja del vacío no se pide nunca: vale por muchas extremas. */
+export const VOID_WORTH = 25
+/** Para qué cuenta lo que entrega, y cuánto suma cada una. */
+export const countsAs = (what: Gift): [Gift, number] => (what === 'caja7' ? ['caja4', VOID_WORTH] : [what, 1])
 type Needs = Partial<Record<Gift, number>>
 export type Deep = { days: number; needs: Needs; aura: number; contras: readonly string[] }
 /** Los días y las contras son los de Epic RPG; las cantidades están pasadas a unos diez jugadores. `aura`: hasta qué nivel suma fuerza. */

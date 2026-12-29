@@ -4,7 +4,7 @@
 // Google solo contesta un número de identificación, sin nombre ni email, y acá se guarda su huella.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { DUEL_PICK, DUEL_WAIT, drawWeapons, duelHit, duelPrize, giftCap, type Weapon } from '../clawd-pet/hooks/duel.ts'
-import { boonOf, canGive, isFull, isGiven, isUnsealed, needsOf, openFor, type Pool, VOIDS } from '../clawd-pet/hooks/abyss.ts'
+import { boonOf, canGive, countsAs, isFull, isGiven, isUnsealed, needsOf, openFor, type Pool, VOIDS } from '../clawd-pet/hooks/abyss.ts'
 import { giveVoid, worthGiven } from '../clawd-pet/hooks/deep.ts'
 import { isSolo } from '../clawd-pet/hooks/boards.ts'
 import { ABYSS, CANDY, isAbyssal, leastIn, PARTY, dungeonOf, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
@@ -649,14 +649,15 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     if (typeof area !== 'number' || !Number.isInteger(area) || !isGiven(what) || !canGive(me.game, area)) return refuse('Para aportar ahí hay que haber llegado al anterior.')
     if (isUnsealed(me.game, area, Date.now())) return refuse('Ese vacío ya está abierto.')
     const pool = (await poolNow())[area] ?? {}
-    if (!needsOf(area, 0)[what]) return refuse('Ese vacío no pide eso.')
-    const left = (needsOf(area, pool.veces ?? 0)[what] ?? 0) - (pool[what] ?? 0)
+    const [into, worth] = countsAs(what)
+    if (!needsOf(area, 0)[into]) return refuse('Ese vacío no pide eso.')
+    const left = (needsOf(area, pool.veces ?? 0)[into] ?? 0) - (pool[into] ?? 0)
     // si le vale más, entrega solo lo que hace falta
-    const each = worthGiven(me.game, 1_000) / 1_000
+    const each = worth * worthGiven(me.game, 1_000) / 1_000
     const n = Math.min(count(body.n, 1e9), Math.ceil(left / each))
     if (n > 0) {
       if (!(await change(me, game => { const after = giveVoid(game, area, what, n, Date.now()); return after && { game: after } }))) refuse('No tiene todo eso.')
-      ok(await db.rpc('clawd_give', { k: area, thing: what, plus: worthGiven(me.game, n) }))
+      ok(await db.rpc('clawd_give', { k: area, thing: into, plus: worthGiven(me.game, n * worth) }))
     } else if (left > 0) refuse('Elegí cuánto aportar.')
     const now = (await poolNow())[area] ?? {}
     if (isFull(area, now)) ok(await db.rpc('clawd_unseal', { k: area, seen: now.veces ?? 0, boon: boonOf(area), plus: openFor(area) }))

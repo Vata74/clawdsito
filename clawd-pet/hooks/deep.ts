@@ -5,7 +5,7 @@ import { ALCHEMY, BANK, boostOf, BREWS, type Brew, type BrewCost, flasksFor, las
 import { addItems, attackOf, defenseOf, type Game, has, learn, maxLife, needOf, rested, tally, endSpace, soloSpace, spaceExtra, spaceHere, spaceReady, trainXp, travelXp, waitOf } from './game.ts'
 import { type Blow, blow, beast, ETERNAL, eternalLife, eternalOf, forge, MILESTONE, openCost, type Slot2 } from './eternity.ts'
 import { fitMod, fly, GALAXY, gather, GOLD_SHOP, type GoldId, newSpace, openGalactic, pickStep, pointsTop, type Polish, polish, produce, type Recipe, RECIPES, type RigPart, scrapMod, type Step, swapRig } from './galaxy.ts'
-import { canGive, DEEP, depthOf, FAILS, type Gift, isUnsealed, TIRING } from './abyss.ts'
+import { canGive, countsAs, DEEP, depthOf, FAILS, type Gift, isUnsealed, TIRING } from './abyss.ts'
 import { hasRelic, RELIC } from './relics.ts'
 import { dayOf } from './turns.ts'
 import { AREAS } from './world.ts'
@@ -154,7 +154,7 @@ export const worthGiven = (game: Game, n: number) => Math.round(n * (hasRelic(ga
 export const ownGift = (game: Game, what: Gift) => (what === 'esencia' ? game.abyss.essence : what === 'energia' ? game.abyss.energy : (game.items[what] ?? 0))
 /** Entrega algo suyo para abrir el vacío `k`. Lo juntado entre todos lo lleva el servidor. */
 export function giveVoid(game: Game, k: number, what: Gift, n: number, now: number): Game | null {
-  if (!canGive(game, k) || isUnsealed(game, k, now) || !Number.isSafeInteger(n) || n < 1 || ownGift(game, what) < n || !(what in DEEP[k - 1]!.needs)) return null
+  if (!canGive(game, k) || isUnsealed(game, k, now) || !Number.isSafeInteger(n) || n < 1 || ownGift(game, what) < n || !(countsAs(what)[0] in DEEP[k - 1]!.needs)) return null
   const paid = what === 'esencia' ? { ...game, abyss: { ...game.abyss, essence: game.abyss.essence - n } } : what === 'energia' ? { ...game, abyss: { ...game.abyss, energy: game.abyss.energy - n } } : addItems(game, { [what]: -n })
   return tally(paid, 'aporte')
 }

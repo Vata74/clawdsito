@@ -29,7 +29,7 @@ import { GIANT, giantSides, rollGiant, rollOff, WHEEL } from '../hooks/bets.ts'
 import { barterLeft, type Game, saleOf, BOON, cashCode, endSpace, PROVOKE } from '../hooks/game.ts'
 import { isMeet, nextMeet } from '../hooks/events.ts'
 import { leftToAscend, WAVES_AREA } from '../hooks/deep.ts'
-import { asAbyss, isFull as isJoined } from '../hooks/abyss.ts'
+import { DEEP, asAbyss, isFull as isJoined } from '../hooks/abyss.ts'
 import { giveVoid } from '../hooks/deep.ts'
 import { FOOD_NAMES, FOODS } from '../hooks/kitchen.ts'
 import { BOX_LOOT } from '../hooks/world.ts'
@@ -1164,7 +1164,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 90
+  let build = 91
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -3345,6 +3345,9 @@ test('el vacío: se junta entre todos, se sube de a uno con saltos y al cerrarse
   const shut = { ...king, world: {}, abyss: asAbyss({ essence: 5, energy: 9 }) }
   expect([giveVoid({ ...shut, done: {} }, 1, 'esencia', 1, NOW), giveVoid({ ...king, abyss: shut.abyss }, 1, 'esencia', 1, NOW), giveVoid(shut, 2, 'esencia', 1, NOW), giveVoid(shut, 1, 'energia', 1, NOW), giveVoid(shut, 1, 'esencia', 6, NOW)]).toEqual([null, null, null, null, null])
   expect(giveVoid(shut, 1, 'esencia', 4, NOW)!.abyss.essence).toBe(1)
+  // la caja del vacío entra donde piden extremas, y no la pide ninguno
+  const lucky = { ...shut, items: { caja4: 2, caja7: 1 } }
+  expect([giveVoid(lucky, 1, 'caja7', 1, NOW)!.items.caja7 ?? 0, giveVoid(lucky, 1, 'caja7', 1, NOW)!.items.caja4, giveVoid(lucky, 1, 'caja7', 2, NOW), DEEP.some(d => 'caja7' in d.needs)]).toEqual([0, 2, null, false])
   expect([isJoined(1, { esencia: 4, caja4: 9 }), isJoined(1, { esencia: 4, caja4: 10 }), isJoined(1, { esencia: 3, caja4: 6, veces: 1 })]).toEqual([false, true, true])
   const go = (g: Game, area: number, now = NOW) => play(g, 'viajar', { area }, now)?.game ?? null
   expect([go(king, 17), go({ ...king, world: {} }, 16), go({ ...king, abyss: asAbyss(null) }, 16)]).toEqual([null, null, null])

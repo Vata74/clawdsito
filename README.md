@@ -84,7 +84,7 @@ cruzar casillas de colores y rodear al dragón con tres mascotas. Se puede pract
 
 Después de vencer al Dragón del Tiempo se puede ir a la cima: una pelea en seis fases, cada una con su regla según el número
 de turno. Ganarla da un salto épico, y cada salto sube un área del vacío. El vacío está cerrado hasta que entre todos los que
-juegan se junta lo que pide; entonces queda abierto unos días. Cada área tiene sus contras, su equipo y su dragón.
+juegan se junta lo que pide; entonces queda abierto unos días. Una caja del vacío vale ahí por 25 extremas. Cada área tiene sus contras, su equipo y su dragón.
 
 ## Cuenta
 

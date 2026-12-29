@@ -10,7 +10,7 @@ import { BOON, buyFeast, feastPrice, PROVOKE, WORLD, type Boon, type Provoked } 
 import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
 import { ABYSS, CANDY, isAbyssal, leastIn, dungeonOf, mostIn } from './dragons.ts'
-import { bonusEvery, canGive, DEEP, depthOf, type Gift, GIFTS, isUnsealed, JUMP, needsOf, VOIDS } from './abyss.ts'
+import { bonusEvery, canGive, DEEP, depthOf, type Gift, GIFTS, isUnsealed, JUMP, needsOf, VOID_WORTH, VOIDS } from './abyss.ts'
 import { answersOf, type BoardMove, catWay, dogWay, isSolo, movesOf, PET_RULES, petPhase, RIDDLES, RULES as SOLO_RULES, SOLO, STEPS } from './boards.ts'
 import { boardSvg, boardText, goalOfBoard } from './boardart.ts'
 import { BALL_STEP, flight, type Throw } from './ball.ts'
@@ -5592,6 +5592,7 @@ export const register: Register = on => {
             return stack2(
               meter(GIFTS[what].label, had, most, `${num(had)}/${num(most)}`, '#8c6fc9'),
               had < most && (able > 0 ? line(button(`aportar-${what}`, 'Aportar 1', () => goGive($, k, what, 1)), able > 1 && button(`aportar-${what}-todo`, `Aportar ${num(able)}`, () => goGive($, k, what, able))) : dim(`Tenés ${num(ownGift(game, what))}`)),
+              what === 'caja4' && had < most && crew && canGive(game, k) && ownGift(game, 'caja7') > 0 && row('caja7', `Caja del vacío (${num(ownGift(game, 'caja7'))})`, button('aportar-caja7', 'Aportar 1', () => goGive($, k, 'caja7', 1)), `Vale por ${VOID_WORTH} extremas`),
             )
           }),
           !crew ? dim('Hace falta entrar con tu cuenta, en Amigos.') : !canGive(game, k) && dim(`Para aportar hay que haber llegado al vacío ${k - 1}.`),

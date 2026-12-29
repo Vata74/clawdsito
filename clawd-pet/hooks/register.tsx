@@ -2630,7 +2630,7 @@ async function goWish($: Dollar, id: string) {
   const out = await trade($, 'desear', { id })
   if (!out) return
   if (out.won) void jot($, 'premio', 'Se cumplió un deseo', [[out.text, 'cosa']], 'estrella')
-  tell($, out.won ? `¡Se cumplió! ${out.text}.` : `Esta vez no se cumplió. Quedan ${WISH.potions} pociones.`)
+  tell($, out.won ? `¡Se cumplió! ${out.text}.` : `Esta vez no se cumplió, pero ganaste ${WISH.potions} pociones. ${game.wishes ? `Te ${game.wishes === 1 ? 'queda 1 deseo' : `quedan ${num(game.wishes)} deseos`}` : 'No te quedan deseos'}.`)
   react($, out.won ? or('confettiCine', 'startHop') : 'Dizzy')
 }
 let brewTier = 0 // the shelf of potions on screen, and the one open in it
@@ -5609,7 +5609,7 @@ export const register: Register = on => {
     /** The wishes: from the daily prize on some days of the year, asked for on any. */
     const wishCards = () => !game.wishes && !wishing(now) ? null : stack2(
       title('Deseos', `Tenés ${num(game.wishes)}`),
-      dim(`${wishing(now) ? `Estos días, el premio diario trae ${WISH.daily}. ` : ''}Cada deseo es un intento. Si no se cumple, quedan ${WISH.potions} pociones.`),
+      dim(`${wishing(now) ? `Estos días, el premio diario trae ${WISH.daily}. ` : ''}Cada deseo es un intento, y podés repetir el mismo. Si no se cumple, ganás ${WISH.potions} pociones.`),
       card(...WISHES.map(w => row(w.icon, w.label, game.wishes ? button(`deseo-${w.id}`, 'Pedir', () => goWish($, w.id)) : null, `${String(Math.round(1000 * w.chance) / 10).replace('.', ',')}% de chance`))),
     )
     const party = partyNow(now)

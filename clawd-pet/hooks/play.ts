@@ -4,7 +4,7 @@
  */
 import {
   buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
-  buyRing, buyTickets, chored, claimChores, meetMerchant, takeOffer, timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
+  buyRing, buyTickets, freeTicket, chored, claimChores, meetMerchant, takeOffer, timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
 } from './game.ts'
 import { buyBack, buyFeast, isProvoked, partying, provoke, reachOf, resolveOdd } from './game.ts'
 import { ownsBadge } from './flair.ts'
@@ -150,6 +150,7 @@ const ACTS: Record<string, Act> = {
   semilla: game => some(buySeed(game)),
   caja: (game, { box }, now) => (isBox(box) ? some(buyBox(game, box, now)) : null),
   refuerzo: (game, { i }) => (typeof i === 'number' && Object.hasOwn(BOOSTS, i) ? some(buyBoost(game, i)) : null),
+  // ya no se vende: queda para los menús de antes de la 0.67
   comida: game => some(spend(game, FOOD.price)),
   viajar: (game, { area }) => (amount(area) && (amount(area) <= game.area || (game.area === 15 && amount(area) <= 15 + Math.min(VOID.length, game.voids))) ? { game: { ...game, here: amount(area) } } : null),
   diario: (game, _, now) => some(daily(game, now)),
@@ -187,14 +188,15 @@ const ACTS: Record<string, Act> = {
   apostar(game, { kind, bet, choice }, now, random) {
     const paid = isBet(kind) && !game.table && amount(bet) && amount(bet) <= betCap(game.area) && waitOf(game, 'apuesta', now) <= 0 ? spend(game, amount(bet)) : null
     if (!paid || !isBet(kind)) return null
-    const { back, text } = playBet(kind, amount(bet), typeof choice === 'number' ? choice : 0, random)
-    return settled(rested(paid, 'apuesta', now), amount(bet), back, text)
+    const { back, text, spot, gift } = playBet(kind, amount(bet), choice === 1 || choice === 2 ? choice : 0, random)
+    const done = settled(rested(paid, 'apuesta', now), amount(bet), back, text)
+    return { ...done, spot, ...(gift && { game: gift === 'pocion' ? { ...done.game, potions: done.game.potions + 1 } : freeTicket(done.game, now) }) }
   },
   veintiuno(game, { bet }, now, random) {
     const paid = !game.table && amount(bet) && amount(bet) <= betCap(game.area) && waitOf(game, 'apuesta', now) <= 0 ? spend(game, amount(bet)) : null
     if (!paid) return null
     const table = newTable(amount(bet), random)
-    return handOf(table.mine) === 21 ? { ...settled(rested(paid, 'apuesta', now), table.bet, Math.round(2.5 * table.bet), 'Veintiuno justo'), table } : { game: { ...rested(paid, 'apuesta', now), table } }
+    return handOf(table.mine) === 21 ? { ...settled(rested(paid, 'apuesta', now), table.bet, 2 * table.bet, 'Veintiuno justo'), table } : { game: { ...rested(paid, 'apuesta', now), table } }
   },
   carta(game, { stand }, _, random) {
     if (!game.table) return null

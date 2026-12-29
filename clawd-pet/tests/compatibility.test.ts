@@ -50,7 +50,7 @@ const done = ($: any, id: string) => $.turn.complete({ reason: 'answer', answer:
 test('Windows USERPROFILE selects the configuration directory without HOME', async ($, on) => {
   const { reads, writes, stored } = world(on, { USERPROFILE: 'C:/Users/Test' })
   await boot($)
-  await command($, 'feed')
+  await command($, 'pat')
   // The macOS test host resolves a drive path relative to the plugin root; Windows accepts it as absolute.
   expect(reads.some(path => path.endsWith('C:/Users/Test/.claude/stats-cache.json'))).toBe(true)
   expect(writes.length).toBe(0)
@@ -105,11 +105,11 @@ const otherPet: Register = on => {
 test('a later /pet owner receives its commands; /clawdsito still works', { plugins: [{ name: 'other-pet', register: otherPet }] }, async ($, on) => {
   world(on)
   await boot($)
-  expect((await command($, 'feed', 'pet')).text).toBe('other pet')
+  expect((await command($, 'pat', 'pet')).text).toBe('other pet')
   expect((await command($, 'name Safe')).text).toBe('Ahora se llama Safe.')
   const help = (await command($, 'help')).text ?? ''
-  expect(help).toContain('/clawdsito feed')
-  expect(help).not.toContain('/pet feed')
+  expect(help).toContain('/clawdsito pat')
+  expect(help).not.toContain('/pet pat')
 })
 
 const earlierPet: Register = on => {

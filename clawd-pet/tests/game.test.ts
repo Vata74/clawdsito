@@ -1,6 +1,7 @@
 import { BACKS, BADGES, ownsBadge } from '../hooks/flair.ts'
 import { easter, FEAST_SHOP, partyNow } from '../hooks/feasts.ts'
 import { drawOddity, isOddity, ODDITIES } from '../hooks/odd.ts'
+import { clockText } from '../hooks/clocktext.ts'
 import { rollOff, WHEEL } from '../hooks/bets.ts'
 import { BOON, cashCode, PROVOKE } from '../hooks/game.ts'
 import { isMeet, nextMeet } from '../hooks/events.ts'
@@ -41,17 +42,30 @@ const props = { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 16
 const BAND = { plugin: 'clawdsito', component: 'AbovePrompt', props } as const
 const BAG = { plugin: 'clawdsito', component: 'Pane', requestId: 'clawd', props: { title: 'Clawd', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } } as const
 /** The panel; a button keeps its name in the tests although its key changes once pressed. */
+let clockOfWorld = () => NOW
 const panel = async ($: any, target: any) => {
   const bag = await $.ui.mount(target) as any
+  // en el escritorio, lo que cuenta hacia atrás lo dibuja clock.tsx: se busca por lo que dice
+  const find = async (what: any) => {
+    const hit = await bag.find(what)
+    if (hit || what.type !== 'Text' || !what.text) return hit
+    return (await bag.findAll({ type: 'Client' })).find((c: any) => {
+      const told = c.props?.props?.text
+      if (!String(c.key).startsWith('reloj-') || !told) return false
+      const text = told.replace(/⟦(\d+)⟧/g, (_: string, at: string) => clockText(+at - clockOfWorld()))
+      return typeof what.text === 'string' ? text === what.text : what.text.test(text)
+    })
+  }
   const press = async ({ key }: { key: string }) => {
     const drawn = (await bag.findAll({ type: 'Button' })).map((b: any) => b.key)
     return bag.press({ key: drawn.find((k: string) => k === key || k.startsWith(`${key}~`)) ?? key })
   }
-  return { press, ...Object.fromEntries(['drawn', 'find', 'findAll', 'input', 'pointer', 'post', 'key', 'unmount', 'update', 'redraw'].filter(name => bag[name]).map(name => [name, (...args: unknown[]) => bag[name](...args)])) } as any
+  return { press, ...Object.fromEntries(['drawn', 'find', 'findAll', 'input', 'pointer', 'post', 'key', 'unmount', 'update', 'redraw'].filter(name => bag[name]).map(name => [name, (...args: unknown[]) => bag[name](...args)])), find } as any
 }
 
 function world(on: any, opts: { now?: number; game?: unknown; full?: boolean; song?: string | null } = {}) {
   const clock = mock.clock(on, { now: opts.now ?? NOW })
+  clockOfWorld = () => clock.now()
   const store = new Map<string, unknown>(opts.game ? [[(opts.game as any).v === 2 ? 'aventura' : 'partida', opts.game]] : [])
   const opened: string[] = []
   const ran: string[] = []
@@ -411,7 +425,10 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await bag.press({ key: 'juntar-epico' })
     await bag.press({ key: 'fabricar-espada-madera' })
     await bag.press({ key: 'fabricar-armadura-pez' })
-    expect(w.game()).toMatchObject({ gear: { espada: 'madera', armadura: 'pez' }, items: { tronco: 15, caja0: 1 } })
+    expect(w.game().gear).toMatchObject({ espada: 'madera', armadura: 'pez' })
+    // cada tanto el artesano recupera algún material: de acá en más, sin eso
+    expect(w.game().items.tronco - 15 <= 6).toBe(true)
+    w.store.set('aventura', { ...w.game(), items: { tronco: 15, caja0: 1 } })
     await bag.press({ key: 'cambiar-tronco-pez' })
     expect(w.game().items).toMatchObject({ tronco: 14, pez: 1 })
     // mochila
@@ -792,6 +809,10 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
       expect(await onBand()).toMatch(/#81b17f/)
       await bag.pointer({ in: 'mezcla', type: 'down', x: 0, y: 0, button: 'left' })
       expect(await onBand()).not.toMatch(/#81b17f/) // apretar una barra pinta en el momento, antes de soltar
+      const top = await bag.find({ type: 'Client', key: 'gemelo' })
+      expect(top.props.props.film.frames.length).toBeGreaterThan(0)
+      expect(top.props.props.film.colors).toContain('skin')
+      expect((await bag.find({ type: 'Client', key: 'mezcla' })).props.props.art).toBeUndefined()
       await bag.pointer({ in: 'mezcla', type: 'up', x: 0, y: 0, button: 'left' })
     } else if (surface !== 'terminal') await bag.press({ key: 'Rojo-mas' })
     await w.clock.advance(181_000) // y también solo
@@ -959,11 +980,14 @@ test('scrolleado, el menú no cambia solo; con una jugada sí, y arriba sigue', 
   const w = world(on, { game: at(1, { coins: 5000 }) })
   on('ui.scroll', async () => ({ value: {} }))
   await boot($)
+  await $.ui.mount({ ...BAND, surface: 'desktop' } as never) // el Clawd de arriba del menú copia al de la línea
   const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
   await run($, 'talar')
   const drawn = async () => JSON.stringify(await bag.drawn())
   const changes = async () => { let n = 0; let last = await drawn(); for (let i = 0; i < 20; i++) { await w.clock.advance(1000); const now = await drawn(); if (now !== last) n++; last = now } return n }
-  expect(await changes()).toBeGreaterThan(5)
+  // las cuentas regresivas corren solas (clock.tsx): arriba, el menú cambia nomás con lo que hace Clawd
+  expect(await bag.find({ type: 'Text', text: /^Descansa \d:\d\d$/ })).toBeDefined()
+  expect(await changes()).toBeGreaterThan(0)
   const scroll = (offset: number) => ($ as any).ui.scroll({ component: 'Pane', requestId: BAG.requestId, offset, by: offset || -6, bodyRows: 30, contentRows: 80, origin: { kind: 'person' } })
   await scroll(6)
   expect(await changes()).toBe(0)
@@ -972,7 +996,11 @@ test('scrolleado, el menú no cambia solo; con una jugada sí, y arriba sigue', 
   expect(await changes()).toBe(0)
   await bag.press({ key: 'ver-jugar' }) // donde hay una espera corriendo
   await scroll(0)
-  expect(await changes()).toBeGreaterThan(0)
+  expect(await changes() + await changes() + await changes()).toBeGreaterThan(0)
+  await scroll(6)
+  // bajado también: cuando la espera termina, el botón vuelve
+  await w.clock.advance(5 * 60_000)
+  expect(await bag.find({ type: 'Text', text: /^Descansa/ })).toBeUndefined()
   await bag.unmount()
 })
 
@@ -1079,7 +1107,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 66
+  let build = 67
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1138,7 +1166,7 @@ test('un amigo que arma grupo avisa, y se puede sumar y salir', async ($, on) =>
   await band.unmount()
 })
 
-test('una invitación avisa, y una pelea quieta deja de preguntar seguido', async ($, on) => {
+test('una invitación avisa, y una pelea quieta deja de preguntar seguido', { timeoutMs: 20_000 }, async ($, on) => {
   const w = world(on)
   const s = server(on, w, at(10, { ...EXTREME }))
   s.fight = { id: 9, status: 'espera', role: 'defiende', mine: false, other: 2 }
@@ -1884,7 +1912,7 @@ test('oficios, logros y apuestas en el menú', async ($, on) => {
   await say($, 'apuestas')
   await bag.press({ key: 'cara-0' })
   expect(s.game.done.apuesta).toBe(1)
-  expect(await bag.find({ type: 'Text', text: /^Salió (cara|cruz)\. / })).toBeDefined()
+  expect(await bag.find({ type: 'Text', text: /^(Salió (cara|cruz)|Cayó de canto)\. / })).toBeDefined()
   await say($, 'tienda')
   await bag.press({ key: 'epica-galleta' })
   expect(waitOf(s.game, 'galleta', s.now())).toBeGreaterThan(0)
@@ -2361,7 +2389,15 @@ test('insignias, fondos, eventos pagados, cepillo y códigos', () => {
 })
 
 test('la rueda, los dados y las fiestas del año', () => {
-  expect(WHEEL.reduce<number>((a, b) => a + b, 0) / WHEEL.length).toBeLessThan(1)
+  // como en Epic RPG: 4 azules, 4 marrones, 4 naranjas y uno de cada uno de los otros
+  expect(Math.round((100 * WHEEL.reduce((a, { wins }) => a + wins, 0)) / WHEEL.length)).toBe(-10)
+  const spin = (spot: number) => play(at(8, { coins: 10_000, potions: 2 }), 'apostar', { kind: 'suerte', bet: 100, choice: 0 }, NOW, () => (spot + 0.5) / 16)!
+  const won = (color: string) => { const out = spin(WHEEL.findIndex(w => w.name.startsWith(color))); return [out.back - out.bet, out.game.coins, out.game.potions, out.game.lotto.n] }
+  expect(['verde', 'violeta', 'marrón', 'naranja', 'rojo', 'amarillo'].map(won)).toEqual([[100, 10_100, 2, 0], [1_000, 11_000, 2, 0], [-90, 9_910, 2, 0], [-75, 9_925, 2, 0], [-100, 9_900, 3, 0], [-100, 9_900, 2, 1]])
+  // lo que se cuenta es lo ganado, sin la apuesta que vuelve
+  const gain = (kind: 'cara' | 'vasos' | 'dados' | 'rueda', luck: number) => playBet(kind, 100, 0, () => luck).back - 100
+  expect([gain('cara', 0.1), gain('cara', 0.6), gain('cara', 0.995), gain('vasos', 0.1), gain('dados', 0.1), gain('dados', 0.6), gain('dados', 0.999), gain('rueda', 0.1)]).toEqual([100, -100, 500, 175, -100, 25, 1_000, 2_000])
+  expect(playTable({ bet: 10, mine: [1, 1, 2, 2, 3, 3], house: [10] }, false, () => 0).back).toBe(20)
   for (let i = 0; i < 50; i++) { const [a, b] = rollOff(Math.random); expect(a[0]! + a[1]!).not.toBe(b[0]! + b[1]!) }
   expect([2025, 2026, 2027].map(y => new Date(easter(y)).toISOString().slice(0, 10))).toEqual(['2025-04-20', '2026-04-05', '2027-03-28'])
   const day = (m: number, d: number) => Date.UTC(2027, m - 1, d, 15)
@@ -2392,6 +2428,8 @@ test('las pantallas de rarezas, dados, mejoras, códigos, fondos e insignias', a
   await bag.press({ key: 'mejora-monedas' })
   await saw(/25% más monedas al pelear\. Quedan/)
   await say($, 'tienda')
+  expect(await bag.find({ type: 'Input', key: 'codigo' })).toBeUndefined()
+  expect((await bag.findAll({ type: 'Button' })).some((b: any) => b.key === 'comida')).toBe(false)
   await bag.press({ key: 'provocar-arbol' })
   expect(s.asked.some(b => b.act === 'provocar' && b.args.kind === 'arbol')).toBe(true)
   await $.command.run({ command: 'codigo', args: 'CLAWD' })

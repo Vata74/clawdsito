@@ -372,7 +372,7 @@ test('from Lv.10 Clawd shows off at work too: big moves between bouts at the des
     { tool: 'Edit', file_path: '/repo/a.ts', old_string: 'a', new_string: 'b' },
     { tool: 'Bash', command: 'npm run build', description: 'Build' },
   ]
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < 72; i++) {
     await $.tool.call(calls[i % calls.length] as never)
     await clock.advance(5_000)
   }

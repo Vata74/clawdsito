@@ -14,6 +14,7 @@ import { asHorse, breedHorse, type Horse, HORSE, horseBoost, levelCap, newHorse,
 import { perkOf } from './careers.ts'
 import { asPets, asStray, befriendChance, contest, fuseChance, newStray, PET, type Pet, petHaul, rollSkill, soothe, type Stray } from './pets.ts'
 import { addCard, cardBoost, hasArtifact, SETS } from './finds.ts'
+export { clockText } from './clocktext.ts'
 import { asLotto, type Draw, LOTTERY, type Lotto, roundOf, ticketsOf } from './lottery.ts'
 import { GOALS, guildLevel, RING_SHOP, RINGS } from './guild.ts'
 import { asTable, type Table } from './bets.ts'
@@ -582,6 +583,9 @@ export function buyTickets(game: Game, n: number, now: number): Game | null {
   const paid = spend(game, n * LOTTERY.price)
   return paid && tally({ ...paid, lotto: { ...lotto, round: roundOf(now), n: ticketsOf(lotto, now) + n } }, 'boleto')
 }
+/** El boleto que regala la rueda. Con el máximo comprado, o sin cobrar el sorteo anterior, no suma. */
+export const freeTicket = (game: Game, now: number): Game =>
+  buyTickets({ ...game, coins: game.coins + LOTTERY.price }, 1, now) ?? game
 /** Cierra los boletos de un sorteo que ya salió. Si jugó una sola persona, recupera lo suyo. */
 export function cashLotto(game: Game, draw: Draw, me: number): Game | null {
   const { lotto } = game
@@ -912,10 +916,3 @@ export function buyXmas(game: Game, id: unknown, now: number): Game | null {
 // --- textos ---
 export const num = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '.')
 export const listItems = (items: Items) => ITEMS.filter(i => items[i]).reverse().map(i => countOf(i, items[i]!, num(items[i]!))).join(', ')
-/** "4:09", "2 h 15 min" o "3 días". */
-export const clockText = (ms: number) => {
-  const s = Math.ceil(ms / 1000)
-  if (s >= 48 * 3600) return `${Math.ceil(s / 86_400)} días`
-  if (s >= 3600) return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-}

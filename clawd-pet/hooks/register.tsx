@@ -15,10 +15,10 @@ import { GOALS, goalOf, goalsMet, GUILD, guildLevel, weekEnds, weekOf, RING_SHOP
 import { BREED, HORSE, HORSES, horseText, levelCap } from './horse.ts'
 import { CAREER_NAMES, CAREER_TOP, careerOf, CAREERS, nextMark, perkOf } from './careers.ts'
 import { CUP_KINDS, CUP_PAY, cupAt, CUPS, CUPS_ALL, cupsReady, cupsWon, ownsTitle, stepsDone, titleText } from './cups.ts'
-import { type Bet, BETS, betSizes, cardText, handOf } from './bets.ts'
+import { type Bet, BETS, betSizes, cardText, handOf, WHEEL } from './bets.ts'
 import {
   nextStreak, questDone, questPay, treePrize,
-  asGame, attackOf, canCraft, clockText, dailyOf, dealsOf, defenseOf, candyReady, duoReady, enchantCost, FOOD, fromFirst, has, isGift, JOB_NAMES, JOBS, JUICE, keyOf, listItems, maxLife, needOf, newGame,
+  asGame, attackOf, canCraft, clockText, dailyOf, dealsOf, defenseOf, candyReady, duoReady, enchantCost, fromFirst, has, isGift, JOB_NAMES, JOBS, JUICE, keyOf, listItems, maxLife, needOf, newGame,
   buyRing, buyTickets, canHard, canTop, reachOf, TOP, offerOf, TRAVEL_AREA, travelDrops, travelXp, buyEpic, EPIC_SHOP, saleOf, trainPrice, num, partyReady, pieceOf, POTION, profileOf, SEED, tierOf, tripRange, waitOf, weeklyOf, worthOf,
 } from './game.ts'
 import type { Game, GiftKind, Job, Wait } from './game.ts'
@@ -38,7 +38,9 @@ import { BOSS, calendarReady, choreAt, CHORES, choresOf, choresReady, daysLeft, 
 import type { Found } from './xmas.ts'
 import { agoText, asCrew, CREW_URL, ranking } from './crew.ts'
 import type { Crew, PartyView } from './crew.ts'
-import type { Art } from './mixer.tsx'
+import { hasMoment, type Look, moment } from './clock.tsx'
+import { type Film, pair } from './mixer.tsx'
+import { SPIN } from './wheel.tsx'
 import { duelHit, giftCap, WEAPONS } from './duel.ts'
 import type { Weapon } from './duel.ts'
 import { DUO, DUO_MOVES } from './duo.ts'
@@ -64,7 +66,7 @@ import { terminalRows } from './layout.ts'
  * frames are repainted in place with $.ui.blit. Commands use /clawdsito or the free /pet alias.
  */
 
-type Mood = 'think' | 'search' | 'edit' | 'shell' | 'agent' | 'work' | 'idle' | 'sleep' | 'hungry' | 'alarm' | 'ask' | 'watch' | 'crowded'
+type Mood = 'think' | 'search' | 'edit' | 'shell' | 'agent' | 'work' | 'idle' | 'sleep' | 'alarm' | 'ask' | 'watch' | 'crowded'
 type Dollar = Parameters<Hook<'turn.complete'>>[0]
 
 const SLEEP_AFTER_MS = 3 * 60_000
@@ -221,27 +223,6 @@ function backed(source: string, back: string): string {
   const at = box.index + box[0].length
   const floor = Math.round(h * 0.78)
   return `${source.slice(0, at)}<rect x="${x}" y="${y}" width="${w}" height="${floor}" fill="${it.sky}"/><rect x="${x}" y="${y + floor}" width="${w}" height="${h - floor}" fill="${it.ground}"/>${source.slice(at)}`
-}
-
-/** Clawd standing with that hat, for the colour mixer: what is skin is left for it to paint. */
-function standing(hat: string | undefined): Art {
-  const { frames, colors } = dressed('Swaying', hat, '')
-  const rows: Art = []
-  const at = (x: number, y: number) => frames[0]![y * CW + x]!
-  const used = Array.from({ length: CW * CH }, (_, i) => i).filter(i => frames[0]![i] !== 255)
-  const [left, right] = [Math.min(...used.map(i => i % CW)), Math.max(...used.map(i => i % CW))]
-  for (let y = Math.floor(used[0]! / CW); y <= Math.floor(used.at(-1)! / CW); y++) {
-    const row: Art[number] = []
-    for (let x = left; x <= right; x++) {
-      const hex = at(x, y) === 255 ? '' : `#${colors[at(x, y)]!.toString(16).padStart(6, '0')}`
-      const tone = hex && (SKIN_TONES[hex] ?? hex)
-      const last = row.at(-1)
-      if (last?.[0] === tone) last[1]++
-      else row.push([tone, 1])
-    }
-    rows.push(row)
-  }
-  return rows
 }
 
 // --- terminal sub-pixels: a cell is 2x2 of them, each half a column wide and half a row tall ---
@@ -543,6 +524,33 @@ function svg(name: string, flip: boolean): string {
   return out
 }
 
+/** One clip for the menu to play itself while its colour is being mixed: the skin is left for it to paint. */
+let film: Film | null = null
+function filmOf(name: string, flip: boolean, back: string): Film {
+  const key = `${name}|${hatOn() ?? ''}${foeKey(name)}|${flip}|${back}|${playingAt}`
+  if (film?.key === key) return film
+  const c = clipOf(name)
+  const a = dressed(c.sp, hatOn(), '')
+  const behind = isBack(back) ? BACKS[back]! : { sky: '', ground: '' }
+  const draw = (frame: Uint8Array) => {
+    let out = pair(-1, CW).repeat(-svgTop())
+    for (let y = 0; y < CH; y++) {
+      const at = (x: number) => { const from = flip ? 2 * BODY_LEFT + 23 - x : x; return from < 0 || from >= CW ? 255 : frame[y * CW + from]! }
+      for (let x = 0, end = 0; x < CW; x = end) {
+        while (end < CW && at(end) === at(x)) end++
+        out += pair(at(x) === 255 ? -1 : at(x), end - x)
+      }
+    }
+    return out
+  }
+  let step = 1
+  const shoot = () => a.frames.slice(c.start, c.end + 1).filter((_, i) => i % step === 0).map(draw)
+  let frames = shoot()
+  while (frames.join('').length > 80_000 && step < 8) { step++; frames = shoot() }
+  const colors = a.colors.map(n => { const hex = `#${n.toString(16).padStart(6, '0')}`; return SKIN_TONES[hex] ?? hex })
+  return (film = { key, fps: c.fps / step, loop: c.loop, wide: CW, floor: Math.round(SVG_ROWS * 0.78), sky: behind.sky, ground: behind.ground, colors, frames })
+}
+
 // --- what Clawd does when: the app's own clips, scheduled the way clawd-quest does ---
 type Clip = { sp: string; start: number; end: number; fps: number; loop: boolean }
 
@@ -638,7 +646,6 @@ const CAPTION: Record<Mood, string> = {
   work: 'trabajando…',
   idle: 'paseando',
   sleep: 'meditando…',
-  hungry: 'tiene hambre · /pet feed',
   alarm: '⚠ ¡revisá ese comando!',
   ask: 'te está esperando…',
   watch: 'mirando la repetición',
@@ -653,7 +660,6 @@ const CAPTION_COLOR: Record<Mood, string> = {
   work: '#d97757',
   idle: '#d97757',
   sleep: '#8fb8d8',
-  hungry: '#efb154',
   alarm: '#e06c5a',
   ask: '#efb154',
   watch: '#699acb',
@@ -783,13 +789,7 @@ const hdOn = () => hd
 let background = false
 let petAlias = false
 let hosting = true
-let foodGains = 0
 let loveGains = 0
-function addFood(amount: number) {
-  const before = pet.food
-  pet.food = clamp(pet.food + amount)
-  foodGains += pet.food - before
-}
 function addLove(amount: number) {
   const before = pet.love
   pet.love = clamp(pet.love + amount)
@@ -859,7 +859,6 @@ function moodNow(now: number): Mood {
   if (working) return workMood
   if (replayOpen) return 'watch'
   if (context >= CROWDED) return 'crowded'
-  if (pet.food < 30) return 'hungry'
   if (song?.playing) return 'idle' // nobody sleeps with music on
   if (now - lastActive > (night ? NIGHT_SLEEP_AFTER_MS : SLEEP_AFTER_MS)) return 'sleep'
   return 'idle'
@@ -998,8 +997,6 @@ function nextSteps(mood: Mood, now: number): Step[] {
       return [hold(fresh([['LookingAroundEyesOnly', 3], ['thinking', 2], ['sway', 2]]), 2500 + Math.random() * 2000, now)]
     case 'crowded':
       return [once(fresh([['facepalm', 2], ['disappointed', 2], ['Dizzy', 1], ['lookAround', 1]])), hold('stand', 2500 + Math.random() * 2000, now)]
-    case 'hungry':
-      return step.clip === 'stand' ? [once('disappointed')] : [hold('stand', 6000 + Math.random() * 4000, now)]
     case 'think':
       return [
         once(fresh([['thinking', 4], ['lightbulb', 2], ['LookingAroundEyesOnly', 2], ['turning', 1], ['meditate', 1], ['sway', 1]])),
@@ -1393,15 +1390,15 @@ function persist($: Dollar, apply: () => void): Promise<void> {
 }
 
 /** Only changed settings and actual care gains are recorded; stale snapshots never overwrite them. */
-async function savePet($: Dollar, pet: Pet, food: number, love: number) {
+async function savePet($: Dollar, pet: Pet, love: number) {
   if (!journal) await readSaved($)
   const settings: Record<string, unknown> = {}
   for (const key of SAVED_SETTINGS) if (pet[key] !== previous?.[key]) settings[key] = pet[key] ?? null
   previous = { ...pet }
   const at = pet.savedAt
   await persist($, () => {
-    if (food || love || Object.keys(settings).length) {
-      journal!.changes.push({ at, food, love, settings })
+    if (love || Object.keys(settings).length) {
+      journal!.changes.push({ at, food: 0, love, settings })
       dirty = true
     }
   })
@@ -1421,10 +1418,9 @@ async function addTokens($: Dollar, day: string, tokens: number): Promise<DayTok
 /** Care and changed settings go to this session's journal; hidden remains session-local. */
 async function save($: Dollar) {
   pet.savedAt = clockNow()
-  const food = foodGains
   const love = loveGains
-  foodGains = loveGains = 0
-  await savePet($, pet, food, love)
+  loveGains = 0
+  await savePet($, pet, love)
 }
 
 /** Rereads the lifetime token count: stats-cache.json's days, then this mod's own days since. */
@@ -1475,11 +1471,10 @@ function bandRows(now: number): number {
   return held.rows
 }
 
-/** Hunger and mood fade at one rate whether or not a session is open. */
+/** Its mood fades at one rate whether or not a session is open. */
 function decay(now: number) {
   const minutes = (now - lastDecay) / 60_000
   lastDecay = now
-  pet.food = clamp(pet.food - minutes / 6)
   pet.love = clamp(pet.love - minutes / 12)
 }
 
@@ -1715,7 +1710,7 @@ let bagTimer: Timer | undefined
  * it is, only what matters redraws it: not Clawd's next move (out of sight up there), nor a clock's next second.
  */
 let bagRow = 0
-let bagDrawn: { sign: string; tree: RenderElement } | null = null
+let bagDrawn: { sign: string; tree: RenderElement; until: number } | null = null // `until`: when the first thing it counts down to is due
 const RESTLESS = new Set(['xp', 'ago', 'left', 'duelWait', 'doing', 'next', 'heard'])
 /** Of the friends, what is worth redrawing a scrolled menu for: who they are and what waits, not how they are doing. */
 const crewSign = () => crew && { ...crew, players: crew.players.map(p => [p.id, p.friend]) }
@@ -2093,15 +2088,6 @@ const profile = () => {
   return { sword: gear('espada'), armor: gear('armadura') }
 }
 
-async function buyFood($: Dollar) {
-  if (pet.food >= 95 || !(await trade($, 'comida'))) return
-  addFood(FOOD.amount)
-  react($, 'excitedPick')
-  say($, '¡ñam!', '#77c3ab')
-  kick($)
-  await save($)
-}
-
 async function celebrate($: Dollar, done: Promise<unknown>, text: () => string) {
   if (!(await done)) return
   react($, or('sparkCine', 'startHop'))
@@ -2140,6 +2126,7 @@ let crewSeenAt = 0 // when the friends' tab was last drawn
 let crewMovedAt = 0 // when the shared fight last changed
 let naming = false // the menu's name field is open
 const TWIN_PX = 86
+const [TWIN_COLUMNS, TWIN_ROWS] = [10.24, 4.3] // the same, in the panel's cells
 let lookPart: 'color' | 'sombreros' | 'fondo' | 'insignia' | 'nombre' = 'color'
 let tryTimer: Timer | undefined
 let crewDoing = '' // what Clawd did last, for the friends to see
@@ -2149,7 +2136,6 @@ let seen: Seen = { duo: 0, party: 0, dueled: 0, gifted: 0, event: 0, meet: 0, bo
 let worldWas: Record<string, number> = {}
 let diceOver: Crew['dices'][number] | null = null
 let diceFor = 0
-let codeSaid = ''
 const seenIn = (g: Game): Seen => ({ dice: 0, duo: g.duo, party: g.party, dueled: g.dueled, gifted: g.gifted, event: g.event, meet: g.meet, boss: g.xmas?.boss ?? 0, lotto: g.lotto.last })
 let friendOn = 0 // the friend whose page is open in the menu
 let giftFor = 0 // the friend a gift is being picked for
@@ -2381,16 +2367,22 @@ async function goCall($: Dollar, kind: Called): Promise<string> {
 }
 /** One bet, or one step of a hand of twenty-one; what happened stays on the screen. */
 let betSize = 0
-let betLast: { kind: string; text: string; gain: number; table?: { mine: number[]; house: number[] } } | null = null
+let betLast: { kind: string; text: string; gain: number; at: number; spot: number; table?: { mine: number[]; house: number[] } } | null = null
 async function goBet($: Dollar, kind: Bet | 'veintiuno', args: Record<string, unknown>) {
   await syncClock($)
   const out = await trade($, args.stand === undefined ? (kind === 'veintiuno' ? 'veintiuno' : 'apostar') : 'carta', { kind, ...args })
   if (!out) return
-  betLast = out.text === undefined ? null : { kind, text: out.text, gain: out.back - out.bet, table: out.table }
+  betLast = out.text === undefined ? null : { kind, text: out.text, gain: out.back - out.bet, at: clockNow(), spot: out.spot ?? 0, table: out.table }
   if (betLast) {
     const { gain } = betLast
-    say($, gain > 0 ? `+${num(gain)} monedas` : gain < 0 ? `-${num(-gain)} monedas` : 'empate', gain > 0 ? '#77c3ab' : gain < 0 ? '#e06c5a' : '#efb154', 4000)
-    if (gain) react($, gain > 0 ? 'startHop' : 'Dizzy')
+    const feel = () => {
+      say($, gain > 0 ? `+${num(gain)} monedas` : gain < 0 ? `-${num(-gain)} monedas` : 'empate', gain > 0 ? '#77c3ab' : gain < 0 ? '#e06c5a' : '#efb154', 4000)
+      if (gain) react($, gain > 0 ? 'startHop' : 'Dizzy')
+      kick($)
+    }
+    // Clawd finds out when the wheel stops
+    if (kind === 'suerte') $.clock.after(SPIN, feel)
+    else feel()
   }
   $.ui.invalidate('ui.render')
   kick($)
@@ -2882,7 +2874,7 @@ const HELP = [
   '/duelo APODO  /regalar APODO 500    desafiar a un amigo, o darle monedas',
   '/musica                             qué está sonando',
   '/clawdsito                          mostrar u ocultar (se oculta solo hasta que termina la sesión)',
-  '/clawdsito feed | pat               darle de comer | mimarlo',
+  '/clawdsito pat                      mimarlo',
   '/clawdsito size 6                   tamaño de 4 a 40; /clawdsito bigger | smaller',
   '/clawdsito come | run | stay | roam que venga | que corra | que se quede quieto | que pasee',
   `/clawdsito ${Object.keys(TRICKS).join(' | ')}   (algunos se aprenden con el nivel)`,
@@ -2890,7 +2882,7 @@ const HELP = [
   '/nombre Bruno                       cambiarle el nombre',
   '/clawdsito sound on | off           ruiditos cuando reacciona (apagado de fábrica)',
   '/clawdsito hd | pixel               imágenes, o bloques si no se puede | siempre bloques',
-  '/clawdsito stats                    nivel, título, comida, ánimo y movimientos',
+  '/clawdsito stats                    nivel, título, ánimo y movimientos',
   'El comando corto pet también sirve, si otro plugin no lo usa.',
   'Hacele clic a Clawd para mimarlo; si le hacés muchos, se marea.',
 ].join('\n')
@@ -2938,18 +2930,6 @@ async function command($: Dollar, raw: string): Promise<string> {
     await save($)
     $.ui.invalidate('ui.render')
     return `${nameOf()} ahora es de tamaño ${pet.size} (de ${SIZE_MIN} a ${SIZE_MAX}).`
-  }
-  if (verb === 'feed') {
-    if (pet.food >= 95) {
-      react($, 'facepalm')
-      say($, '¡estoy lleno!', '#efb154')
-    } else {
-      addFood(25)
-      react($, 'startHop', 2)
-      say($, '¡ñam!', '#e8495c')
-    }
-    await save($)
-    return `${nameOf()} comida ${bar(pet.food)}`
   }
   if (verb === 'pat') {
     addLove(15)
@@ -3024,7 +3004,6 @@ async function command($: Dollar, raw: string): Promise<string> {
     const total = FLOURISH.length + ROUTINES.length
     return [
       `${nameOf()}  Nv.${game.level}, área ${game.area} (${num(game.xp)} de ${num(needOf(game.level))} de experiencia)`,
-      `comida ${bar(pet.food)} ${Math.round(pet.food)}%`,
       `ánimo ${bar(pet.love)} ${Math.round(pet.love)}%`,
       `tamaño ${sizeOf()} · ${hdOn() ? 'imágenes' : background ? 'oculto (sesión de fondo)' : 'bloques'} · sonido ${pet.sound ? 'sí' : 'no'}`,
       `tokens usados con Claude: ${millions(tokensTotal())}`,
@@ -3052,7 +3031,7 @@ export const register: Register = on => {
     const saved = (await readSaved($)).pet
     if (saved && typeof saved.food === 'number') {
       const minutes = Math.max(0, (clockNow() - (saved.savedAt || clockNow())) / 60_000)
-      pet = { ...saved, food: clamp(saved.food - minutes / 6), love: clamp(saved.love - minutes / 12) }
+      pet = { ...saved, love: clamp(saved.love - minutes / 12) }
       lastDecay = clockNow()
       if (typeof pet.size !== 'number') pet.size = SIZE_DEFAULT
     }
@@ -3080,7 +3059,7 @@ export const register: Register = on => {
       await $.command.register({ name, description }).catch(err => $.ui.log(`clawdsito: /${name} unavailable: ${err}`))
     const commands = await $.command.list().catch(() => [])
     petAlias = !commands.some(c => c.name === 'pet' && c.plugin !== $.plugin.name)
-    if (petAlias) await $.command.register({ name: 'pet', description: 'Clawd: /pet help muestra todo (feed, pat, size, dance…)' }).catch(() => { petAlias = false })
+    if (petAlias) await $.command.register({ name: 'pet', description: 'Clawd: /pet help muestra todo (pat, size, dance…)' }).catch(() => { petAlias = false })
     return next(e)
   })
 
@@ -3234,9 +3213,9 @@ export const register: Register = on => {
       // a passing test run is a treat
       const cmd = typeof input.command === 'string' ? input.command : ''
       if (e.tool === 'Bash' && /\b(test|tests|jest|vitest|pytest|mocha|rspec|cargo test|go test)\b/.test(cmd)) {
-        addFood(5)
+        addLove(5)
         react($, 'excitedPick')
-        say($, '¡pasaron las pruebas! ñam', '#77c3ab')
+        say($, '¡pasaron las pruebas!', '#77c3ab')
       }
     }
     return ran
@@ -3252,7 +3231,6 @@ export const register: Register = on => {
     doing = ''
     if (clockNow() - statsReadAt >= STATS_REFRESH_MS) await readTokens($)
     await countTokens($, turnTokens(e.usage))
-    addFood(2) // a snack for every finished turn
     const level = levelNow()
     const learned = LEARNED.filter(([lv]) => lv > before && lv <= level)
     if (learned.length) {
@@ -3611,11 +3589,20 @@ export const register: Register = on => {
     if (bagTab === 'amigos') crewSeenAt = now // also when what is drawn is the same
     const waits = TIMED.map(([what]) => waitOf(game, what, now)).filter(ms => ms > 0)
     const soon = Math.min(...waits)
+    /** The desktop's clocks run by themselves: there the menu is drawn again when the first of them is due. */
+    const drawWhenDue = (until: number) => {
+      const due = Math.min(until - now, soon)
+      bagTimer?.cancel()
+      bagTimer = Number.isFinite(due) ? $.clock.after(Math.min(3_600_000, Math.max(250, due)), () => $.ui.invalidate('ui.render')) : undefined
+    }
     bagTimer?.cancel()
-    // while something counts down, a redraw a second only as long as the pane is on screen
-    bagTimer = (waits.length || crew?.events.length || crew?.party?.status === 'espera') && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
+    // elsewhere, while something counts down, a redraw a second only as long as the pane is on screen
+    bagTimer = e.surface !== 'desktop' && (waits.length || crew?.events.length || crew?.party?.status === 'espera') && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
     const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
-    if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign) return bagDrawn.tree
+    if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign && bagDrawn.until > now) {
+      if (e.surface === 'desktop') drawWhenDue(bagDrawn.until)
+      return bagDrawn.tree
+    }
     const { Box, Text, Button, Input, Link, Progress } = $.ui.resolve(e)
     // The app gives the pressed button its focus back at every redraw, and that breaks the wheel. Under
     // another key it is not found, so the focus goes to the panel itself, as when its scroll bar is held.
@@ -3653,6 +3640,10 @@ export const register: Register = on => {
     const twin = () => {
       if (e.surface === 'terminal') return null
       if (!playing) return face(hatOn() ?? '', colorOn(), 44, game.back) // the band has not drawn yet
+      if (e.surface === 'desktop' && bagTab === 'look' && lookPart === 'color') {
+        const { Client } = $.ui.resolve(e) as { Client: any }
+        return <Client key="gemelo" module="./mixer.tsx" width={TWIN_COLUMNS} height={TWIN_ROWS} props={{ color: draft || game.color || SKIN, film: filmOf(playing, facing < 0, game.back) }} />
+      }
       const { Svg } = $.ui.resolve(e)
       return <Svg key={`twin-${playing}-${playingAt}-${game.back}`} source={backed(svg(playing, facing < 0), game.back)} alt="" width={TWIN_PX} height={Math.round((TWIN_PX * SVG_ROWS) / CW)} />
     }
@@ -3660,8 +3651,21 @@ export const register: Register = on => {
       const p = crew?.players.find(p => p.id === id)
       return p ? face(p.hat, p.color, size, p.back) : icon('clawd', size)
     }
-    const dim = (text: string) => <Text dimColor size="footnote">{text}</Text>
-    const good = (text: string) => <Text color="success" size="footnote">{text}</Text>
+    /** How long is left, for a text of this menu. On the desktop it goes in as the moment it ends, and `told` lets it count by itself. */
+    const clock = (ms: number) => {
+      if (e.surface !== 'desktop') return clockText(ms)
+      if (ms > 0) firstDue = Math.min(firstDue, now + ms)
+      return moment(now + ms)
+    }
+    let firstDue = Infinity
+    let clocks = 0
+    const told = (text: string, look: Look) => {
+      if (!hasMoment(text)) return <Text {...look}>{text}</Text>
+      const { Client } = $.ui.resolve(e) as { Client: any }
+      return <Client key={`reloj-${clocks++}`} module="./clock.tsx" props={{ text, look }} />
+    }
+    const dim = (text: string) => told(text, { dimColor: true, size: 'footnote' })
+    const good = (text: string) => told(text, { color: 'success', size: 'footnote' })
     const warn = (text: string) => <Text color="error" size="footnote" weight="medium">{text}</Text>
     /** What a part of the menu is called, and in a few words what to know about it. */
     const title = (text: string, note = '') => (
@@ -3708,7 +3712,7 @@ export const register: Register = on => {
         <Box flexDirection="row" columnGap={1} alignItems="center" flexShrink={1} minWidth={0}>
           {typeof id === 'string' ? icon(id, 24) : id}
           <Box flexDirection="column" flexShrink={1} minWidth={0}>
-            <Text weight="medium">{name}</Text>
+            {told(name, { weight: 'medium' })}
             {typeof under === 'string' ? dim(under) : under}
           </Box>
         </Box>
@@ -3725,7 +3729,7 @@ export const register: Register = on => {
       <Box flexDirection="column" alignItems="center" width="100%" paddingY="xs" borderStyle="round" borderColor={lit ? tint() : 'promptBorder'} backgroundColor={lit ? 'userMessageBackgroundHover' : undefined}>
         {icon(picture, 26)}
         <Text size="footnote" weight="semibold" wrap="truncate">{name}</Text>
-        <Text size="caption" dimColor wrap="truncate">{under}</Text>
+        {hasMoment(under) ? told(under, { dimColor: true, size: 'caption' }) : <Text size="caption" dimColor wrap="truncate">{under}</Text>}
       </Box>
     )
     /** In rows of so many, all as wide. */
@@ -3746,7 +3750,7 @@ export const register: Register = on => {
     /** A button for what can be done now; when it can be done again, for what cannot. */
     const action = (what: Wait, key: string, label: string, onPress: () => unknown, main = false) => {
       const wait = waitOf(game, what, now)
-      return wait > 0 ? dim(`En ${clockText(wait)}`) : button(key, label, onPress, main)
+      return wait > 0 ? dim(`En ${clock(wait)}`) : button(key, label, onPress, main)
     }
     /** Something asked for: a tick if it is there, how much there is if not. */
     const need = (ok: boolean, text: string, have = '') => ok ? good(`✓ ${text}`) : dim(`○ ${text}${have ? ` (${have})` : ''}`)
@@ -3809,7 +3813,7 @@ export const register: Register = on => {
               row(candy ? 'caramelo' : 'dragon', dungeon.name, null, candy ? 'Su fuerza depende de quienes pelean' : `${num(Math.round(dungeon.hp * PARTY.hp[p.members.length]!))} de vida, pega ${dungeon.at}`),
               ...p.members.map(m => row(friendFace(m.id, 30), nameIn(m.id), lacks(m.id) ? <Text color="warning" size="footnote">{lacks(m.id)}</Text> : good('✓ Listo'), `${m.life} de vida`)),
               ...p.invited.map(id => row(friendFace(id, 30), friendOf(id), dim('Invitado'), 'Todavía no contestó')),
-              able > 1 && row('reloj', starts > 0 ? `Empieza en ${clockText(starts)}` : 'Empezando…', null, 'Van los que estén listos. Si entra alguien, la cuenta vuelve a empezar'),
+              able > 1 && row('reloj', starts > 0 ? `Empieza en ${clock(starts)}` : 'Empezando…', null, 'Van los que estén listos. Si entra alguien, la cuenta vuelve a empezar'),
               hosting && !lacks(crew!.me) && able >= leastIn(p.dungeon) && (!alone || candy) && line(button('empezar', alone ? 'Pelear solo' : 'Empezar ya', () => readCrew($, 'empezar'), true)),
               able < 2 && dim(!hosting ? 'La cuenta para empezar arranca cuando haya dos listos.' : candy ? 'O invitá a uno o dos amigos desde la lista de abajo: en grupo el premio es el doble.' : `Invitá a tus amigos del área ${p.dungeon + 1} desde la lista de abajo.`),
               dim(`La pelea dura hasta ${clockText(p.members.length * PARTY.minutes * 60_000)}. ${candy ? 'Si alguien cae, pierden, pero la llave les queda.' : 'Si pierden, cada uno queda con 1 de vida y sin la llave.'}`),
@@ -3822,7 +3826,7 @@ export const register: Register = on => {
       const turn = p.turn === crew!.me
       return (
         <Box flexDirection="column" rowGap={1}>
-          {title(p.members.length === 1 ? 'Pelea' : 'Pelea en grupo', `Quedan ${clockText(p.left)}`)}
+          {title(p.members.length === 1 ? 'Pelea' : 'Pelea en grupo', `Quedan ${clock(p.left - (clockNow() - crewReadAt))}`)}
           {card(
             row(candy ? 'caramelo' : 'dragon', dungeon.name, null, `Cada golpe suyo te saca unos ${Math.max(0, p.at - defenseOf(game))} de vida`),
             meter('Vida del dragón', p.hp, p.max, `${num(p.hp)}/${num(p.max)}`, '#c46685'),
@@ -3862,7 +3866,7 @@ export const register: Register = on => {
             stack(
               <Text size="footnote" weight="semibold">Para entrar</Text>,
               row('llave', 'Una llave', game.key ? good('✓ Ya la tiene') : missing <= 0 ? pay('llave', dungeon.key, () => trade($, 'llave')) : null, game.key ? undefined : missing > 0 ? `Sale ${num(dungeon.key)} monedas, faltan ${num(missing)}` : 'Se gasta al entrar'),
-              wait > 0 && dim(`Puede volver a entrar en ${clockText(wait)}.`),
+              wait > 0 && dim(`Puede volver a entrar en ${clock(wait)}.`),
             ),
             stack(
               <Text size="footnote" weight="semibold">Recomendado</Text>,
@@ -3929,10 +3933,10 @@ export const register: Register = on => {
           })()}
           {canHard(game, 'cazar') && line(button('modo-normal', 'Normal', () => { hardOn = false; redraw() }, !hardOn), button('modo-dificil', 'Difícil', () => { hardOn = true; redraw() }, hardOn), dim(`El doble de premio${canHard(game, 'aventura') ? '' : `. La aventura, desde el área ${HARD.aventura}`}`))}
           {game.waves && callCard(row('caballo', 'Misión épica en curso', button('ir-retos', 'Seguir', () => { bagTab = 'retos'; redraw() }, true), `Oleada ${game.waves.n}`))}
-          {active.length > 0 && dim(active.map(id => `${BREWS[id].label}: ${clockText(game.brews[id]! - now)}`).join('. '))}
+          {active.length > 0 && dim(active.map(id => `${BREWS[id].label}: ${clock(game.brews[id]! - now)}`).join('. '))}
           {outing('cazar', 'Cazar', 'Cazar', hunting)}
           {outing('aventura', 'Aventura', 'Aventurarse', venture)}
-          {title('Trabajar', jobWait > 0 ? `Descansa ${clockText(jobWait)}` : 'Uno cada 5 minutos')}
+          {title('Trabajar', jobWait > 0 ? `Descansa ${clock(jobWait)}` : 'Uno cada 5 minutos')}
           {card(
             ...JOB_NAMES.filter(job => tierOf(job, reachOf(game)) >= 0).map(job => row(JOB_ICONS[job], JOBS[job].label, jobWait > 0 ? null : button(job, JOBS[job].label, () => goWork($, job)))),
             game.area >= 4 && row('semilla', `Plantar (${num(game.items.semilla ?? 0)})`, game.items.semilla ? action('cultivar', 'cultivar', 'Plantar', () => goFarm($)) : null, game.items.semilla ? undefined : 'Necesita semillas de la tienda'),
@@ -3998,7 +4002,7 @@ export const register: Register = on => {
             : <Button key={liveKey(`muestra-${i}`)} plain label={c} onPress={touch(`muestra-${i}`, () => paint(c))}>{dot(c, c === color)}</Button>)}
         </Box>,
         ...(e.surface === 'desktop'
-          ? [<Client key="mezcla" module="./mixer.tsx" width="100%" height={4} props={{ color, art: standing(hatOn()) }} />]
+          ? [<Client key="mezcla" module="./mixer.tsx" width="100%" height={4} props={{ color }} />]
           : (['Rojo', 'Verde', 'Azul'] as const).map((label, i) => (
             <Box flexDirection="row" columnGap={1} alignItems="center">
               {button(`${label}-menos`, '−', () => step(i, -8))}
@@ -4188,7 +4192,6 @@ export const register: Register = on => {
       <Box flexDirection="column" rowGap={1}>
         {card(
           row('pocion', `Poción (${num(game.potions)})`, line(buy('pocion', POTION, () => trade($, 'pociones', { n: 1 })), game.coins >= POTION * 10 && button('pocion-10', '×10', () => trade($, 'pociones', { n: 10 }))), 'Llena la vida'),
-          row('comida', 'Comida', buy('comida', FOOD.price, () => buyFood($), pet.food < 95 ? '' : 'Está lleno'), 'Le saca el hambre'),
           game.area >= 4 && row('semilla', `Semilla (${num(game.items.semilla ?? 0)})`, buy('semilla', SEED, () => trade($, 'semilla')), 'Se planta en Jugar'),
           row('llave', 'Llave del dragón', buy('comprar-llave', keyOf(game), () => trade($, 'llave'), game.key ? 'Ya la tenés' : ''), `Para pelear con ${dungeonOf(game.area - 1)?.name ?? DUO.name}`),
         )}
@@ -4196,16 +4199,13 @@ export const register: Register = on => {
         {dim('Las monedas épicas salen de los logros, los oficios y los premios.')}
         {card(...EPIC_SHOP.map(it => {
           const cookie = it.id === 'galleta' ? waitOf(game, 'galleta', now) : 0
-          const left = it.id === 'mega' && game.mega > now ? `. Le quedan ${clockText(game.mega - now)}` : ''
-          return row(it.icon, it.label, cookie > 0 ? dim(`En ${clockText(cookie)}`) : !buyEpic(game, it.id, now) ? cost(it.price, 'epica') : pay(`epica-${it.id}`, it.price, () => trade($, 'comprarEpica', { id: it.id }), 'epica'), it.about + left)
+          const left = it.id === 'mega' && game.mega > now ? `. Le quedan ${clock(game.mega - now)}` : ''
+          return row(it.icon, it.label, cookie > 0 ? dim(`En ${clock(cookie)}`) : !buyEpic(game, it.id, now) ? cost(it.price, 'epica') : pay(`epica-${it.id}`, it.price, () => trade($, 'comprarEpica', { id: it.id }), 'epica'), it.about + left)
         }))}
         {title('Llamar un evento')}
         {dim('Aparece al momento y tus amigos se pueden sumar.')}
         {card(...(Object.keys(PROVOKE) as Provoked[]).map(kind => row(EVENTS[kind].icon, EVENTS[kind].label, crew?.players.some(p => p.friend && p.id !== crew!.me) && game.epic >= PROVOKE[kind] ? pay(`provocar-${kind}`, PROVOKE[kind], () => trade($, 'provocar', { kind }), 'epica') : cost(PROVOKE[kind], 'epica'))))}
-        {account && title('Código de regalo')}
-        {account && codeSaid !== '' && dim(codeSaid)}
-        {account && <Input key="codigo" label="Código: " placeholder="El que te pasaron" submitLabel="Usar" onSubmit={async (value: string) => { codeSaid = await goCode($, value); redraw() }} />}
-        {title('Cajas', boxWait > 0 ? `Otra en ${clockText(boxWait)}` : 'Una cada 3 horas')}
+        {title('Cajas', boxWait > 0 ? `Otra en ${clock(boxWait)}` : 'Una cada 3 horas')}
         {card(...BOXES.map(box => row(box, nameOfItem(box), boxWait > 0 && game.level >= BOX_LOOT[box].level ? cost(BOX_LOOT[box].price) : buy(`comprar-${box}`, BOX_LOOT[box].price, () => trade($, 'caja', { box }), game.level < BOX_LOOT[box].level ? `Desde nivel ${BOX_LOOT[box].level}` : ''), boxText(box))))}
         {title('Refuerzos', 'Uno por vez')}
         {dim('Suben la vida por encima del máximo, hasta que se la saquen peleando.')}
@@ -4215,7 +4215,7 @@ export const register: Register = on => {
     /** Whatever is going on among the friends, to join in one press. */
     const eventCards = () => (account ? crew?.events ?? [] : []).map(x => {
       const { label, join, icon: picture } = EVENTS[x.kind]
-      const left = clockText(Math.max(0, x.left - (clockNow() - crewReadAt)))
+      const left = clock(Math.max(0, x.left - (clockNow() - crewReadAt)))
       const who = x.host === crew!.me ? '' : `De ${friendOf(x.host)}. `
       if (isMeet(x.kind)) return card(row(picture, label, x.joined ? dim(`En ${left}`) : button(`evento-${x.id}`, join, () => joinEvent($, x.id)), stack(
         x.joined && good('✓ Anotado: se juega solo y te aviso'),
@@ -4234,7 +4234,7 @@ export const register: Register = on => {
       if (!o) return null
       const own = game.items[o.give] ?? 0
       return callCard(row('mercader', 'Mercader de paso', own >= o.n ? button('trueque', 'Aceptar', () => goOffer($), true) : dim(`Tenés ${num(own)}`),
-        `Da ${countOf(o.get, o.m, num(o.m))} por ${countOf(o.give, o.n, num(o.n))}. Se va en ${clockText(o.until - now)}`))
+        `Da ${countOf(o.get, o.m, num(o.m))} por ${countOf(o.give, o.n, num(o.n))}. Se va en ${clock(o.until - now)}`))
     }
     const lotteryCard = () => {
       if (!account || !crew?.lottery) return null
@@ -4243,7 +4243,7 @@ export const register: Register = on => {
       const left = LOTTERY.most - mine
       const buyable = Math.min(left, Math.floor(game.coins / LOTTERY.price))
       return stack2(
-        title('Lotería', `Se sortea en ${clockText(roundEnds(now) - now)}`),
+        title('Lotería', `Se sortea en ${clock(roundEnds(now) - now)}`),
         card(
           row('boleto', pot ? `Pozo de ${num(pot)}` : 'Todavía no jugó nadie', <Text weight="semibold">{`${mine}/${LOTTERY.most}`}</Text>, `Un ganador por día. Además, ${LOTTERY.epic} monedas épicas`),
           left === 0 ? good('✓ Tenés todos los boletos de hoy') : buyable < 1 ? dim(`Cada boleto sale ${LOTTERY.price} monedas`)
@@ -4290,7 +4290,7 @@ export const register: Register = on => {
             row('copa', 'Correr', action('carrera', 'correr', 'Correr', () => goRace($), true), 'Contra los caballos de tus amigos'),
             ...(raced ? raced.order.map((c, i) => row('', `${i + 1}º ${c.mine ? 'Tu caballo' : c.name}`, dim(`Nivel ${c.level}`))) : []),
           )}
-          {odds && title('Cría', waitOf(game, 'criar', now) > 0 ? `En ${clockText(waitOf(game, 'criar', now))}` : 'Cada 12 horas')}
+          {odds && title('Cría', waitOf(game, 'criar', now) > 0 ? `En ${clock(waitOf(game, 'criar', now))}` : 'Cada 12 horas')}
           {odds && card(
             dim(`Con el caballo de un amigo, de rango ${horse.tier} o más, sube al ${horse.tier + 1}: ${Math.round(odds[0] * 100)}% de chance. Va ${horse.tries} de ${odds[1]}; en el último sale seguro.`),
             ...mates.map(p => row(friendFace(p.id, 30), p.nick, waitOf(game, 'criar', now) > 0 ? null : button(`criar-${p.id}`, 'Criar', () => goBreed($, p.id)), `Rango ${p.horse}`)),
@@ -4355,7 +4355,7 @@ export const register: Register = on => {
             ...pets.map(p => {
               const other = twin(p)
               return stack(
-                row(p.kind, PETS[p.kind].label, p.back > now ? dim(`Vuelve en ${clockText(p.back - now)}`) : p.back ? good('Volvió') : other ? button(`fusionar-${p.id}`, `Fusionar (${Math.round(100 * fuseChance(p.tier))}%)`, () => goPets($, 'fusionar', { a: p.id, b: other.id })) : dim('En casa'), `Rango ${p.tier}${p.skill ? `. ${SKILLS[p.skill]}` : ''}`),
+                row(p.kind, PETS[p.kind].label, p.back > now ? dim(`Vuelve en ${clock(p.back - now)}`) : p.back ? good('Volvió') : other ? button(`fusionar-${p.id}`, `Fusionar (${Math.round(100 * fuseChance(p.tier))}%)`, () => goPets($, 'fusionar', { a: p.id, b: other.id })) : dim('En casa'), `Rango ${p.tier}${p.skill ? `. ${SKILLS[p.skill]}` : ''}`),
               )
             }),
             line(
@@ -4368,7 +4368,7 @@ export const register: Register = on => {
           {pets.length === PET.most && card(line(...pets.map(p => button(`soltar-${p.id}`, `${PETS[p.kind].label} ${p.tier}`, () => trade($, 'soltar', { id: p.id })))))}
           {pets.length > 0 && title('Torneo', 'Cada 12 horas')}
           {pets.length > 0 && card(
-            row('copa', 'Competir', contestIn > 0 ? dim(`En ${clockText(contestIn)}`) : button('torneo', 'Competir', () => goContest($), true), 'Va la de mejor rango, contra las de tus amigos'),
+            row('copa', 'Competir', contestIn > 0 ? dim(`En ${clock(contestIn)}`) : button('torneo', 'Competir', () => goContest($), true), 'Va la de mejor rango, contra las de tus amigos'),
             ...(contested ?? []).map((c, i) => row('', `${i + 1}º ${c.mine ? 'Tu mascota' : c.name}`, dim(`Rango ${c.tier}`))),
           )}
         </Box>
@@ -4407,11 +4407,11 @@ export const register: Register = on => {
           {warn}
           {pays > 0 && callCard(row('copa', pays === 1 ? 'Un premio listo' : `${pays} premios listos`, button('gremio-cobrar', 'Cobrar', () => goGuild($, 'cobrar'), true), 'Monedas y monedas épicas'))}
           {card(
-            row('castillo', 'Asalto', wait > 0 ? dim(`En ${clockText(wait)}`) : button('asaltar', 'Asaltar', () => goGuild($, 'asaltar'), true), 'De 8 a 20 puntos; el asaltado pierde algunos'),
+            row('castillo', 'Asalto', wait > 0 ? dim(`En ${clock(wait)}`) : button('asaltar', 'Asaltar', () => goGuild($, 'asaltar'), true), 'De 8 a 20 puntos; el asaltado pierde algunos'),
             row('escudo', `Sigilo ${g.sigil}%`, wait > 0 ? null : g.sigil >= SIGIL_TOP ? good('Al máximo') : button('reforzar', 'Reforzar', () => goGuild($, 'reforzar')), 'Lo que se salva cuando los asaltan'),
             dim('Asaltar o reforzar, uno de los dos cada 2 horas.'),
             meter(met < GOALS.length ? `Premio ${met + 1} de ${GOALS.length}` : 'Los tres premios', g.points, goal, `${num(g.points)}/${num(goal)}`, '#77c3ab'),
-            dim(`La semana termina en ${clockText(weekEnds(now) - now)}. Lo que no se cobra antes se pierde.`),
+            dim(`La semana termina en ${clock(weekEnds(now) - now)}. Lo que no se cobra antes se pierde.`),
           )}
           {title('Tienda del gremio', `Tenés ${game.rings} ${game.rings === 1 ? 'anillo' : 'anillos'}`)}
           {dim('Los anillos salen de asaltar, reforzar y los premios de la semana.')}
@@ -4453,7 +4453,7 @@ export const register: Register = on => {
         const using = brewOn(game, id, now)
         return card(
           row(picture, label, game.area >= ALCHEMY.area && has(game, items) ? button(`preparar-${id}`, using ? 'Sumar 2 h' : 'Preparar', () => goBrew($, id), !using) : null, about),
-          using && good(`✓ En uso: quedan ${clockText(game.brews[id]! - now)}`),
+          using && good(`✓ En uso: quedan ${clock(game.brews[id]! - now)}`),
           stack(...(Object.entries(items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), `tenés ${num(game.items[item] ?? 0)}`))),
         )
       }),
@@ -4472,7 +4472,7 @@ export const register: Register = on => {
         <Box flexDirection="column" rowGap={1}>
           {title('Misión épica', horse ? `Hasta la oleada ${lastWave(horse.tier)}` : '')}
           {game.area < WAVES_AREA || !horse ? card(row('caballo', 'Oleadas de monstruos', null, `Hace falta ${[game.area < WAVES_AREA && `el área ${WAVES_AREA}`, !horse && 'un caballo'].filter(Boolean).join(' y ')}`)) : card(
-            row('caballo', waves ? `Oleada ${waves.n} superada` : 'Oleadas de monstruos', waves || wavesWait ? !waves && dim(`En ${clockText(wavesWait)}`) : button('oleada', 'Empezar', () => goWave($), true), waves ? waves.text : 'Cada una es más dura y paga más. No se puede tomar pociones en el medio'),
+            row('caballo', waves ? `Oleada ${waves.n} superada` : 'Oleadas de monstruos', waves || wavesWait ? !waves && dim(`En ${clock(wavesWait)}`) : button('oleada', 'Empezar', () => goWave($), true), waves ? waves.text : 'Cada una es más dura y paga más. No se puede tomar pociones en el medio'),
             waves && lifeMeter('Vida'),
             waves && dim(`Juntó ${num(waves.coins)} monedas y ${num(waves.xp)} de experiencia. Si cae, se lleva la mitad`),
             waves && (busyFighting(now) ? dim('Peleando…') : line(button('oleada', `Ir a la ${waves.n + 1}`, () => goWave($), true), button('retirarse', 'Retirarse', () => goWave($, 'retirarse')))),
@@ -4487,7 +4487,7 @@ export const register: Register = on => {
           )}
           {canTop(game) && title('La cima', game.done.calabozo16 ? `Vencido ${game.done.calabozo16} veces` : '')}
           {canTop(game) && card(
-            row('cima', top.name, game.key && !waitOf(game, 'calabozo', now) && !waves ? button('cima', 'Pelear', () => goDungeon($, true), true) : waitOf(game, 'calabozo', now) ? dim(`En ${clockText(waitOf(game, 'calabozo', now))}`) : null, `${num(top.hp)} de vida, pega ${num(top.at)}. ${game.done.calabozo16 ? 10 : 50} monedas épicas`),
+            row('cima', top.name, game.key && !waitOf(game, 'calabozo', now) && !waves ? button('cima', 'Pelear', () => goDungeon($, true), true) : waitOf(game, 'calabozo', now) ? dim(`En ${clock(waitOf(game, 'calabozo', now))}`) : null, `${num(top.hp)} de vida, pega ${num(top.at)}. ${game.done.calabozo16 ? 10 : 50} monedas épicas`),
             stack(need(game.key, 'La llave del dragón', 'se compra en Jugar'), need(attackOf(game) >= top.attack, `Ataque ${num(top.attack)}`, `tiene ${num(attackOf(game))}`), need(defenseOf(game) >= top.defense, `Defensa ${num(top.defense)}`, `tiene ${num(defenseOf(game))}`)),
           )}
           {canTop(game) && title('El vacío', `${game.voids} de ${VOID.length}`)}
@@ -4553,10 +4553,15 @@ export const register: Register = on => {
       const bet = sizes.includes(betSize) ? betSize : sizes[0]!
       const wait = waitOf(game, 'apuesta', now)
       const poor = game.coins < bet
-      const closed = wait > 0 ? `En ${clockText(wait)}` : poor ? 'No alcanza' : ''
-      const outcome = (kind: string) => betLast?.kind === kind && (
-        <Text color={betLast.gain > 0 ? 'success' : betLast.gain < 0 ? 'error' : 'warning'}>{`${betLast.text}. ${betLast.gain > 0 ? `Ganó ${num(betLast.gain)}` : betLast.gain < 0 ? `Perdió ${num(-betLast.gain)}` : 'Recupera la apuesta'}.`}</Text>
-      )
+      const closed = wait > 0 ? `En ${clock(wait)}` : poor ? 'No alcanza' : ''
+      const tone = () => (betLast!.gain > 0 ? 'success' : betLast!.gain < 0 ? 'error' : 'warning')
+      const verdict = () => `${betLast!.text}. ${betLast!.gain > 0 ? `Ganó ${num(betLast!.gain)}` : betLast!.gain < 0 ? `Perdió ${num(-betLast!.gain)}` : 'Recupera la apuesta'}.`
+      const outcome = (kind: string) => betLast?.kind === kind && <Text color={tone()}>{verdict()}</Text>
+      const wheel = () => {
+        const { Client } = $.ui.resolve(e) as { Client: any }
+        const mine = betLast?.kind === 'suerte' ? betLast : null
+        return <Client key="ruleta" module="./wheel.tsx" width="100%" height={5} props={{ at: mine?.at ?? 0, spot: mine?.spot ?? 0, text: mine ? verdict() : '', tone: mine ? tone() : '', colors: WHEEL.map(w => w.color) }} />
+      }
       const cards = (name: string, list: readonly number[]) => row('', name, <Text weight="semibold">{`${list.map(cardText).join('  ')}  (${handOf(list)})`}</Text>)
       const hand = game.table
       const last = betLast?.kind === 'veintiuno' ? betLast.table : undefined
@@ -4565,7 +4570,7 @@ export const register: Register = on => {
           {lotteryCard()}
           {title('Apuesta', `Tenés ${num(game.coins)} monedas`)}
           {card(line(...sizes.map(n => button(`apuesta-${n}`, num(n), () => { betSize = n; redraw() }, n === bet))))}
-          {title('Veintiuno', 'Paga el doble')}
+          {title('Veintiuno', 'Gana lo apostado')}
           {card(
             hand ? cards('Tu mano', hand.mine) : last ? cards('Tu mano', last.mine) : null,
             hand ? cards('La casa', hand.house) : last ? cards('La casa', last.house) : null,
@@ -4578,8 +4583,8 @@ export const register: Register = on => {
             const { label, icon: picture, about, pick } = BETS[kind]
             return card(
               row(picture, label, null, about),
-              closed || hand ? dim(closed || 'Primero terminá la mano') : line(...pick.map((name, choice) => button(`${kind}-${choice}`, name, () => goBet($, kind, { bet, choice })))),
-              outcome(kind),
+              closed || hand ? <Box height={e.surface === 'desktop' ? 1.6 : 1} alignItems="center">{dim(closed || 'Primero terminá la mano')}</Box> : line(...pick.map((name, choice) => button(`${kind}-${choice}`, name, () => goBet($, kind, { bet, choice })))),
+              kind === 'suerte' && e.surface === 'desktop' ? wheel() : outcome(kind),
             )
           })}
         </Box>
@@ -4602,7 +4607,7 @@ export const register: Register = on => {
       )
       if (!game.odd || game.odd.until <= now) return null
       const { label, icon: picture, text, choices } = ODDITIES[game.odd.kind]
-      return callCard(row(picture, label, dim(`Se va en ${clockText(game.odd.until - now)}`), text), line(...choices.map((c, i) => button(`rareza-${i}`, c.label, () => goOdd($, i)))))
+      return callCard(row(picture, label, dim(`Se va en ${clock(game.odd.until - now)}`), text), line(...choices.map((c, i) => button(`rareza-${i}`, c.label, () => goOdd($, i)))))
     }
     const worldOn = () => (Object.keys(WORLD) as Boon[]).filter(kind => (game.world[kind] ?? 0) > now)
     const boons = () => stack2(
@@ -4612,7 +4617,7 @@ export const register: Register = on => {
       card(...(Object.keys(WORLD) as Boon[]).map(kind => {
         const { label, icon: picture, about } = WORLD[kind]
         const left = (game.world[kind] ?? 0) - now
-        return row(picture, label, crew && game.epic >= BOON.price && left <= BOON.most - BOON.ms ? pay(`mejora-${kind}`, BOON.price, () => readCrew($, 'mejorar', { kind }), 'epica') : cost(BOON.price, 'epica'), left > 0 ? `${about}. Quedan ${clockText(left)}` : about)
+        return row(picture, label, crew && game.epic >= BOON.price && left <= BOON.most - BOON.ms ? pay(`mejora-${kind}`, BOON.price, () => readCrew($, 'mejorar', { kind }), 'epica') : cost(BOON.price, 'epica'), left > 0 ? `${about}. Quedan ${clock(left)}` : about)
       })),
       !crew && dim('Hace falta entrar con tu cuenta, en Amigos.'),
     )
@@ -4627,7 +4632,7 @@ export const register: Register = on => {
       const feast = feastOf(game, party)
       const many = party.token[1]
       return stack2(
-        title(party.label, `Termina en ${clockText(party.ends - now)}`),
+        title(party.label, `Termina en ${clock(party.ends - now)}`),
         card(row(party.icon, `Tenés ${num(feast.n)} ${party.token[feast.n === 1 ? 0 : 1]}`, null, 'Aparecen al cazar, aventurarse, trabajar, cultivar, entrenar y cobrar misiones')),
         title('Cambiar'),
         card(...FEAST_SHOP.map(it => row(it.badge ? party.icon : it.icon, it.label, (it.badge && game.parties.includes(party.id)) || (feast.got[it.id] ?? 0) >= it.most ? good('✓ Listo') : buyFeast(game, it.id, now) ? button(`fiesta-${it.id}`, `${it.price} ${many}`, () => goFeast($, it.id, it.label)) : dim(`${it.price} ${many}`), it.most > 1 ? `${feast.got[it.id] ?? 0} de ${it.most}` : 'Una sola vez'))),
@@ -4655,7 +4660,7 @@ export const register: Register = on => {
       return stack2(
         title('Santevil', 'Cobran todos los que le peguen'),
         card(
-          row('santevil', b.back ? 'Cayó, pero vuelve' : 'Quiere arruinar la Navidad', b.back ? dim(`En ${clockText(b.back)}`) : action('santevil', 'santevil', 'Pegarle', () => goBoss($), true), `${num(BOSS.coins * game.area ** 3)} monedas, copos y un regalo épico`),
+          row('santevil', b.back ? 'Cayó, pero vuelve' : 'Quiere arruinar la Navidad', b.back ? dim(`En ${clock(b.back)}`) : action('santevil', 'santevil', 'Pegarle', () => goBoss($), true), `${num(BOSS.coins * game.area ** 3)} monedas, copos y un regalo épico`),
           !b.back && meter('Vida', b.hp, b.max, `${num(b.hp)}/${num(b.max)}`, '#c8503f'),
           b.mine > 0 && dim(`${nameOf()} le sacó ${num(b.mine)}`),
         ),
@@ -4776,7 +4781,7 @@ export const register: Register = on => {
             <Text>{copied ? 'Pegá este código en la página de Google que se abrió. Ya está copiado.' : 'Escribí este código en la página de Google que se abrió:'}</Text>,
             <Text weight="bold" size="heading" color={tint()}>{login.code}</Text>,
             <Link href={GOOGLE_URL} label="¿No se abrió? Abrila acá" />,
-            dim(`Cuando aceptes, seguimos solos. Vence en ${clockText(Math.max(0, login.until - now))}.`),
+            dim(`Cuando aceptes, seguimos solos. Vence en ${clock(Math.max(0, login.until - now))}.`),
           )}
           {line(button('cancelar-cuenta', 'Cancelar', () => endLogin($)))}
         </Box>
@@ -4910,7 +4915,7 @@ export const register: Register = on => {
           ? card(title('Duelo'), versus(corner(me, myName, 'Listo', 'success'), corner(rivalOf(d.other), rival, 'Falta que acepte')), line(button('rechazar', 'Cancelar', () => readCrew($, 'rechazar'))))
           : callCard(row(friendFace(d.other, 34), `${rival} te desafía a un duelo`, null, 'Gana el golpe más fuerte'), line(button('batirse', 'Aceptar', () => readCrew($, 'batirse'), true), button('rechazar', 'Rechazar', () => readCrew($, 'rechazar'))))
         return card(
-          title('Duelo', clockText(d.left)),
+          title('Duelo', clock(d.left - (clockNow() - crewReadAt))),
           versus(corner(me, myName, d.picked ? 'Listo' : 'Elegí un arma', d.picked ? 'success' : undefined), corner(rivalOf(d.other), rival, d.chosen ? 'Listo' : 'Está eligiendo', d.chosen ? 'success' : undefined)),
           d.picked
             ? row(d.picked, WEAPONS[d.picked].label, null, `Falta que elija ${rival}`)
@@ -4976,7 +4981,7 @@ export const register: Register = on => {
         const rest = Math.max(myWait, p.duelWait)
         const both = ready && p.ready && !open
         const deeds = [
-          !crew!.duel && (rest ? tile('pelea', 'Duelo', `En ${clockText(rest)}`) : press(`duelo-${p.id}`, 'Duelo', async () => { duelOver = null; const error = await readCrew($, 'duelo', { other: p.id }); if (!error) { friendOn = 0; redraw() } }, tile('pelea', 'Duelo', 'Desafiar'))),
+          !crew!.duel && (rest ? tile('pelea', 'Duelo', `En ${clock(rest)}`) : press(`duelo-${p.id}`, 'Duelo', async () => { duelOver = null; const error = await readCrew($, 'duelo', { other: p.id }); if (!error) { friendOn = 0; redraw() } }, tile('pelea', 'Duelo', 'Desafiar'))),
           !crew!.dice && press(`dados-${p.id}`, 'Dados', () => { diceFor = diceFor === p.id ? 0 : p.id; redraw() }, tile('dado', 'Dados', 'Apostar', diceFor === p.id)),
           press(`regalar-${p.id}`, 'Regalar', () => { giftFor = p.id; gift = null; redraw() }, tile('regalo', 'Regalar', 'Elegir qué')),
           canInvite(p) && press(`invitar-${p.id}`, 'Invitar al grupo', async () => { const error = await readCrew($, 'invitar', { other: p.id, ...(crew?.party?.dungeon === CANDY ? { dungeon: CANDY } : {}) }); if (!error) { friendOn = 0; redraw() } }, tile('dragon', 'Dragón', 'En grupo')),
@@ -5097,7 +5102,8 @@ export const register: Register = on => {
     // A click on nothing would give the focus to the root of the drawing, and the app hands it back at every
     // redraw, which moves the scroll. A root that scrolls sideways does not take it; what it holds always fits.
     const tree = e.surface === 'desktop' ? <Box flexDirection="column" width="100%" overflowX="scroll">{inside}</Box> : inside
-    bagDrawn = { sign, tree }
+    bagDrawn = { sign, tree, until: firstDue }
+    if (e.surface === 'desktop') drawWhenDue(firstDue)
     return tree
   })
 }

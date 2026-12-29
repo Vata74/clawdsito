@@ -7,6 +7,8 @@ import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
 import { ABYSS, CANDY, isAbyssal, leastIn, dungeonOf, mostIn } from './dragons.ts'
 import { bonusEvery, canGive, DEEP, depthOf, type Gift, GIFTS, isUnsealed, JUMP, needsOf, VOIDS } from './abyss.ts'
+import { answersOf, type BoardMove, catWay, dogWay, isSolo, movesOf, PET_RULES, petPhase, RIDDLES, RULES as SOLO_RULES, SOLO, STEPS } from './boards.ts'
+import { boardSvg, boardText, goalOfBoard } from './boardart.ts'
 import { type Feat, FEATS, lastChance, PHASES, phaseOf, SUMMIT } from './summit.ts'
 import { abyssReady, summitNeeds } from './game.ts'
 import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent, isMeet, meetChance, phraseOf, saidRight } from './events.ts'
@@ -2038,14 +2040,14 @@ function startWork($: Dollar, { clip, next, doing, then }: Work) {
 
 const LAST = `${DUO.name}: se pelea de a dos, con la espada y la armadura extremas y una llave cada uno. Se empieza desde Amigos, en el menú.`
 const FULL = 'No pude guardar la partida. Probá de nuevo.'
-const busy = () => `${nameOf()} está peleando con ${dungeonOf(game.fight!.dungeon)!.name}. Primero hay que terminar esa pelea.`
+const busy = () => `${nameOf()} está peleando con ${dungeonOf((game.fight ?? game.board)!.dungeon)!.name}. Primero hay que terminar esa pelea.`
 
 async function goTrip($: Dollar, kind: 'cazar' | 'aventura', together = false): Promise<string> {
   await syncClock($)
   const out = await trade($, together ? 'cazarJuntos' : kind, hardOn && canHard(game, kind) ? { hard: true } : {})
   if (!out) {
     const wait = waitOf(game, kind, clockNow())
-    return playError || (game.fight ? busy() : game.waves ? IN_WAVES : wait > 0 ? `${nameOf()} está recuperando el aliento. Puede ${kind === 'cazar' ? 'cazar' : 'salir de aventura'} en ${clockText(wait)}.` : FULL)
+    return playError || (game.fight || game.board ? busy() : game.waves ? IN_WAVES : wait > 0 ? `${nameOf()} está recuperando el aliento. Puede ${kind === 'cazar' ? 'cazar' : 'salir de aventura'} en ${clockText(wait)}.` : FULL)
   }
   const { foe, died, lost, coins, xp } = out
   const items: Record<string, number> = out.stolen ? {} : out.items
@@ -2096,7 +2098,7 @@ async function goStrike($: Dollar, move: Move) {
 
 async function goHeal($: Dollar, what: 'pocion' | 'pan' = 'pocion'): Promise<string> {
   if (!(await trade($, 'curar', { what })))
-    return playError || (game.fight ? busy() : game.life >= maxLife(game) ? `${nameOf()} tiene la vida llena.` : what === 'pan' ? 'No queda pan.' : `No quedan pociones. En la tienda salen ${POTION} monedas.`)
+    return playError || (game.fight || game.board ? busy() : game.life >= maxLife(game) ? `${nameOf()} tiene la vida llena.` : what === 'pan' ? 'No queda pan.' : `No quedan pociones. En la tienda salen ${POTION} monedas.`)
   react($, 'excitedPick')
   say($, 'como nuevo', '#77c3ab')
   kick($)
@@ -2109,7 +2111,7 @@ async function goWork($: Dollar, job: Job): Promise<string> {
   const haul = await trade($, 'trabajar', { job })
   if (!haul) {
     const wait = waitOf(game, 'trabajo', clockNow())
-    return playError || (game.fight ? busy() : tierOf(job, reachOf(game)) < 0 ? `${label} se abre en el área ${tiers[0]}. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `${nameOf()} está descansando. Puede volver a trabajar en ${clockText(wait)}.` : FULL)
+    return playError || (game.fight || game.board ? busy() : tierOf(job, reachOf(game)) < 0 ? `${label} se abre en el área ${tiers[0]}. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `${nameOf()} está descansando. Puede volver a trabajar en ${clockText(wait)}.` : FULL)
   }
   const got = listItems(haul.items) || `${num(haul.coins)} monedas`
   void jot($, 'trabajo', label, [haul.lots && ['Cinco veces más', 'xp'], coinsBit(haul.coins ?? 0), ...itemBits(haul.items ?? {}), ...foundBits(haul.found)], haul.best)
@@ -2122,7 +2124,7 @@ async function goFarm($: Dollar): Promise<string> {
   const crop = await trade($, 'cultivar')
   if (!crop) {
     const wait = waitOf(game, 'cultivar', clockNow())
-    return playError || (game.fight ? busy() : game.area < 4 ? `La huerta se abre en el área 4. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `La tierra descansa. Se puede plantar en ${clockText(wait)}.` : `Hace falta una semilla. En la tienda sale ${num(SEED)} monedas.`)
+    return playError || (game.fight || game.board ? busy() : game.area < 4 ? `La huerta se abre en el área 4. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `La tierra descansa. Se puede plantar en ${clockText(wait)}.` : `Hace falta una semilla. En la tienda sale ${num(SEED)} monedas.`)
   }
   void jot($, 'trabajo', 'Cosechar', [...itemBits(crop.items), xpBit(crop.xp ?? 0), ...foundBits(crop.found)], crop.best)
   act($, 'Planting', `Loot_${crop.best}`, 'en la huerta…', () => {
@@ -2492,7 +2494,7 @@ async function goCall($: Dollar, kind: Called): Promise<string> {
   await syncClock($)
   if (!crew) return NO_FRIENDS
   const { label } = EVENTS[kind]
-  if (!(await trade($, 'convocar', { kind }))) return playError || (game.fight ? busy() : `${label}: vuelve en ${clockText(waitOf(game, kind, clockNow()))}.`)
+  if (!(await trade($, 'convocar', { kind }))) return playError || (game.fight || game.board ? busy() : `${label}: vuelve en ${clockText(waitOf(game, kind, clockNow()))}.`)
   react($, 'excitedPick')
   kick($)
   return `${label}: tus amigos tienen 15 minutos para sumarse.`
@@ -2704,6 +2706,37 @@ function voidNews($: Dollar) {
   const open = DEEP.map((_, i) => i + 1).filter(k => isUnsealed(game, k, clockNow()))
   for (const k of open) if (voidsOpen && !voidsOpen.includes(k)) tell($, `Se abrió el vacío ${k} por ${DEEP[k - 1]!.days} días. Se entra desde Retos.`)
   voidsOpen = open
+}
+/** Into the board of a dragon 11 to 15: for real, or to practise. */
+async function goBoard($: Dollar, trial = false) {
+  await syncClock($)
+  if (crew?.party) return tell($, 'Ya estás en un grupo para el dragón.')
+  if (!(await trade($, 'tablero', trial ? { trial } : {}))) return
+  boardOver = ''
+  boardOut = false
+  bagTab = 'jugar'
+  say($, trial ? 'a practicar' : `¡es ${dungeonOf(game.board!.dungeon)!.name}!`, '#efb154', 4000)
+}
+/** What weighs in each one. */
+const SOLO_STAKE = { fuego: 'Pesa el ataque', orbes: 'Pesan la vida y la defensa', preguntas: 'Pesa lo que sabés', colores: 'Pesan la vida y la defensa', mascotas: 'No pesa el equipo' } as const
+let boardOver = '' // how the last board ended
+let boardOut = false // asked to leave, and not sure yet
+async function goStep($: Dollar, move: BoardMove) {
+  await syncClock($)
+  if (busyFighting(clockNow())) return
+  boardOut = false
+  const turn = await trade($, 'paso', { move })
+  if (!turn) return
+  const { end, text, coins, dungeon, trial } = turn
+  if (end === 'sigue') return
+  const { name } = dungeonOf(dungeon)!
+  const id = `dragon${dungeon + 1}`
+  boardOver = trial ? (end === 'gana' ? '¡Ganó la práctica!' : `Perdió la práctica. ${text}`) : end === 'gana' ? `¡Venció a ${name}!` : `${name} ganó. ${text}`
+  if (!trial) void jot($, 'dragon', end === 'gana' ? `Venció a ${name}` : `Cayó contra ${name}`, end === 'gana' ? [coinsBit(coins), [`Área ${game.area}`, 'cosa']] : [['Quedó con 1 de vida', 'vida']])
+  act($, end === 'gana' ? `Win_${id}` : `Fight_${id}`, end === 'gana' ? or('confettiCine', 'startHop') : 'Dizzy', 'peleando…', () => {
+    say($, end === 'gana' ? `¡vencí a ${name}!` : 'uf, me ganó', end === 'gana' ? '#77c3ab' : '#e06c5a', 6000)
+    tell($, trial ? boardOver : end === 'gana' ? `¡${nameOf()} venció a ${name}! +${num(coins)} monedas${dungeon === AREAS.length - 1 ? ' y una esencia del tiempo' : `. Se abrió el área ${game.area}`}.` : `${name} fue demasiado. ${nameOf()} quedó con 1 de vida y perdió la llave.`)
+  })
 }
 async function goSummit($: Dollar) {
   await syncClock($)
@@ -4210,6 +4243,62 @@ export const register: Register = on => {
         dim(at < 4 ? 'Si se equivoca, pierde.' : at === 4 ? 'Si se equivoca, pierde el turno.' : 'Si no entra, pierde.'),
       )
     }
+    /** The board of a dragon 11 to 15. */
+    const board = () => {
+      const b = game.board!
+      const kind = SOLO[b.dungeon]!
+      const can = movesOf(b)
+      const goal = goalOfBoard(b, attackOf(game))
+      const step = (move: BoardMove, label: string = STEPS[move], main = false) => can.includes(move) ? button(`paso-${move}`, label, () => goStep($, move), main) : null
+      const fact = (name: string, value: string) => <Box flexDirection="row" justifyContent="space-between"><Text dimColor>{name}</Text><Text weight="semibold">{value}</Text></Box>
+      const drawn = () => {
+        if (kind === 'preguntas') return null
+        if (e.surface === 'terminal') return stack(...boardText(b).map(text => <Text>{text}</Text>))
+        const { Svg } = $.ui.resolve(e)
+        const { source, ratio } = boardSvg(b, portrait(hatOn() ?? '', colorOn()), tint(), ICONS)
+        const width = kind === 'orbes' ? 192 : 288
+        return <Box flexDirection="row" justifyContent="center"><Svg key={`tablero-${b.turn}-${b.until}`} source={anew(source, `${b.turn}-${b.until}`)} alt={boardText(b).join('\n')} width={width} height={Math.round(width * ratio)} /></Box>
+      }
+      /** The four ways laid out as they go, and what stays put in the middle. */
+      const cross = () => {
+        const slot = (child: unknown) => <Box width={0} flexGrow={1} flexDirection="column" alignItems="center">{child ?? <Text> </Text>}</Box>
+        const three = (...of: unknown[]) => <Box flexDirection="row" columnGap="xs" alignItems="center">{of.map(slot)}</Box>
+        return e.surface !== 'desktop' ? line(...(['arriba', 'izquierda', 'derecha', 'abajo', 'quedarse'] as const).map(move => step(move)))
+          : <Box flexDirection="column" rowGap="xs">{three(null, step('arriba'), null)}{three(step('izquierda'), step('quedarse'), step('derecha'))}{three(null, step('abajo'), null)}</Box>
+      }
+      const poison = [b.n % 10, Math.floor(b.n / 10)]
+      const phase = petPhase(b.hp)
+      const cat = catWay(b, phase === 2)
+      return stack2(
+        title(`${dungeonOf(b.dungeon)!.name}${b.trial ? ' (práctica)' : ''}`, `Quedan ${clock(b.until - now)}`),
+        card(
+          goal && meter(goal.label, goal.value, goal.max, `${num(goal.value)}/${num(goal.max)}`, '#c46685'),
+          meter(kind === 'mascotas' ? `Fuerza: fase ${phase + 1} de 4` : `Vida de ${nameOf()}`, b.hp, Math.max(b.hp, b.max), `${num(b.hp)}/${num(b.max)}`, b.hp < b.max * 0.3 ? '#e06c5a' : '#77c3ab'),
+          kind === 'preguntas' && fact('Sala', String(b.at)),
+          kind === 'preguntas' && fact('Distancia al dragón', b.n === 1 ? '1 sala' : `${b.n} salas`),
+          kind === 'colores' && (poison[0]! > 0 || poison[1]! > 0) && fact('Veneno', [poison[0]! > 0 && `amarillo, ${poison[0]} más`, poison[1]! > 0 && `naranja, ${poison[1]} más`].filter(Boolean).join('; ')),
+          kind === 'mascotas' && fact('Lleva puesta', b.n ? 'La armadura' : 'La espada'),
+        ),
+        drawn(),
+        b.text !== '' && <Text size="footnote">{b.text}</Text>,
+        busyFighting(now) ? dim('Peleando…')
+          : kind === 'preguntas' && b.n > 0 ? card(<Text weight="semibold">{RIDDLES[b.cells[0]!]![0]}</Text>, ...answersOf(b).map((a, i) => row('', a.text, button(`paso-${'abc'[i]}`, 'Elegir', () => goStep($, 'abc'[i] as BoardMove)))))
+            : stack2(
+              step('golpe', 'Atacar', true),
+              kind !== 'preguntas' && cross(),
+              kind === 'mascotas' && line(step('cambiar', b.n ? 'Usar la espada' : 'Usar la armadura'), step('perro'), step('gato'), step('dragoncito')),
+            ),
+        kind === 'mascotas' && card(
+          ...(phase === 0 ? [fact('El perro corre hacia', STEPS[dogWay(b)].toLowerCase())] : []),
+          ...(phase === 0 || phase === 2 ? [fact('El gato va hacia', cat ? STEPS[cat].toLowerCase() : 'ningún lado')] : []),
+          dim(PET_RULES[phase]!),
+        ),
+        card(...SOLO_RULES[kind].map(text => dim(text))),
+        boardOut && !b.trial ? card(<Text>Si se va, pierde.</Text>, line(button('dejar-tablero', 'Irse igual', () => leaveIt()), button('seguir-tablero', 'Seguir', () => { boardOut = false; redraw() }, true)))
+          : line(button(b.trial ? 'dejar-tablero' : 'salir-tablero', b.trial ? 'Terminar la práctica' : 'Rendirse', () => { if (b.trial) return leaveIt(); boardOut = true; redraw() })),
+      )
+    }
+    const leaveIt = async () => { boardOut = false; boardOver = ''; await trade($, 'dejarTablero') }
     const lifeColor = (now: number, full: number) => now < full * 0.3 ? '#e06c5a' : '#77c3ab'
     /** The group this player is in: gathering, or fighting. */
     const partyCard = (p: PartyView) => {
@@ -4293,7 +4382,9 @@ export const register: Register = on => {
       if (!dungeon) return stack(title('Último dragón', 'De a dos'), card(dim(LAST), line(button('ir-amigos', 'Ver amigos', openFriends))))
       const wait = waitOf(game, 'calabozo', now)
       const missing = dungeon.key - game.coins
+      const solo = isSolo(game.area - 1)
       const advice = [
+        ...(solo ? [[game.life >= max, 'Vida llena', `tiene ${num(game.life)} de ${num(max)}`] as const] : []),
         [game.level >= dungeon.level, `Nivel ${dungeon.level}`, `tiene ${game.level}`],
         [attackOf(game) >= dungeon.attack, `Ataque ${dungeon.attack}`, `tiene ${attackOf(game)}`],
         [defenseOf(game) >= dungeon.defense, `Defensa ${dungeon.defense}`, `tiene ${defenseOf(game)}`],
@@ -4302,7 +4393,8 @@ export const register: Register = on => {
         <Box flexDirection="column" rowGap="sm">
           {title('Próximo dragón', game.area < AREAS.length ? `Abre el área ${game.area + 1}` : 'El último')}
           {card(
-            row('dragon', dungeon.name, null, `${num(dungeon.hp)} de vida, pega ${dungeon.at}`),
+            row('dragon', dungeon.name, solo ? button('practicar', 'Practicar', () => goBoard($, true)) : null, solo ? 'Se pelea a solas, en un tablero. Practicar no gasta nada' : `${num(dungeon.hp)} de vida, pega ${dungeon.at}`),
+            solo && boardOver !== '' && <Text size="footnote">{boardOver}</Text>,
             game.area < AREAS.length && row('mapa', `Qué hay en el área ${game.area + 1}`, button('ver-proxima', 'Ver', () => { areaSeen = 0; bagTab = 'areas'; redraw() })),
             stack(
               <Text size="footnote" weight="semibold">Para entrar</Text>,
@@ -4314,11 +4406,11 @@ export const register: Register = on => {
               ...advice.map(([ok, text, have]) => need(ok, text, have)),
               advice.every(([ok]) => ok) && good('Está listo para pelear.'),
             ),
-            (wait > 0 || !hasKey(game, now)) && row('amigos', 'Solo o en grupo', null, `Con ${hasKey(game, now) ? 'la espera cumplida' : 'la llave'} vas a poder armar un grupo de 2 a 4 amigos del área ${game.area}, cada uno con su llave`),
+            !solo && (wait > 0 || !hasKey(game, now)) && row('amigos', 'Solo o en grupo', null, `Con ${hasKey(game, now) ? 'la espera cumplida' : 'la llave'} vas a poder armar un grupo de 2 a 4 amigos del área ${game.area}, cada uno con su llave`),
             canSkip(game) && row('maestra', 'Llave maestra', button('saltear', 'Saltear', () => goSkip($)), 'Pasa sin pelear, una vez por viaje. No deja monedas'),
             wait === 0 && hasKey(game, now) && stack(
-              row('amigos', 'En grupo', crew ? button('juntar', 'Armar', async () => { const error = await readCrew($, 'invitar'); if (!error) openFriends() }, true) : button('ir-amigos', 'Ver amigos', openFriends), crew ? `De 2 a 4 del área ${game.area}, cada uno con su llave` : 'Primero hay que estar con tus amigos'),
-              row('clawd', 'Solo', button('entrar', 'Pelear', () => goDungeon($))),
+              !solo && row('amigos', 'En grupo', crew ? button('juntar', 'Armar', async () => { const error = await readCrew($, 'invitar'); if (!error) openFriends() }, true) : button('ir-amigos', 'Ver amigos', openFriends), crew ? `De 2 a 4 del área ${game.area}, cada uno con su llave` : 'Primero hay que estar con tus amigos'),
+              row('clawd', solo ? 'Pelear en serio' : 'Solo', button('entrar', 'Pelear', () => solo ? goBoard($) : goDungeon($)), solo ? SOLO_STAKE[SOLO[game.area - 1]!] : undefined),
             ),
             crewError !== '' && crew && <Text color="warning" size="footnote">{crewError}</Text>,
             dim('Si pierde, queda con 1 de vida y la llave se gasta igual.'),
@@ -4330,6 +4422,7 @@ export const register: Register = on => {
     const play = () => {
       if (game.fight) return fight()
       if (game.summit) return summit()
+      if (game.board) return board()
       if (crew?.party?.status === 'pelea') return partyCard(crew.party)
       const hard = (kind: 'cazar' | 'aventura') => hardOn && canHard(game, kind)
       const hunting = tripRange(game, 'cazar', now, hard('cazar'))
@@ -4829,7 +4922,7 @@ export const register: Register = on => {
     const rounds = () => {
       if (game.round > now) return card(row('redonda', 'En uso', dim(`Quedan ${clock(game.round - now)}`), 'Mientras dura no hay calabozos, caballo ni cartas'))
       if (!game.rounds) return card(row('redonda', 'Todavía no hay', null, 'Se ganan en la mano del día'))
-      const free = !game.fight && !game.waves && !game.hand && !game.galaxy?.run
+      const free = !game.fight && !game.board && !game.waves && !game.hand && !game.galaxy?.run
       const jobs = JOB_NAMES.filter(job => tierOf(job, reachOf(game)) >= 0)
       return card(
         row('redonda', 'A mano, 5 minutos', free ? button('redonda-mano', 'Usar', () => goCards($, 'redonda'), true) : dim('Ahora no'), `90% menos de espera, ${ROUND.work} veces más al trabajar, muchos más hallazgos, y se cura solo`),
@@ -4922,7 +5015,7 @@ export const register: Register = on => {
         ways.length > 0 && stack2(dim('Para hacer'), tiles(ways)),
         things.length > 0 && stack2(dim('Materiales'), tiles(things)),
         gear.length > 0 && stack2(dim('Equipo'), card(...gear.map(({ slot, piece }) => row(slot, piece.name, dim(`+${piece.stat} de ${slot === 'espada' ? 'ataque' : 'defensa'}`), piece.level > 1 ? `Desde el nivel ${piece.level}` : undefined)))),
-        dungeon && seen >= game.area && stack2(dim('Para pasar'), card(row('dragon', dungeon.name, null, `Nivel ${dungeon.level}, ${num(dungeon.attack)} de ataque y ${num(dungeon.defense)} de defensa`))),
+        dungeon && seen >= game.area && stack2(dim('Para pasar'), card(row('dragon', dungeon.name, null, isSolo(seen - 1) ? `Un tablero, a solas. Nivel ${dungeon.level}, ${num(dungeon.attack)} de ataque y ${num(dungeon.defense)} de defensa` : `Nivel ${dungeon.level}, ${num(dungeon.attack)} de ataque y ${num(dungeon.defense)} de defensa`))),
       )
     }
     const petPage = () => {
@@ -5146,7 +5239,7 @@ export const register: Register = on => {
           )}
           {canTop(game) && title('La cima', game.done.calabozo16 ? `Vencido ${game.done.calabozo16} ${game.done.calabozo16 === 1 ? 'vez' : 'veces'}` : '')}
           {canTop(game) && card(
-            row('cima', top.name, Object.values(ready).every(Boolean) && !topWait && !waves && !game.fight ? button('cima', 'Pelear', () => goSummit($), true) : topWait ? dim(`En ${clock(topWait)}`) : null, `Una pelea en ${PHASES.length} fases. Deja un salto épico y ${game.done.calabozo16 ? 10 : 50} monedas épicas`),
+            row('cima', top.name, Object.values(ready).every(Boolean) && !topWait && !waves && !game.fight && !game.board ? button('cima', 'Pelear', () => goSummit($), true) : topWait ? dim(`En ${clock(topWait)}`) : null, `Una pelea en ${PHASES.length} fases. Deja un salto épico y ${game.done.calabozo16 ? 10 : 50} monedas épicas`),
             stack(
               need(ready.essence, `${SUMMIT.essence} esencias del tiempo`, `tenés ${num(game.abyss.essence)}, las deja el Dragón del Tiempo`),
               need(ready.pets, `${SUMMIT.pets} mascotas`, `tiene ${game.pets.length}`),
@@ -5931,7 +6024,7 @@ export const register: Register = on => {
       /** Same area, a dragon ahead, and room in this player's own group. */
       const canInvite = (p: Crew['players'][number]) => {
         const group = crew!.party
-        return (group?.dungeon === CANDY || ((group ? isAbyssal(group.dungeon) : depthOf(game.here) > 0) ? p.here === game.here : p.area === game.area && !!dungeonOf(game.area - 1))) && (!group || (group.status === 'espera' && group.host === crew!.me && group.members.length < mostIn(group.dungeon) && !group.members.some(m => m.id === p.id) && !group.invited.includes(p.id)))
+        return (group?.dungeon === CANDY || ((group ? isAbyssal(group.dungeon) : depthOf(game.here) > 0) ? p.here === game.here : p.area === game.area && !!dungeonOf(game.area - 1) && !isSolo(game.area - 1))) && (!group || (group.status === 'espera' && group.host === crew!.me && group.members.length < mostIn(group.dungeon) && !group.members.some(m => m.id === p.id) && !group.invited.includes(p.id)))
       }
       const myWait = crew.players.find(p => p.id === crew!.me)?.duelWait ?? 0
       const giftCard = (p: Crew['players'][number]) => {

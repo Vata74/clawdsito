@@ -17,8 +17,9 @@ import { fitted, isGold, isPolish, isRecipe, isRigPart, isStep, worldAt } from '
 import { isBlow } from './eternity.ts'
 import { ascend, brew, moveBank, renew, openBank, payWaves, ultraTrain, wave, wear } from './deep.ts'
 import { BANNED, depthOf } from './abyss.ts'
+import { isBoardMove } from './boards.ts'
 import { isFeat } from './summit.ts'
-import { buyJump, climb, faceTop, goTo } from './game.ts'
+import { buyJump, climb, enterBoard, leaveBoard, moveBoard, faceTop, goTo } from './game.ts'
 import { boostOf, isBrew, isSupreme, isTravelGift, isUltra } from './extras.ts'
 import { isCalled } from './events.ts'
 import { betCap, GIANT, handOf, isBet, newTable, playBet, playTable } from './bets.ts'
@@ -161,6 +162,9 @@ const ACTS: Record<string, Act> = {
   entrar: (game, { deep }, now) => (game.waves ? null : some(enter(game, now, deep === true))),
   subir: (game, _, now, random) => some(climb(game, now, random)),
   cumbre: (game, { move, out }, _, random) => (isFeat(move) ? faceTop(game, move, typeof out === 'number' ? out : 0, random) : null),
+  tablero: (game, { trial }, now, random) => some(enterBoard(game, now, trial === true, random)),
+  paso: (game, { move }, _, random) => (isBoardMove(move) ? moveBoard(game, move, random) : null),
+  dejarTablero: game => some(leaveBoard(game)),
   salto: game => some(buyJump(game)),
   golpe(game, { move }, _, random) {
     const at = game.fight?.dungeon ?? 0
@@ -364,14 +368,16 @@ function chancesOf(before: Game, done: Done, act: string, args: Record<string, u
 const relicked = (before: Game, done: Done | null, act: string, args: Record<string, unknown>, now: number, random: () => number): Done | null =>
   done && !done.died ? { ...done, game: foundPet(before, seek(done.game, chancesOf(before, done, act, args, now), random), act, args, random) } : done
 /** Con una carta redonda en uso no hay calabozos, caballo ni cartas. */
-const LOCKED = new Set(['entrar', 'saltear', 'entrarGalaxia', 'pelearEterno', 'criar', 'carrera', 'mano', 'turnoMano', 'baraja', 'redonda'])
+const LOCKED = new Set(['entrar', 'tablero', 'saltear', 'entrarGalaxia', 'pelearEterno', 'criar', 'carrera', 'mano', 'turnoMano', 'baraja', 'redonda'])
 /** En plena pelea de la cima solo se puede seguir, curarse y lo que no es jugar. */
 const CLIMBING = new Set(['cumbre', 'curar', 'respuesta', 'nombre', 'color', 'sombrero', 'fondo', 'animacion', 'insignia', 'titulo', 'abrirRegalo'])
+/** En un tablero tampoco se puede curar. */
+const BOARDING = new Set(['paso', 'dejarTablero', ...[...CLIMBING].filter(act => act !== 'cumbre' && act !== 'curar')])
 /** La jugada, o null si no se puede. */
 export function play(before: Game, act: string, args: Record<string, unknown>, now: number, random: () => number = Math.random): Done | null {
   if (!Object.hasOwn(ACTS, act) || (before.round > now && LOCKED.has(act))) return null
   const game = arrive(before, now)
-  if ((game.summit && !CLIMBING.has(act)) || BANNED[depthOf(game.here)]?.includes(act)) return null
+  if ((game.summit && !CLIMBING.has(act)) || (game.board && !BOARDING.has(act)) || BANNED[depthOf(game.here)]?.includes(act)) return null
   // lo que viene después cuenta igual, sea solo o en pareja
   const as = likeOf(act)
   const out = startled(visited(gather(foraged(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), as, args), as, now, random), as, args, now), act, args, random), as, args, random), as, now, random), as, now, random)
@@ -380,7 +386,7 @@ export function play(before: Game, act: string, args: Record<string, unknown>, n
 }
 /** Lo que da onda además de entrenar: lo que se cuenta con orgullo. */
 function vibing(done: Done | null, act: string, args: Record<string, unknown>): Done | null {
-  const vibe = !done || done.died ? 0 : act === 'ascenderMascota' ? 5 : act === 'golpe' && done.end === 'gana' && done.dungeon >= 14 ? 3 : act === 'cumbre' && done.end === 'gana' ? 5 : act === 'oleada' && done.end === 'gana' ? 2
+  const vibe = !done || done.died ? 0 : act === 'ascenderMascota' ? 5 : act === 'golpe' && done.end === 'gana' && done.dungeon >= 14 ? 3 : act === 'paso' && done.end === 'gana' && done.dungeon === 14 && !done.trial ? 3 : act === 'cumbre' && done.end === 'gana' ? 5 : act === 'oleada' && done.end === 'gana' ? 2
     : act === 'fabricar' && (GEAR[args.slot as Slot]?.find(p => p.id === args.id)?.stat ?? 0) >= 200 ? 5 : 0
   return vibe ? { ...done, vibe, game: { ...done!.game, cool: done!.game.cool + vibe } } : done
 }

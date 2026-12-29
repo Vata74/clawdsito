@@ -1,5 +1,5 @@
 import { newHorse } from '../hooks/horse.ts'
-import { arrive } from '../hooks/game.ts'
+import { arrive, partyReady } from '../hooks/game.ts'
 import { sceneryOf, scenerySvg } from '../hooks/scenery.ts'
 import { buyCool, cashBack, horseTop, payTask, supremeScore } from '../hooks/game.ts'
 import { COOL_SHOP, SUPREME } from '../hooks/extras.ts'
@@ -25,6 +25,7 @@ import { isMeet, nextMeet } from '../hooks/events.ts'
 import { leftToAscend, WAVES_AREA } from '../hooks/deep.ts'
 import { asAbyss, isFull as isJoined } from '../hooks/abyss.ts'
 import { giveVoid } from '../hooks/deep.ts'
+import { answersOf, type Board, type BoardMove, movesOf, newBoard, roomAfter, SOLO, stepBoard } from '../hooks/boards.ts'
 import { answerOf, lastChance, phaseOf } from '../hooks/summit.ts'
 import { bankBoost, type Brew, BREW_NAMES, type BrewCost, BREWS, flasksFor, lastWave, VOID } from '../hooks/extras.ts'
 import { expect, mock, test } from 'claude-code/testing'
@@ -1152,7 +1153,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 82
+  let build = 83
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -2258,18 +2259,28 @@ test('los dragones 11 a 15 se ganan con lo que recomiendan y abren el área que 
     const d = dungeonOf(i)!
     const g = at(i + 1, { level: d.level, key: true, juice: 5, gear: { espada, armadura }, enchant: { espada: 10, armadura: 10 } })
     expect([attackOf(g), defenseOf(g)]).toEqual([d.attack, d.defense])
-    let wins = 0
-    for (let k = 0; k < 400; k++) {
-      let now = enter({ ...g, life: maxLife(g) }, NOW)!
-      for (;;) {
-        const hit = now.fight!.at - defenseOf(now)
-        const turn = strike(now, now.fight!.hp <= attackOf(now) * 1.2 ? 'mordida' : d.moves.includes('cura') && now.life <= hit * 1.2 && maxLife(now) * 0.2 > hit ? 'cura' : 'poder')!
-        now = turn.game
-        if (turn.end === 'gana') { wins++; expect(now.area).toBe(Math.min(15, i + 2)) }
-        if (turn.end !== 'sigue') break
+    // jugando un turno adelante, con el equipo que recomiendan, casi siempre se gana; sin pensar, casi nunca
+    const kind = SOLO[i]!
+    if (kind === 'preguntas' || kind === 'mascotas') return
+    const worth = (b: Board) => b.hp / b.max + (kind === 'fuego' ? -0.025 * (7 - (b.at % 8) + Math.floor(b.at / 8)) - b.n / 1000 : kind === 'orbes' ? 0.07 * Math.min(10, b.n) : -0.06 * Math.floor(b.at / 8) - 0.015 * (b.n % 10) - 0.038 * Math.floor(b.n / 10))
+    const wins = [true, false].map(thinks => {
+      let won = 0
+      for (let k = 0; k < 60; k++) {
+        const dice = dicer(k)
+        let now = play({ ...g, life: maxLife(g) }, 'tablero', {}, NOW, dice)!.game
+        for (;;) {
+          const can = movesOf(now.board!)
+          const best = [...can].sort((a, b) => rank(b) - rank(a))[0]!
+          function rank(move: BoardMove) { const t = stepBoard(now.board!, move, { attack: d.attack, defense: d.defense }, d.defense, () => 0.99)!; return t.end === 'gana' || move === 'golpe' ? 99 : t.end === 'pierde' ? -99 : worth(t.board) }
+          const turn = play(now, 'paso', { move: thinks ? best : can[Math.floor(dice() * can.length)]! }, NOW, dice)!
+          now = turn.game
+          if (turn.end === 'gana') { won++; expect([now.area, now.done[`calabozo${i + 1}`], turn.coins >= d.coins[0]]).toEqual([Math.min(15, i + 2), 1, true]) }
+          if (turn.end !== 'sigue') break
+        }
       }
-    }
-    expect(wins).toBeGreaterThan(100)
+      return won
+    })
+    expect([wins[0]! > (kind === 'orbes' ? 4 : 45), wins[1]! < 3]).toEqual([true, true])
   })
   for (const slot of ['espada', 'armadura'] as const) for (const p of GEAR[slot]) for (const item of Object.keys(p.items)) expect(ITEMS.includes(item as any)).toBe(true)
 })
@@ -3364,8 +3375,8 @@ test('los dragones del vacío y lo que dejan', () => {
   const next = play({ ...won, here: 15 }, 'viajeTiempo', {}, NOW)!.game
   expect([next.travels, next.abyss, next.here]).toEqual([6, won.abyss, 1])
   // el Dragón del Tiempo deja una esencia
-  const time = play({ ...at(15, { key: true }), abyss: asAbyss(null) }, 'entrar', {}, NOW)!.game
-  expect(play({ ...time, fight: { ...time.fight!, hp: 1 } }, 'golpe', { move: 'mordida' }, NOW, () => 0.5)!.game.abyss.essence).toBe(1)
+  const time = play({ ...at(15, { key: true }), abyss: asAbyss(null) }, 'tablero', {}, NOW, () => 0.5)!.game
+  expect(play({ ...time, board: rounded(time.board!) }, 'paso', { move: 'golpe' }, NOW, () => 0.5)!.game.abyss.essence).toBe(1)
   // a quien ya lo había vencido antes de que las dejara se le reconocen hasta tres
   const { abyss: _, ...old } = at(15, { done: { calabozo15: 7 } })
   expect(asGame(old).abyss.essence).toBe(3)
@@ -3401,6 +3412,94 @@ test('la cima: seis fases, cada una con su regla', () => {
   }
   expect([lastChance(100), Math.round(100 * lastChance(150)), Math.round(100 * lastChance(300))]).toEqual([0, 56, 89])
   expect([play({ ...king, abyss: asAbyss({ essence: 2 }) }, 'salto', {}, NOW), play({ ...king, done: { calabozo16: 1 }, abyss: asAbyss({ essence: 2 }) }, 'salto', {}, NOW)!.game.abyss]).toEqual([null, { energy: 0, essence: 0, jumps: 1, won: 0 }])
+})
+
+/** El tablero de las mascotas, ya con el dragón rodeado. */
+const rounded = (b: Board): Board => ({ ...b, at: 27 + 8, cells: [27 - 1, 27 - 8, 27 + 1, 27] })
+
+test('los dragones 11 a 15 son tableros en solitario', () => {
+  const strong = { key: true, life: 400, start: { life: 300, attack: 2000, defense: 2000 } }
+  for (const area of [11, 12, 13, 14, 15]) {
+    const g = at(area, strong as never)
+    expect([play(g, 'entrar', {}, NOW), partyReady(g, NOW)]).toEqual([null, false])
+    const real = play(g, 'tablero', {}, NOW, dicer(area))!.game
+    expect([real.key, waitOf(real, 'calabozo', NOW) > 0, real.board!.dungeon, asGame(real).board]).toEqual([false, true, area - 1, real.board])
+    // en el medio no se hace otra cosa, ni se cura; irse o que venza el tiempo es perder
+    expect([play({ ...real, potions: 3 }, 'curar', {}, NOW), play(real, 'cazar', {}, NOW), play(real, 'tablero', {}, NOW)]).toEqual([null, null, null])
+    expect([play(real, 'dejarTablero', {}, NOW)!.game.life, arrive(real, real.board!.until).life, arrive(real, real.board!.until).board]).toEqual([1, 1, null])
+    // la práctica no toca nada
+    const { board, ...trial } = play({ ...g, key: false }, 'tablero', { trial: true }, NOW, dicer(area))!.game
+    expect([board!.trial, trial.life, trial.next]).toEqual([true, g.life, g.next])
+    expect(play({ ...trial, board } as Game, 'dejarTablero', {}, NOW)!.game).toMatchObject({ life: g.life, board: null })
+  }
+  expect(play(at(9, { key: true }), 'tablero', {}, NOW)).toBe(null)
+  expect(asGame({ ...at(12), board: { dungeon: 11, hp: 5, max: 9, until: 7, cells: [1] } }).board).toBe(null)
+})
+
+test('cada tablero se gana con sus reglas', () => {
+  const base = newBoard(10, 100, 100, NOW, false, () => 0.99)!
+  const might = { attack: 600, defense: 600 }
+  const next = (b: Board, move: BoardMove, random = () => 0.99) => stepBoard(b, move, might, 600, random)!
+  // fuego: baja una fila por turno, y hacen falta dos golpes
+  const lit = { ...base, at: 56, cells: base.cells.map((_, i) => (i === 48 ? 1 : 0)) }
+  expect([next(lit, 'quedarse').board.hp, next(lit, 'derecha').board.hp]).toEqual([100 - 1 - 14, 100])
+  const hit = next({ ...lit, at: 6 }, 'golpe')
+  expect([hit.end, hit.board.n, hit.board.at >= 48, next({ ...hit.board, at: 15 }, 'golpe').end]).toEqual(['sigue', 580, true, 'gana'])
+  expect(movesOf(lit)).toEqual(['arriba', 'derecha', 'quedarse'])
+  // orbes: la de uno queda quieta, las demás giran
+  const orbs = { ...newBoard(11, 100, 100, NOW, false, () => 0)!, cells: [0, 2, 0, 1, 3, 0, 0, 0, 0] }
+  const one = next(orbs, 'arriba')
+  expect([one.board.n, one.board.hp, one.board.cells]).toEqual([1, 100 - 3 - 3, [1, 2, 1, 2, 0, 1, 1, 1, 1]])
+  expect([movesOf({ ...orbs, n: 10 }).includes('golpe'), movesOf(orbs).includes('golpe'), stepBoard(orbs, 'golpe', might, 600, () => 0)]).toEqual([true, false, null])
+  // preguntas: la sala y la distancia
+  expect([roomAfter(3, 5, 0), roomAfter(4, 5, 0), roomAfter(8, 5, 1), roomAfter(9, 5, 1), roomAfter(1, 8, 2), roomAfter(5, 5, 2), roomAfter(5, 3, 2)]).toEqual([[5, 7], [2, 4], [15, 9], [8, 4], [1, 6], [5, 5], [9, 7]])
+  const ask = newBoard(12, 100, 100, NOW, false, () => 0)!
+  expect([movesOf(ask), movesOf({ ...ask, n: 0 }), new Set(answersOf(ask).map(a => a.kind)).size]).toEqual([['a', 'b', 'c'], ['golpe'], 3])
+  // colores: el azul baja dos filas, el verde cura
+  const paint = (c: number) => ({ ...newBoard(13, 100, 100, NOW, false, () => 0)!, at: 24, n: 33, cells: Array(56).fill(c) as number[] })
+  expect([next(paint(4), 'arriba').board.at, next(paint(1), 'arriba').board.at, next(paint(0), 'arriba').board.n, next(paint(3), 'arriba').board.hp < next(paint(0), 'arriba').board.hp]).toEqual([32, 48, 0, true])
+  expect(movesOf({ ...paint(0), at: 3 })[0]).toBe('golpe')
+  // mascotas: se ataca con el dragón rodeado, y nunca quedan dos en el mismo lugar
+  const pets = newBoard(14, 100, 100, NOW, false, () => 0.5)!
+  expect([movesOf(pets).includes('golpe'), next(rounded(pets), 'golpe').end]).toEqual([false, 'gana'])
+  for (let seed = 0; seed < 60; seed++) {
+    const dice = dicer(seed)
+    let b = newBoard(14, 100, 100, NOW, false, dice)!
+    for (let i = 0; i < 80; i++) {
+      const can = movesOf(b)
+      const turn = stepBoard(b, can[Math.floor(dice() * can.length)]!, might, 600, dice)!
+      b = turn.board
+      expect(new Set([b.at, ...b.cells]).size).toBe(5)
+      if (turn.end !== 'sigue') break
+    }
+  }
+})
+
+test('un tablero en el menú: practicar, dar un paso y rendirse', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(14, { life: 500, key: true } as never))
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await say($, 'menu')
+  await bag.press({ key: 'practicar' })
+  await w.clock.advance(100)
+  expect([s.game.board?.trial, s.game.key, !!(await bag.find({ type: 'Text', text: /Dragón de Lava \(práctica\)/ }))]).toEqual([true, true, true])
+  await bag.press({ key: 'paso-arriba' })
+  await w.clock.advance(100)
+  expect(s.game.board?.turn).toBe(2)
+  await bag.press({ key: 'dejar-tablero' })
+  await w.clock.advance(100)
+  expect([s.game.board, s.game.life]).toEqual([null, 500])
+  await bag.press({ key: 'entrar' })
+  await w.clock.advance(100)
+  expect([s.game.board?.trial, s.game.key]).toEqual([false, false])
+  await bag.press({ key: 'salir-tablero' })
+  expect(s.game.board).not.toBe(null)
+  await bag.press({ key: 'dejar-tablero' })
+  await w.clock.advance(100)
+  expect([s.game.board, s.game.life]).toEqual([null, 1])
+  await bag.unmount()
 })
 
 test('el vacío y la cima en el menú', async ($, on) => {

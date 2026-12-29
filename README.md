@@ -64,6 +64,11 @@ Aparecen al entrenar. Hay lugar para seis, y uno más por cada viaje en el tiemp
 sube mandándolas a aprender o fusionando dos del mismo rango. Además hay doce especiales, que no ocupan lugar: siete se
 consiguen en las fiestas del año, tres en Navidad, una en el vacío y otra con diez viajes en el tiempo.
 
+### Los dragones 11 a 15
+
+Cada uno es un tablero que se pelea a solas, con sus reglas: esquivar una lluvia de fuego, juntar orbes, contestar preguntas,
+cruzar casillas de colores y rodear al dragón con tres mascotas. Se puede practicar gratis todas las veces que quieras.
+
 ### La cima y el vacío
 
 Después de vencer al Dragón del Tiempo se puede ir a la cima: una pelea en seis fases, cada una con su regla según el número
@@ -76,7 +81,7 @@ Sin cuenta se juega solo y la partida queda en esa computadora. Con cuenta hay u
 
 Nadie aparece solo en tu lista: agregás a cada amigo por su apodo y él acepta. Tus amigos no ven a tus otros amigos, salvo que los invites al mismo grupo para pelear con un dragón.
 
-**Grupo**: es solo para el dragón, de 2 a 4 amigos de la misma área, cada uno con su llave. Se arma en **Menú**, Jugar, Próximo dragón, y se deshace al terminar.
+**Grupo**: es solo para los dragones 1 a 9 y los del vacío, de 2 a 4 amigos de la misma área, cada uno con su llave. Se arma en **Menú**, Jugar, Próximo dragón, y se deshace al terminar.
 
 **Eventos** (minijefe, arena, lluvia de monedas y demás): no hace falta grupo. Los ven todos los amigos de quien lo abrió, en Jugar, Con amigos, y quedan abiertos 15 minutos. La arena grande y el jefe grande son para todos, de lunes a viernes a las 14; la lotería se sortea a las 15 (hora argentina).
 

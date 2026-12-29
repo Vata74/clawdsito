@@ -6,6 +6,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { DUEL_PICK, DUEL_WAIT, drawWeapons, duelHit, duelPrize, giftCap, type Weapon } from '../clawd-pet/hooks/duel.ts'
 import { boonOf, canGive, isFull, isGiven, isUnsealed, needsOf, openFor, type Pool, VOIDS } from '../clawd-pet/hooks/abyss.ts'
 import { giveVoid, worthGiven } from '../clawd-pet/hooks/deep.ts'
+import { isSolo } from '../clawd-pet/hooks/boards.ts'
 import { ABYSS, CANDY, isAbyssal, leastIn, PARTY, dungeonOf, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
 import { isSpace, isStep, newSpace, pickStep, type Space, spacePrize } from '../clawd-pet/hooks/galaxy.ts'
 import { cashSpace, nextSpace, spaceExtra, spaceHere, spaceReady } from '../clawd-pet/hooks/game.ts'
@@ -525,7 +526,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
   async jugada(body) {
     const me = await meOf(body.secret, body.build)
     const busy = await settle(me)
-    if (body.act === 'entrar' && busy?.fighting) refuse('Ya estás peleando con un dragón.')
+    if ((body.act === 'entrar' || body.act === 'tablero') && busy?.fighting) refuse('Ya estás peleando con un dragón.')
     const args = body.args && typeof body.args === 'object' ? { ...body.args } : {}
     delete args.mate
     const spouse = body.act === 'cazarJuntos' ? await spouseOf(me) ?? refuse('Para cazar en pareja hay que casarse, desde la página de un amigo.') : null
@@ -835,6 +836,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     if (deep && !isAbyssal(dungeon)) refuse('Hay que estar en el vacío.')
     if (candy && !seasonOf(Date.now())) refuse('La Navidad ya terminó.')
     if (!candy && !dungeonOf(dungeon)) refuse('El Dragón Extremo se pelea de a dos: se invita desde su botón.')
+    if (isSolo(dungeon)) refuse('A los dragones 11 a 15 se los pelea a solas.')
     const other = body.other ? await friendOf(me, body.other) : null
     if (other && deep && other.game.here !== me.game.here) refuse(`${other.nick} no está en el mismo vacío.`)
     if (other && !candy && !deep && other.game.area !== me.game.area) refuse(`${other.nick} está en el área ${other.game.area} y vos en la ${me.game.area}. Tienen que estar en la misma.`)

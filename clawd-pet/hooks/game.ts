@@ -10,6 +10,7 @@ import { addStuff, ALIEN, asGalaxy, brewed, fitted, FUEL, GALAXY, type Galaxy, i
 import { DUO } from './duo.ts'
 import { ABYSS, CANDY, clash, isAbyssal } from './dragons.ts'
 import { type Abyss, asAbyss, DEEP, depthOf, energyOf, extraTravel, FADE, isUnsealed, JUMP, STEAL, STRAY, VOIDS, warp } from './abyss.ts'
+import { asBoard, type Board, type BoardMove, isSolo, newBoard, stepBoard } from './boards.ts'
 import { asSummit, face, type Feat, newSummit, type Summit, SUMMIT } from './summit.ts'
 import { isColor, isHat } from './looks.ts'
 import { asXmas, beatBoss, beatCandy, BOSS, bossHit, cashChores, countChore, dress, findXmas, joinPresents, openDay, treeOf, unwrap, XMAS_SHOP, xmasOf } from './xmas.ts'
@@ -87,6 +88,8 @@ export type Game = {
   deeds: Deeds | null; swag: Swag | null; start: Start | null
   /** Lo que juntó para el vacío, y la pelea de la cima en curso. */
   abyss: Abyss; summit: Summit | null
+  /** El tablero del dragón 11 a 15 en curso. */
+  board: Board | null
 }
 export type Start = { life: number; attack: number; defense: number }
 /** Un trueque que vale hasta `until`. */
@@ -96,7 +99,7 @@ export const newGame = (): Game => ({
   enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0, horse: null,
   jobs: {}, epic: 0, won: {}, title: '', mega: 0, table: null, pets: [], stray: null, guild: { week: 0, met: 0 }, cards: {}, parts: {}, travels: 0,
   rings: 0, lotto: asLotto(null), offer: null, bank: null, brews: {}, cool: 0, waves: null, eternal: null, galaxy: null, voids: 0, ascended: false, shared: 0, meet: 0,
-  badge: '', backs: [], back: '', dances: [], dance: '', parties: [], feast: null, odd: null, codes: [], brush: false, world: {}, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null,
+  badge: '', backs: [], back: '', dances: [], dance: '', parties: [], feast: null, odd: null, codes: [], brush: false, world: {}, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null, board: null,
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -144,7 +147,7 @@ export function asGame(raw: unknown): Game {
     deeds: count(g.deeds?.week) ? { week: count(g.deeds.week), from: counts(g.deeds.from), paid: Array.isArray(g.deeds.paid) ? g.deeds.paid.filter((id: unknown) => typeof id === 'string') : [] } : null,
     swag: count(g.swag?.month) ? { month: count(g.swag.month), n: count(g.swag.n) } : null,
     start: g.start && typeof g.start === 'object' ? { life: count(g.start.life), attack: count(g.start.attack), defense: count(g.start.defense) } : null,
-    abyss: asAbyss(g.abyss, count(g.done?.calabozo15)), summit: asSummit(g.summit),
+    abyss: asAbyss(g.abyss, count(g.done?.calabozo15)), summit: asSummit(g.summit), board: asBoard(g.board),
     spent: counts(g.spent), deck: deckOf(g.deck, 52), rounds: count(g.rounds), round: count(g.round),
     hand: g.hand && deckOf(g.hand.cards, 53).length >= 2 && deckOf(g.hand.cards, 53).length < 5 ? { cards: deckOf(g.hand.cards, 53), gone: deckOf(g.hand.gone, 53) } : null,
   }
@@ -417,7 +420,7 @@ const keyLeft = (game: Game, now: number) => game.key && isReturning(game, now)
 export function enter(game: Game, now: number, deep = false): Game | null {
   const at = deep ? ABYSS + depthOf(game.here) : game.area - 1
   const dungeon = !deep || depthOf(game.here) ? dungeonOf(at) : undefined
-  if (!dungeon || (!deep && !hasKey(game, now)) || game.fight || waitOf(game, 'calabozo', now) > 0) return null
+  if (!dungeon || (!deep && (isSolo(at) || !hasKey(game, now))) || game.fight || game.board || waitOf(game, 'calabozo', now) > 0) return null
   return { ...rest(game, 'calabozo', now), key: deep ? game.key : keyLeft(game, now), fight: { dungeon: at, hp: dungeon.hp, max: dungeon.hp, at: dungeon.at, second: false, text: '' } }
 }
 /** Venció al dragón `dungeon`: se abre el área que sigue. */
@@ -433,11 +436,38 @@ const passed = (game: Game, dungeon: number): Game => {
   const abyss = { ...game.abyss, essence: game.abyss.essence + (dungeon === AREAS.length - 1 ? 1 : 0), jumps: game.abyss.jumps + (dungeon === TOP ? 1 : 0) }
   return tally({ ...game, area, here: area, epic: game.epic + epic, abyss }, `calabozo${dungeon + 1}`)
 }
+// --- los tableros de los dragones 11 a 15 ---
+/** Entrar gasta la llave y la espera. Practicar es gratis: no paga, no gasta y no saca vida. */
+export function enterBoard(game: Game, now: number, trial: boolean, random: () => number): Game | null {
+  const at = game.area - 1
+  if (!isSolo(at) || game.fight || game.summit || game.board || game.waves || (!trial && (!hasKey(game, now) || waitOf(game, 'calabozo', now) > 0))) return null
+  const max = maxLife(game)
+  const board = newBoard(at, trial ? max : game.life, max, now, trial, random)
+  return trial ? { ...game, board } : { ...rest(game, 'calabozo', now), key: keyLeft(game, now), board }
+}
+export function moveBoard(game: Game, move: BoardMove, random: () => number): { game: Game; end: 'sigue' | 'gana' | 'pierde'; text: string; coins: number; dungeon: number; trial: boolean } | null {
+  const now = game.board
+  const dungeon = now && dungeonOf(now.dungeon)!
+  const got = now && stepBoard(now, move, { attack: attackOf(game), defense: defenseOf(game) }, dungeon!.defense, random)
+  if (!got) return null
+  const { board, end } = got
+  const out = { end, text: board.text, coins: 0, dungeon: now.dungeon, trial: now.trial }
+  if (end === 'sigue') return { ...out, game: { ...game, board } }
+  if (now.trial) return { ...out, game: { ...game, board: null } }
+  if (end === 'pierde') return { ...out, game: { ...game, life: 1, board: null } }
+  const coins = between(dungeon!.coins, random)
+  // el de las mascotas no se pelea con la vida
+  const life = now.dungeon === AREAS.length - 1 ? game.life : board.hp
+  return { ...out, coins, game: passed(flamed({ ...game, life, board: null, coins: game.coins + coins }, random), now.dungeon) }
+}
+/** Irse cuenta como perder, salvo de una práctica. */
+export const leaveBoard = (game: Game): Game | null => (game.board ? { ...game, board: null, ...(game.board.trial ? {} : { life: 1 }) } : null)
+
 // --- la pelea de la cima ---
 /** Lo que pide, con lo que tiene: esencias, mascotas, caballo y onda suficiente para que el último golpe pueda entrar. */
 export const summitNeeds = (game: Game) => ({ essence: game.abyss.essence >= SUMMIT.essence, pets: game.pets.length >= SUMMIT.pets, horse: (game.horse?.tier ?? 0) >= SUMMIT.tier, cool: game.cool > SUMMIT.cool })
 export function climb(game: Game, now: number, random: () => number): Game | null {
-  if (!canTop(game) || game.summit || game.fight || game.waves || waitOf(game, 'calabozo', now) > 0 || !Object.values(summitNeeds(game)).every(Boolean)) return null
+  if (!canTop(game) || game.summit || game.board || game.fight || game.waves || waitOf(game, 'calabozo', now) > 0 || !Object.values(summitNeeds(game)).every(Boolean)) return null
   return { ...rest({ ...game, here: AREAS.length }, 'calabozo', now), abyss: { ...game.abyss, essence: game.abyss.essence - SUMMIT.essence }, summit: newSummit(now, random) }
 }
 export function faceTop(game: Game, move: Feat, out: number, random: () => number): { game: Game; end: 'sigue' | 'gana' | 'pierde'; text: string; coins: number; epic: number } | null {
@@ -465,6 +495,11 @@ export function goTo(game: Game, to: number, now: number): Game | null {
 }
 /** Un salto épico, para quien ya ganó en la cima. */
 export const buyJump = (game: Game): Game | null => (game.done.calabozo16 && game.abyss.essence >= JUMP ? { ...game, abyss: { ...game.abyss, essence: game.abyss.essence - JUMP, jumps: game.abyss.jumps + 1 } } : null)
+/** La mascota luchadora a veces junta llamas del dragón vencido, si ya hay para qué. */
+function flamed(game: Game, random: () => number): Game {
+  const helper = Math.max(0, ...game.pets.map(p => p.skills.luchadora ?? 0))
+  return helper && game.eternal && random() < 0.175 + 0.075 * helper ? { ...game, eternal: { ...game.eternal, flames: game.eternal.flames + between([1, 3], random) } } : game
+}
 /** Un turno: Clawd hace lo suyo y el dragón contesta con su ataque menos la defensa. */
 export function strike(game: Game, move: Move, random: () => number = Math.random): Turn | null {
   const fight = game.fight
@@ -476,9 +511,7 @@ export function strike(game: Game, move: Move, random: () => number = Math.rando
   const text = helped ? `${told} Su mascota ayudó.` : told
   if (dragon.hp === 0) {
     const coins = between(dungeon.coins, random)
-    // la luchadora a veces junta llamas del dragón, si ya hay para qué
-    const flames = helper && game.eternal && random() < 0.175 + 0.075 * helper ? between([1, 3], random) : 0
-    return { end: 'gana', text, hurt: false, dungeon, coins, game: passed({ ...game, life, coins: game.coins + coins, fight: null, ...(flames ? { eternal: { ...game.eternal!, flames: game.eternal!.flames + flames } } : {}) }, fight.dungeon) }
+    return { end: 'gana', text, hurt: false, dungeon, coins, game: passed(flamed({ ...game, life, coins: game.coins + coins, fight: null }, random), fight.dungeon) }
   }
   if (life <= 0) return { end: 'pierde', text, hurt: true, dungeon, coins: 0, game: { ...game, life: 1, fight: null } }
   return { end: 'sigue', text, hurt: lost > 0, dungeon, coins: 0, game: { ...game, life, fight: { ...dragon, text } } }
@@ -903,10 +936,10 @@ export function payTask(game: Game, id: Task, now: number): Game | null {
   return deeds?.week === weekOf(now) && !deeds.paid.includes(id) ? { ...game, rings: game.rings + TASK.rings, deeds: { ...deeds, paid: [...deeds.paid, id] } } : null
 }
 /** Puede ir a un dragón 1 a 9, solo o en grupo: con la llave y sin esperas. */
-export const partyReady = (game: Game, now: number) => !!dungeonOf(game.area - 1) && hasKey(game, now) && !game.fight && !game.summit && waitOf(game, 'calabozo', now) === 0
-export const abyssReady = (game: Game, now: number) => depthOf(game.here) > 0 && !game.fight && !game.summit && waitOf(game, 'calabozo', now) === 0
+export const partyReady = (game: Game, now: number) => !!dungeonOf(game.area - 1) && !isSolo(game.area - 1) && hasKey(game, now) && !game.fight && !game.summit && waitOf(game, 'calabozo', now) === 0
+export const abyssReady = (game: Game, now: number) => depthOf(game.here) > 0 && !game.fight && !game.summit && !game.board && waitOf(game, 'calabozo', now) === 0
 /** Puede ir al Dragón de Caramelo: en Navidad y con su llave. No gasta la espera de los otros dragones. */
-export const candyReady = (game: Game, now: number) => !!xmasOf(game, now)?.key && !game.fight && !game.summit
+export const candyReady = (game: Game, now: number) => !!xmasOf(game, now)?.key && !game.fight && !game.summit && !game.board
 const candyCoins = (area: number) => 1000 * area ** 3
 function cashCandy(game: Game, past: PastParty, now: number): { game: Game; coins: number } | null {
   if (past.id <= game.party) return null
@@ -1132,6 +1165,7 @@ export const arrive = (game: Game, now: number): Game => ({
   // un área del vacío que se cerró lo devuelve a la 15; y la pelea de la cima tiene su tiempo
   here: depthOf(game.here) && !isUnsealed(game, depthOf(game.here), now) ? AREAS.length : game.here,
   ...(game.summit && game.summit.until <= now ? { summit: null, life: 1 } : {}),
+  ...(game.board && game.board.until <= now ? { board: null, ...(game.board.trial ? {} : { life: 1 }) } : {}),
   deeds: game.deeds?.week === weekOf(now) ? game.deeds : startDeeds(game.done, now),
   swag: game.swag?.month === monthOf(now) || (!game.swag && !game.cool) ? game.swag : { month: monthOf(now), n: (game.swag?.n ?? 0) + game.cool },
   comeback: game.last && now - game.last > COMEBACK.after ? newComeback(now) : game.comeback && game.comeback.until > now ? game.comeback : null,

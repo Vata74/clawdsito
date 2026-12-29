@@ -6,7 +6,11 @@ import {
   buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
   buyRing, buyTickets, chored, claimChores, meetMerchant, takeOffer, timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly, work,
 } from './game.ts'
-import type { Game, Job } from './game.ts'
+import { reachOf } from './game.ts'
+import type { Company, Game, Job } from './game.ts'
+import { canHard } from './game.ts'
+import { ascend, brew, moveBank, openBank, openVoid, payWaves, ultraTrain, wave } from './deep.ts'
+import { brewOn, isBrew, isTravelGift, isUltra, VOID } from './extras.ts'
 import { isCalled } from './events.ts'
 import { betCap, handOf, isBet, newTable, playBet, playTable } from './bets.ts'
 import { perkOf, practice } from './careers.ts'
@@ -24,7 +28,7 @@ const isItem = (item: unknown): item is Item => ITEMS.includes(item as Item)
 const isSlot = (slot: unknown): slot is Slot => slot === 'espada' || slot === 'armadura'
 const isBox = (box: unknown): box is BoxId => BOXES.includes(box as BoxId)
 export const cleanName = (raw: unknown) => (typeof raw === 'string' ? [...raw.replace(/[<>\p{C}]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, 12).join('').trim() : '')
-const outing = (kind: 'cazar' | 'aventura'): Act => (game, _, now, random) => (game.fight || waitOf(game, kind, now) > 0 ? null : trip(game, kind, now, random))
+const outing = (kind: 'cazar' | 'aventura'): Act => (game, { hard }, now, random) => (game.fight || game.waves || waitOf(game, kind, now) > 0 || (hard === true && !canHard(game, kind)) ? null : trip(game, kind, now, random, { hard: hard === true }))
 /** Entre una respuesta de Claude y otra que cuente. */
 const TURN_GAP = 20_000
 
@@ -70,14 +74,20 @@ function schooled(before: Game, done: Done | null, act: string, args: Record<str
 const ACTS: Record<string, Act> = {
   cazar: outing('cazar'),
   aventura: outing('aventura'),
+  /** Con la pareja: su fuerza la pone el servidor, que además le da su parte. */
+  cazarJuntos(game, { mate, hard }, now, random) {
+    if (!mate || game.fight || game.waves || waitOf(game, 'cazar', now) > 0 || (hard === true && !canHard(game, 'cazar'))) return null
+    return trip(game, 'cazar', now, random, { hard: hard === true, mate: mate as Company['mate'] })
+  },
   trabajar(game, { job }, now, random) {
     if (typeof job !== 'string' || !Object.hasOwn(JOBS, job) || game.fight || waitOf(game, 'trabajo', now) > 0) return null
-    const haul = work(job as Job, game.area, random)
+    const haul = work(job as Job, game.area, random, reachOf(game))
     // un trabajador con experiencia a veces trae el doble
-    if (haul && perkOf(game, 'trabajador') > 0 && random() < perkOf(game, 'trabajador')) {
+    const twice = perkOf(game, 'trabajador') + (brewOn(game, 'obrero', now) ? 0.25 : 0) + (game.ascended ? 0.1 : 0)
+    if (haul && twice > 0 && random() < twice) {
       const items = Object.fromEntries(Object.entries(haul.items).map(([item, n]) => [item, 2 * n]))
-      const twice = { ...haul, items, coins: 2 * haul.coins }
-      return { ...twice, double: true, game: collect(game, job as Job, twice, now) }
+      const load = { ...haul, items, coins: 2 * haul.coins }
+      return { ...load, double: true, game: collect(game, job as Job, load, now) }
     }
     return haul && { ...haul, game: collect(game, job as Job, haul, now) }
   },
@@ -97,7 +107,7 @@ const ACTS: Record<string, Act> = {
     return { game: met ?? next, won, xp, answer, ...(met ? { stray: met.stray!.kind } : {}) }
   },
   curar: (game, { what }) => some(heal(game, what === 'pan' ? 'pan' : 'pocion')),
-  entrar: (game, _, now) => some(enter(game, now)),
+  entrar: (game, { top }, now) => (game.waves ? null : some(enter(game, now, top === true))),
   golpe(game, { move }, _, random) {
     const at = game.fight?.dungeon ?? 0
     const turn = strike(game, move as Move, random)
@@ -107,10 +117,11 @@ const ACTS: Record<string, Act> = {
     if (!isSlot(slot) || typeof id !== 'string') return null
     return refund(game, craft(game, slot, id), GEAR[slot].find(p => p.id === id)?.items ?? {}, random)
   },
-  encantar(game, { slot }, _, random) {
-    const after = isSlot(slot) ? enchant(game, slot, random) : null
+  encantar(game, { slot, way }, _, random) {
+    const how = typeof way === 'number' ? way : undefined
+    const after = isSlot(slot) ? enchant(game, slot, random, how) : null
     if (!after || !isSlot(slot) || !(perkOf(game, 'encantador') > random())) return some(after)
-    const again = enchant(game, slot, random)!
+    const again = enchant(game, slot, random, how)!
     return { game: again.enchant[slot] > after.enchant[slot] ? again : after }
   },
   cocinar: game => some(cook(game)),
@@ -132,7 +143,7 @@ const ACTS: Record<string, Act> = {
   caja: (game, { box }, now) => (isBox(box) ? some(buyBox(game, box, now)) : null),
   refuerzo: (game, { i }) => (typeof i === 'number' && Object.hasOwn(BOOSTS, i) ? some(buyBoost(game, i)) : null),
   comida: game => some(spend(game, FOOD.price)),
-  viajar: (game, { area }) => (amount(area) && amount(area) <= game.area ? { game: { ...game, here: amount(area) } } : null),
+  viajar: (game, { area }) => (amount(area) && (amount(area) <= game.area || (game.area === 15 && amount(area) <= 15 + Math.min(VOID.length, game.voids))) ? { game: { ...game, here: amount(area) } } : null),
   diario: (game, _, now) => some(daily(game, now)),
   semanal: (game, _, now) => some(weekly(game, now)),
   respuesta: (game, _, now) => (Math.abs(now - game.heard) < TURN_GAP ? null : { game: { ...learn(game, turnXp(game)), heard: now } }),
@@ -142,7 +153,15 @@ const ACTS: Record<string, Act> = {
   criar: (game, { mate }, now, random) => breed(game, amount(mate), now, random),
   carrera: (game, { rivals }, now, random) => race(game, Array.isArray(rivals) ? rivals : [], now, random),
   convocar: (game, { kind }, now) => (isCalled(kind) ? some(callEvent(game, kind, now)) : null),
-  viajeTiempo: game => some(timeTravel(game)),
+  viajeTiempo: (game, { gift }) => some(timeTravel(game, isTravelGift(gift) ? gift : undefined)),
+  abrirBanco: game => some(openBank(game)),
+  banco: (game, { n }) => (typeof n === 'number' ? some(moveBank(game, n)) : null),
+  alquimia: (game, { id }, now) => (isBrew(id) ? some(brew(game, id, now)) : null),
+  ultra: (game, { move }, now, random) => (isUltra(move) ? ultraTrain(game, move, now, random) : null),
+  oleada: (game, _, now, random) => wave(game, now, random),
+  retirarse: game => (game.waves ? payWaves(game) : null),
+  vacio: game => some(openVoid(game)),
+  ascender: game => some(ascend(game)),
   boletos: (game, { n }, now) => (amount(n) ? some(buyTickets(game, amount(n), now)) : null),
   trueque: (game, _, now) => takeOffer(game, now),
   comprarAnillo: (game, { id }, now, random) => buyRing(game, id, now, random),
@@ -201,13 +220,18 @@ const ACTS: Record<string, Act> = {
   },
 }
 /** La jugada, o null si no se puede. */
-export const play = (game: Game, act: string, args: Record<string, unknown>, now: number, random: () => number = Math.random): Done | null =>
-  Object.hasOwn(ACTS, act) ? visited(gather(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), act, args), act, now, random), act, args), act, random), act, now, random) : null
+export function play(game: Game, act: string, args: Record<string, unknown>, now: number, random: () => number = Math.random): Done | null {
+  if (!Object.hasOwn(ACTS, act)) return null
+  // lo que viene después cuenta igual, sea solo o en pareja
+  const as = likeOf(act)
+  return visited(gather(schooled(game, decorate(toward(ACTS[act]!(game, args, now, random), as, args), as, now, random), as, args), as, random), as, now, random)
+}
+export const likeOf = (act: string) => (act === 'cazarJuntos' ? 'cazar' : act)
 /** Lo que la jugada le suma a la misión; `mission` avisa que con esta quedó lista. */
 function toward(done: Done | null, act: string, args: Record<string, unknown>): Done | null {
-  if (!done?.game.quest || done.died || (act === 'contestar' && !done.won)) return done
+  if (!done?.game.quest || done.died || ((act === 'contestar' || act === 'ultra') && !done.won)) return done
   const id = act === 'trabajar' ? args.job : act === 'juntar' ? args.item : done.foe?.id
-  const game = advance(done.game, act === 'contestar' ? 'entrenar' : act === 'entrenar' ? '' : act, String(id ?? ''), act === 'juntar' ? Number(args.n) : 1)
+  const game = advance(done.game, act === 'contestar' || act === 'ultra' ? 'entrenar' : act === 'entrenar' ? '' : act, String(id ?? ''), act === 'juntar' ? Number(args.n) : 1)
   return { ...done, game, ...(questDone(game) && !questDone(done.game) ? { mission: true } : {}) }
 }
 /** En Navidad, lo que además se encontró; quien cae peleando no trae nada. */

@@ -1,7 +1,9 @@
 import type { Hook, Register, RenderElement, Timer } from 'claude-code'
 
 import { CANDY, leastIn, dungeonOf, mostIn } from './dragons.ts'
-import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent, phraseOf, saidRight } from './events.ts'
+import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent, isMeet, meetChance, phraseOf, saidRight } from './events.ts'
+import { leftToAscend, WAVES_AREA } from './deep.ts'
+import { ALCHEMY, BANK, bankBoost, bankGoal, type Brew, BREW_NAMES, BREWS, brewOn, coolBoost, HARD, lastWave, TRAVEL_GIFTS, type TravelGift, ULTRA, type UltraMove, VOID, voidCost, WAVES, WAYS, WED } from './extras.ts'
 import { LOTTERY, roundEnds, ticketsOf } from './lottery.ts'
 import { type Artifact, ARTIFACT_NAMES, ARTIFACTS, cardBoost, cardName, CARDS_ALL, cardsOf, type Found as Finds, PIECES, SETS } from './finds.ts'
 import { befriendChance, fuseChance, PET, type PetKind, PETS, type Pet as Critter, SKILLS } from './pets.ts'
@@ -13,7 +15,7 @@ import { type Bet, BETS, betSizes, cardText, handOf } from './bets.ts'
 import {
   nextStreak, questDone, questPay, treePrize,
   asGame, attackOf, canCraft, clockText, dailyOf, dealsOf, defenseOf, candyReady, duoReady, enchantCost, FOOD, fromFirst, has, isGift, JOB_NAMES, JOBS, JUICE, keyOf, listItems, maxLife, needOf, newGame,
-  buyRing, buyTickets, offerOf, TRAVEL_AREA, travelDrops, travelXp, buyEpic, EPIC_SHOP, saleOf, trainPrice, num, partyReady, pieceOf, POTION, profileOf, SEED, tierOf, tripRange, waitOf, weeklyOf, worthOf,
+  buyRing, buyTickets, canHard, canTop, reachOf, TOP, offerOf, TRAVEL_AREA, travelDrops, travelXp, buyEpic, EPIC_SHOP, saleOf, trainPrice, num, partyReady, pieceOf, POTION, profileOf, SEED, tierOf, tripRange, waitOf, weeklyOf, worthOf,
 } from './game.ts'
 import type { Game, GiftKind, Job, Wait } from './game.ts'
 import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, ENCHANTS, GEAR, KINDS, MOVES, nameOfItem, PARTS, priceOf } from './world.ts'
@@ -1714,7 +1716,7 @@ const COMMANDS = [
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
   ['duelo', 'Desafía a un amigo: /duelo APODO'], ['regalar', 'Regala monedas: /regalar APODO 500 (los objetos, desde el menú)'],
   ['nombre', 'Cambia el nombre de Clawd: /nombre Bruno'],
-  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas de los monstruos y los artefactos'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
+  ['mochila', 'Abre la mochila de Clawd'], ['taller', 'Abre el taller: fabricar, encantar y cambiar'], ['tienda', 'Abre la tienda de Clawd'], ['historial', 'Lo último que hizo Clawd'], ['banco', 'Guarda monedas, que dan más experiencia'], ['alquimia', 'Prepara pociones que mejoran a Clawd por dos horas'], ['retos', 'La misión épica, el ultraentrenamiento, la cima y el vacío'], ['caballo', 'El caballo: entrenarlo, criarlo y correr'], ['loteria', 'El pozo de hoy; /loteria 3 compra tres boletos'], ['santevil', 'Clawd le pega a Santevil, el jefe de todos en Navidad (cada hora)'], ['coleccion', 'Las cartas de los monstruos y los artefactos'], ['mascotas', 'Las mascotas de Clawd: pasearlas, fusionarlas y competir'], ['gremio', 'El gremio: asaltar juntos y cobrar cada semana'], ['oficios', 'En qué se está haciendo bueno Clawd'], ['logros', 'Los logros, para cobrar monedas épicas y títulos'], ['apuestas', 'Dados, vasos, tragamonedas y veintiuno, con monedas del juego'], ['minijefe', 'Llama a tus amigos contra un minijefe (cada 12 horas)'], ['arena', 'Abre la arena para tus amigos (una por día)'], ['evento', 'Suma a Clawd al evento de un amigo'], ['mision', 'La misión de Clawd: pedirla, ver cómo va o cobrarla'], ['navidad', 'El evento de Navidad: regalos, árbol y calendario'],
 ] as const
 
 // 'partida' and 'game' are where the first version of the game kept its save: read once, then left
@@ -1779,6 +1781,8 @@ async function takeGame($: Dollar, got: any) {
   lastPaint = ''
   await $.store.set(KEPT, next).catch(err => $.ui.log(`clawdsito: game copy not kept: ${err}`))
   earned($, before)
+  // sin haber mirado antes, no se sabe desde cuándo
+  if (crew && next.shared > before.shared) tell($, `Tu pareja cazó para los dos: +${num(next.shared - before.shared)} monedas.`)
 }
 /** Hats won since then are told. */
 function earned($: Dollar, before: Game) {
@@ -1911,18 +1915,18 @@ const LAST = `${DUO.name}: se pelea de a dos, con la espada y la armadura extrem
 const FULL = 'No pude guardar la partida. Probá de nuevo.'
 const busy = () => `${nameOf()} está peleando con ${dungeonOf(game.fight!.dungeon)!.name}. Primero hay que terminar esa pelea.`
 
-async function goTrip($: Dollar, kind: 'cazar' | 'aventura'): Promise<string> {
+async function goTrip($: Dollar, kind: 'cazar' | 'aventura', together = false): Promise<string> {
   await syncClock($)
-  const out = await trade($, kind)
+  const out = await trade($, together ? 'cazarJuntos' : kind, hardOn && canHard(game, kind) ? { hard: true } : {})
   if (!out) {
     const wait = waitOf(game, kind, clockNow())
-    return playError || (game.fight ? busy() : wait > 0 ? `${nameOf()} está recuperando el aliento. Puede ${kind === 'cazar' ? 'cazar' : 'salir de aventura'} en ${clockText(wait)}.` : FULL)
+    return playError || (game.fight ? busy() : game.waves ? IN_WAVES : wait > 0 ? `${nameOf()} está recuperando el aliento. Puede ${kind === 'cazar' ? 'cazar' : 'salir de aventura'} en ${clockText(wait)}.` : FULL)
   }
   const { foe, died, lost, coins, xp, items } = out
   const drop = listItems(items)
   const found = Object.keys(items)[0]
   void jot($, kind === 'cazar' ? 'batalla' : 'aventura', died ? `Cayó contra ${foe.name}` : `Venció a ${foe.name}`, [
-    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), ...itemBits(items), ...foundBits(out.found)]),
+    lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), out.epic && (['+1 épica', 'cosa'] as Bit), ...itemBits(items), ...foundBits(out.found)]),
   ])
   act($, `${kind === 'cazar' ? 'Hunt' : 'Win'}_${foe.id}`, died ? 'Dizzy' : found ? `Loot_${found}` : 'startHop', kind === 'cazar' ? 'cazando…' : 'de aventura…', () => {
     say($, died ? 'uf, me ganó' : `+${num(coins)} monedas${drop ? ` +${drop}` : ''}${foundText(out.found)}`, died ? '#e06c5a' : '#77c3ab', 5000)
@@ -1932,13 +1936,17 @@ async function goTrip($: Dollar, kind: 'cazar' | 'aventura'): Promise<string> {
   return `${nameOf()} venció a ${foe.name} y perdió ${lost} de vida. +${num(coins)} monedas, +${num(xp)} de experiencia${drop ? `, +${drop}` : ''}. Le queda ${out.game.life} de ${maxLife(out.game)} de vida.`
 }
 
+const IN_WAVES = 'Está en la misión épica. Primero hay que seguir o retirarse, desde Retos.'
+let hardOn = false // hunting and adventures in hard mode
+const mateOf = () => crew?.players.find(p => p.wed === 'si')
+
 /** The last turn of a fight is still on screen. */
 const busyFighting = (now: number) => onJob() && now < shot!.until
 
-async function goDungeon($: Dollar) {
+async function goDungeon($: Dollar, top = false) {
   await syncClock($)
   if (crew?.party) return tell($, 'Ya estás en un grupo para el dragón.')
-  if (await trade($, 'entrar')) say($, `¡es ${dungeonOf(game.fight!.dungeon)!.name}!`, '#efb154', 4000)
+  if (await trade($, 'entrar', top ? { top } : {})) { bagTab = 'jugar'; say($, `¡es ${dungeonOf(game.fight!.dungeon)!.name}!`, '#efb154', 4000) }
 }
 
 async function goStrike($: Dollar, move: Move) {
@@ -1948,13 +1956,13 @@ async function goStrike($: Dollar, move: Move) {
   if (!turn) return
   const { end, text, coins } = turn
   const dungeon = dungeonOf(turn.dungeon)!
-  const id = `dragon${turn.dungeon + 1}`
-  if (end !== 'sigue') void jot($, 'dragon', end === 'gana' ? `Venció a ${dungeon.name}` : `Cayó contra ${dungeon.name}`, end === 'gana' ? [coinsBit(coins), [`Área ${game.area}`, 'cosa']] : [['Quedó con 1 de vida', 'vida']])
+  const id = `dragon${turn.dungeon === TOP ? 15 : turn.dungeon + 1}`
+  if (end !== 'sigue') void jot($, 'dragon', end === 'gana' ? `Venció a ${dungeon.name}` : `Cayó contra ${dungeon.name}`, end === 'gana' ? [coinsBit(coins), turn.dungeon === TOP ? ['Llegó a la cima', 'cosa'] : [`Área ${game.area}`, 'cosa']] : [['Quedó con 1 de vida', 'vida']])
   const clip = end === 'gana' ? `Win_${id}` : move === 'cura' || move === 'esquiva' ? `Guard_${id}` : `Fight_${id}`
   act($, clip, end === 'gana' ? or('confettiCine', 'startHop') : end === 'pierde' ? 'Dizzy' : undefined, 'peleando…', () => {
     if (end === 'sigue') return
     say($, end === 'gana' ? `¡vencí a ${dungeon.name}!` : 'uf, me ganó', end === 'gana' ? '#77c3ab' : '#e06c5a', 6000)
-    tell($, end === 'gana' ? `¡${nameOf()} venció a ${dungeon.name}! +${num(coins)} monedas. Se abrió el área ${game.area}.` : `${dungeon.name} fue demasiado. ${nameOf()} quedó con 1 de vida y perdió la llave.`)
+    tell($, end === 'gana' ? `¡${nameOf()} venció a ${dungeon.name}! +${num(coins)} monedas${turn.dungeon === TOP ? ' y monedas épicas. Está en la cima' : `. Se abrió el área ${game.area}`}.` : `${dungeon.name} fue demasiado. ${nameOf()} quedó con 1 de vida y perdió la llave.`)
   })
 }
 
@@ -1973,7 +1981,7 @@ async function goWork($: Dollar, job: Job): Promise<string> {
   const haul = await trade($, 'trabajar', { job })
   if (!haul) {
     const wait = waitOf(game, 'trabajo', clockNow())
-    return playError || (game.fight ? busy() : tierOf(job, game.area) < 0 ? `${label} se abre en el área ${tiers[0]}. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `${nameOf()} está descansando. Puede volver a trabajar en ${clockText(wait)}.` : FULL)
+    return playError || (game.fight ? busy() : tierOf(job, reachOf(game)) < 0 ? `${label} se abre en el área ${tiers[0]}. ${nameOf()} está en la ${game.area}.` : wait > 0 ? `${nameOf()} está descansando. Puede volver a trabajar en ${clockText(wait)}.` : FULL)
   }
   const got = listItems(haul.items) || `${num(haul.coins)} monedas`
   void jot($, 'trabajo', label, [coinsBit(haul.coins ?? 0), ...itemBits(haul.items ?? {}), ...foundBits(haul.found)], haul.best)
@@ -2085,7 +2093,7 @@ async function celebrate($: Dollar, done: Promise<unknown>, text: () => string) 
   kick($)
 }
 
-type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio' | 'coleccion'
+type Tab = 'look' | 'jugar' | 'mochila' | 'taller' | 'tienda' | 'amigos' | 'historial' | 'navidad' | 'caballo' | 'oficios' | 'logros' | 'apuestas' | 'mascotas' | 'gremio' | 'coleccion' | 'banco' | 'alquimia' | 'retos'
 let bagTab: Tab = 'jugar'
 let selling = false // the backpack sells instead of counting
 /** Puts something on Clawd to see how it looks; nothing is bought, and it comes off by itself. */
@@ -2120,9 +2128,9 @@ let lookPart: 'color' | 'sombreros' | 'nombre' = 'color'
 let tryTimer: Timer | undefined
 let crewDoing = '' // what Clawd did last, for the friends to see
 let copied = false // Google's code is on the clipboard
-type Seen = { duo: number; party: number; dueled: number; gifted: number; event: number; boss: number; lotto: number }
-let seen: Seen = { duo: 0, party: 0, dueled: 0, gifted: 0, event: 0, boss: 0, lotto: 0 }
-const seenIn = (g: Game): Seen => ({ duo: g.duo, party: g.party, dueled: g.dueled, gifted: g.gifted, event: g.event, boss: g.xmas?.boss ?? 0, lotto: g.lotto.last })
+type Seen = { duo: number; party: number; dueled: number; gifted: number; event: number; meet: number; boss: number; lotto: number }
+let seen: Seen = { duo: 0, party: 0, dueled: 0, gifted: 0, event: 0, meet: 0, boss: 0, lotto: 0 }
+const seenIn = (g: Game): Seen => ({ duo: g.duo, party: g.party, dueled: g.dueled, gifted: g.gifted, event: g.event, meet: g.meet, boss: g.xmas?.boss ?? 0, lotto: g.lotto.last })
 let friendOn = 0 // the friend whose page is open in the menu
 let giftFor = 0 // the friend a gift is being picked for
 let gift: { what: GiftKind; n: number } | null = null
@@ -2130,6 +2138,9 @@ let duelOver: Crew['duels'][number] | null = null // the last duel's result, unt
 /** How far − and + move a gift: items one by one, coins by their own size. */
 const giftStep = (what: GiftKind, n: number) => (what === 'monedas' ? Math.max(100, 10 ** Math.floor(Math.log10(Math.max(1, n)))) : 1)
 /** The friend about to be removed, waiting for a yes. */
+/** "3,45 M": what fits by the name. */
+const brief = (n: number) => (n < 1e6 ? num(n) : `${(Math.floor(n / 1e4) / 100).toFixed(n < 1e8 ? 2 : 0).replace('.', ',')} M`)
+let wedFor = 0 // the friend whose wedding is being decided
 let dropFor = 0
 const myTurn = () => crew?.party?.status === 'pelea' && crew.party.turn === crew.me
 /** What waits for this player's answer. */
@@ -2155,7 +2166,7 @@ async function hearCrew($: Dollar, got: any) {
   if (crew) {
     const old = seen
     const latest = (key: keyof Seen, ids: number[]) => Math.max(old[key], ...ids)
-    seen = { duo: latest('duo', [crew.ended?.id ?? 0]), party: latest('party', crew.parties.map(p => p.id)), dueled: latest('dueled', crew.duels.map(d => d.id)), gifted: latest('gifted', crew.gifts.map(g => g.id)), event: latest('event', crew.eventsOver.map(x => x.id)), boss: latest('boss', crew.bossOver.map(b => b.id)), lotto: latest('lotto', [game.lotto.last]) }
+    seen = { duo: latest('duo', [crew.ended?.id ?? 0]), party: latest('party', crew.parties.map(p => p.id)), dueled: latest('dueled', crew.duels.map(d => d.id)), gifted: latest('gifted', crew.gifts.map(g => g.id)), event: latest('event', crew.eventsOver.filter(x => !isMeet(x.kind)).map(x => x.id)), meet: latest('meet', crew.eventsOver.filter(x => isMeet(x.kind)).map(x => x.id)), boss: latest('boss', crew.bossOver.map(b => b.id)), lotto: latest('lotto', [game.lotto.last]) }
     if (JSON.stringify(seen) !== JSON.stringify(old)) await $.store.set(SEEN, seen).catch(() => {})
     fightMoved($, before?.fight)
     fightEnded($, old)
@@ -2222,6 +2233,11 @@ function partyMoved($: Dollar, before: Crew | null, seenBefore: Seen) {
 function takeNews($: Dollar, before: Crew | null, old: Seen, level: number) {
   const { duel, duels, gifts, asks } = crew!
   for (const a of asks) if (!a.mine && !before?.asks.some(b => b.id === a.id)) tell($, `${a.nick} quiere ser tu amigo. Se acepta desde Amigos, en el menú.`)
+  for (const p of before ? crew!.players : []) {
+    const was = before!.players.find(b => b.id === p.id)?.wed
+    if (p.wed === 'pide' && was === '') tell($, `¡${p.nick} te pidió casamiento! Se contesta en su página, en Amigos.`)
+    if (p.wed === 'si' && was === 'pedido') { tell($, `¡${p.nick} dijo que sí! Ya pueden cazar en pareja.`); void jot($, 'amigo', `Se casó con ${p.nick}`, [], 'anillo', `boda-${p.id}`); react($, or('confettiCine', 'startHop')) }
+  }
   for (const a of before?.asks ?? []) if (a.mine && crew!.players.some(p => p.id === a.id && p.friend)) { tell($, `${a.nick} aceptó: ya son amigos.`); void jot($, 'amigo', `${a.nick} es tu amigo`, [], '', `amigo-${a.id}`) }
   if (duel && duel.status === 'espera' && !duel.mine && before?.duel?.id !== duel.id) tell($, `${friendOf(duel.other)} te invitó a un duelo. Se acepta desde Amigos, en el menú.`)
   if (duel && duel.status === 'pelea' && duel.mine && before?.duel?.status === 'espera') tell($, `${friendOf(duel.other)} aceptó el duelo. Elegí tu arma desde Amigos, en el menú.`)
@@ -2251,18 +2267,18 @@ function takeNews($: Dollar, before: Crew | null, old: Seen, level: number) {
   }
 }
 /** Events of friends this player has not joined yet. */
-const openEvents = () => crew?.events.filter(x => !x.joined && x.people < EVENT.most) ?? []
+const openEvents = () => crew?.events.filter(x => !x.joined && x.people < EVENT.most && !isMeet(x.kind)) ?? []
 /** Events: the ones that showed up, and what the ended ones left. */
 function eventsMoved($: Dollar, before: Crew | null, old: Seen, level: number) {
   for (const x of openEvents()) if (!before?.events.some(b => b.id === x.id)) tell($, `${friendOf(x.host)} ${isCalled(x.kind) ? 'abrió' : 'encontró'}: ${EVENTS[x.kind].label.toLowerCase()}. Sumate desde el menú.`)
   for (const x of crew!.eventsOver) {
-    if (x.id <= old.event) continue
+    if (x.id <= (isMeet(x.kind) ? old.meet : old.event)) continue
     const { label, icon } = EVENTS[x.kind]
-    const bits = [coinsBit(x.coins), ...itemBits(x.items), x.levels > 0 && (['+1 nivel', 'xp'] as Bit)]
+    const bits = [coinsBit(x.coins), ...itemBits(x.items), x.levels > 0 && (['+1 nivel', 'xp'] as Bit), x.epic > 0 && ([`+${x.epic} épicas`, 'cosa'] as Bit)]
     const got = bits.filter(b => b !== false).map(b => (b as Bit)[0]).join(', ')
     const many = x.people > 1 ? `, entre ${x.people}` : ''
     const good = x.won || x.coins > 0
-    const text = x.kind === 'arena' ? `Arena${many}: salió ${x.place}º` : x.won ? `${label}${many}` : `${label}${many}: se escapó`
+    const text = x.kind === 'arena' || x.kind === 'granArena' ? `${label}${many}: salió ${x.place}º` : x.won ? `${label}${many}` : `${label}${many}: se escapó`
     void jot($, 'evento', text, bits, icon, `evento-${x.id}`)
     tell($, good ? `${text}: ${got}.` : `${text}. Con más amigos es más fácil.`)
     act($, good ? or('confettiCine', 'startHop') : 'Dizzy', undefined, 'en un evento…', () => { say($, good ? got : 'uf, se escapó', good ? '#77c3ab' : '#e06c5a', 5000); leveled($, level) })
@@ -2377,8 +2393,63 @@ async function goBreed($: Dollar, other: number) {
   kick($)
 }
 let traveling = false
+let travelGift: TravelGift = 'cajas'
+/** The bank, the potions, the hard training, the waves, the void: what each leaves to say. */
+async function goBank($: Dollar, n: number) {
+  if (!n || !(await trade($, 'banco', { n }))) return
+  say($, n > 0 ? `guardé ${num(n)}` : `saqué ${num(-n)}`, '#efb154')
+  kick($)
+}
+async function goBrew($: Dollar, id: Brew) {
+  await syncClock($)
+  if (!(await trade($, 'alquimia', { id }))) return
+  react($, 'excitedPick')
+  say($, BREWS[id].about.toLowerCase(), '#77c3ab', 4000)
+  kick($)
+}
+async function goUltra($: Dollar, move: UltraMove) {
+  await syncClock($)
+  const out = await trade($, 'ultra', { move })
+  if (!out) return
+  void jot($, 'premio', out.won ? 'Ultraentrenamiento' : 'Ultraentrenamiento: no salió', out.won ? [xpBit(out.xp), [`+${out.cool} de onda`, 'cosa']] : [], 'cafe')
+  react($, out.won ? 'startHop' : 'Dizzy')
+  say($, out.won ? `¡qué onda! +${out.cool}` : 'no me salió', out.won ? '#77c3ab' : '#e06c5a', 5000)
+  leveled($, out.was)
+  kick($)
+}
+let waveOver = '' // how the last epic quest went
+async function goWave($: Dollar, act: 'oleada' | 'retirarse' = 'oleada') {
+  await syncClock($)
+  const { waves } = game
+  if (waves && busyFighting(clockNow())) return
+  const out = await trade($, act)
+  if (!out) return
+  const n = out.n ?? waves!.n
+  if (out.end === 'sigue') { waveOver = ''; return waveScene($) }
+  waveOver = `${out.end === 'pierde' ? `Cayó en la oleada ${n}: se lleva la mitad` : out.end === 'gana' ? `¡Pasó las ${n} oleadas!` : `Se retiró en la oleada ${n}`}. +${num(out.coins)} monedas, +${num(out.xp)} de experiencia.`
+  void jot($, 'aventura', out.end === 'pierde' ? `Misión épica: cayó en la oleada ${n}` : `Misión épica: ${n} ${n === 1 ? 'oleada' : 'oleadas'}`, [coinsBit(out.coins), xpBit(out.xp)], 'caballo')
+  tell($, waveOver)
+  react($, out.end === 'pierde' ? 'Dizzy' : or('confettiCine', 'startHop'))
+  leveled($, out.was)
+  kick($)
+}
+const waveScene = ($: Dollar) => act($, `Hunt_${AREAS[game.area - 1]!.hunt[game.waves!.n % 3]!.id}`, 'startHop', 'en la misión épica…', () => {})
+async function goVoid($: Dollar) {
+  if (!(await trade($, 'vacio'))) return
+  tell($, `Se abrió el vacío ${game.voids}. Se elige en Jugar, donde pelear.`)
+  void jot($, 'nivel', `Abrió el vacío ${game.voids}`, [], 'vacio')
+  react($, or('confettiCine', 'startHop'))
+  kick($)
+}
+async function goAscend($: Dollar) {
+  if (!(await trade($, 'ascender'))) return
+  tell($, `¡${nameOf()} ascendió! Usa siempre las mejores herramientas. +50 monedas épicas.`)
+  void jot($, 'nivel', 'Ascendió', [['+50 épicas', 'cosa']], 'estrella')
+  react($, or('confettiCine', 'startHop'))
+  kick($)
+}
 async function goTravel($: Dollar) {
-  const out = await trade($, 'viajeTiempo')
+  const out = await trade($, 'viajeTiempo', game.area === AREAS.length ? { gift: travelGift } : {})
   traveling = false
   if (!out) return
   void jot($, 'nivel', `Viaje en el tiempo número ${game.travels}`, [['+10 épicas', 'cosa']], 'reloj')
@@ -3052,7 +3123,7 @@ export const register: Register = on => {
     await openBag($, 'look')
     return { text: 'Abierto en el panel.' }
   })
-  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio', 'coleccion'] }, async ($, e) => {
+  on('command.run', { command: ['menu', 'jugar', 'taller', 'tienda', 'historial', 'navidad', 'caballo', 'oficios', 'logros', 'apuestas', 'mascotas', 'gremio', 'coleccion', 'banco', 'alquimia', 'retos'] }, async ($, e) => {
     if (e.command === 'historial') await loadDiary($)
     await openBag($, e.command === 'menu' ? 'jugar' : (e.command as Tab))
     return { text: `Abierto en el panel. Tenés ${num(game.coins)} monedas.` }
@@ -3749,13 +3820,17 @@ export const register: Register = on => {
     const play = () => {
       if (game.fight) return fight()
       if (crew?.party?.status === 'pelea') return partyCard(crew.party)
-      const hunting = tripRange(game, 'cazar', now)
-      const venture = tripRange(game, 'aventura', now)
+      const hard = (kind: 'cazar' | 'aventura') => hardOn && canHard(game, kind)
+      const hunting = tripRange(game, 'cazar', now, hard('cazar'))
+      const venture = tripRange(game, 'aventura', now, hard('aventura'))
+      const mate = mateOf()
+      const active = BREW_NAMES.filter(id => brewOn(game, id, now))
       const outing = (kind: 'cazar' | 'aventura', label: string, verb: string, { lost, coins }: typeof hunting) => card(
         row(kind === 'cazar' ? 'pelea' : 'aventura', label, action(kind, kind, verb, () => goTrip($, kind)), stack(
           dim(lost[1] === 0 ? 'No pierde vida' : `Pierde de ${lost[0]} a ${lost[1]} de vida`),
           dim(`Gana de ${num(coins[0])} a ${num(coins[1])} monedas`),
         )),
+        kind === 'cazar' && mate && row(face(mate.hat, mate.color, 24), `Con ${mate.nick}`, action('cazar', 'cazar-juntos', 'Cazar juntos', () => goTrip($, 'cazar', true)), 'Ayuda a pegar, y se lleva una parte aparte'),
         lost[0] >= game.life ? danger('peligro', `con ${game.life} de vida no aguanta`)
           : lost[1] >= game.life ? danger('advertencia', `le quedan ${game.life} de vida y puede caer`)
             : game.life - lost[1] < max * 0.2 ? danger('precaucion', `puede quedar con ${game.life - lost[1]} de vida`) : null,
@@ -3777,12 +3852,25 @@ export const register: Register = on => {
             game.life < max && game.potions === 0 && !game.items.pan && dim(`Para curarlo, comprá una poción en la tienda: ${POTION} monedas.`),
           )}
           {title('Pelear', 'Al morir se pierde un nivel')}
-          {game.area > 1 && stack(dim('Dónde pelear'), line(...AREAS.slice(0, game.area).map((_, i) => button(`area-${i + 1}`, `Área ${i + 1}`, () => trade($, 'viajar', { area: i + 1 }), game.here === i + 1))))}
+          {game.area > 1 && (() => {
+            const places = [...AREAS.slice(0, game.area).map((_, i) => `Área ${i + 1}`), ...(game.area === AREAS.length ? VOID.slice(0, game.voids).map((_, i) => `Vacío ${i + 1}`) : [])]
+            const to = (n: number, label = places[n - 1]!, lit = false) => button(`area-${n}`, label, () => trade($, 'viajar', { area: n }), lit)
+            // con muchas áreas, solo la de ahora y las flechas
+            return places.length < 6 ? stack(dim('Dónde pelear'), line(...places.map((_, i) => to(i + 1, places[i], game.here === i + 1)))) : (
+              <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+                <Text weight="medium">{`Pelea en: ${places[game.here - 1]}`}</Text>
+                {line(game.here > 1 && to(game.here - 1, '−'), game.here < places.length && to(game.here + 1, '+'), game.here < places.length - 1 && to(places.length, 'Última'))}
+              </Box>
+            )
+          })()}
+          {canHard(game, 'cazar') && line(button('modo-normal', 'Normal', () => { hardOn = false; redraw() }, !hardOn), button('modo-dificil', 'Difícil', () => { hardOn = true; redraw() }, hardOn), dim(`El doble de premio${canHard(game, 'aventura') ? '' : `. La aventura, desde el área ${HARD.aventura}`}`))}
+          {game.waves && callCard(row('caballo', 'Misión épica en curso', button('ir-retos', 'Seguir', () => { bagTab = 'retos'; redraw() }, true), `Oleada ${game.waves.n}`))}
+          {active.length > 0 && dim(active.map(id => `${BREWS[id].label}: ${clockText(game.brews[id]! - now)}`).join('. '))}
           {outing('cazar', 'Cazar', 'Cazar', hunting)}
           {outing('aventura', 'Aventura', 'Aventurarse', venture)}
           {title('Trabajar', jobWait > 0 ? `Descansa ${clockText(jobWait)}` : 'Uno cada 5 minutos')}
           {card(
-            ...JOB_NAMES.filter(job => tierOf(job, game.area) >= 0).map(job => row(JOB_ICONS[job], JOBS[job].label, jobWait > 0 ? null : button(job, JOBS[job].label, () => goWork($, job)))),
+            ...JOB_NAMES.filter(job => tierOf(job, reachOf(game)) >= 0).map(job => row(JOB_ICONS[job], JOBS[job].label, jobWait > 0 ? null : button(job, JOBS[job].label, () => goWork($, job)))),
             game.area >= 4 && row('semilla', `Plantar (${num(game.items.semilla ?? 0)})`, game.items.semilla ? action('cultivar', 'cultivar', 'Plantar', () => goFarm($)) : null, game.items.semilla ? undefined : 'Necesita semillas de la tienda'),
           )}
           {game.quiz ? card(
@@ -3803,6 +3891,9 @@ export const register: Register = on => {
           {travelCard()}
           {title('Además')}
           {grid(3, [
+            press('ver-retos', 'Retos', () => { bagTab = 'retos'; redraw() }, tile('cima', 'Retos', game.waves ? `Oleada ${game.waves.n}` : game.horse && game.area >= WAVES_AREA && waitOf(game, 'epica', now) === 0 ? 'Listo' : 'Lo difícil', !!game.waves)),
+            press('ver-banco', 'Banco', () => { bagTab = 'banco'; redraw() }, tile('banco', 'Banco', game.bank === null ? `${BANK.price} épicas` : num(game.bank))),
+            press('ver-alquimia', 'Alquimia', () => { bagTab = 'alquimia'; redraw() }, tile('matraz', 'Alquimia', game.area < ALCHEMY.area ? `Área ${ALCHEMY.area}` : active.length ? `${active.length} en uso` : 'Pociones')),
             press('ver-oficios', 'Oficios', () => { bagTab = 'oficios'; redraw() }, tile('martillo', 'Oficios', `Mejor: ${Math.max(...CAREER_NAMES.map(id => careerOf(game, id).level))}`)),
             press('ver-logros', 'Logros', () => { bagTab = 'logros'; redraw() }, tile('medalla', 'Logros', cupsReady(game) ? `${cupsReady(game)} ${cupsReady(game) === 1 ? 'listo' : 'listos'}` : `${cupsWon(game)} de ${CUPS_ALL}`, cupsReady(game) > 0)),
             press('ver-apuestas', 'Apuestas', () => { bagTab = 'apuestas'; redraw() }, tile('dado', 'Apuestas', game.table ? 'Mano abierta' : crew?.lottery?.pot ? `Pozo ${num(crew.lottery.pot)}` : 'Y lotería')),
@@ -3953,7 +4044,7 @@ export const register: Register = on => {
       const better = GEAR[slot].filter(p => p.stat > (mine?.stat ?? 0))
       // the next two, and whatever it could make right now
       const shown = better.filter((p, i) => i < 2 || canCraft(game, p))
-      const cost = enchantCost(game)
+      const ways = WAYS.map((way, i) => ({ ...way, i })).filter(way => game.area >= way.area).slice(-2)
       const what = slot === 'espada' ? 'ataque' : 'defensa'
       return (
         <Box flexDirection="column" rowGap="sm">
@@ -3961,7 +4052,7 @@ export const register: Register = on => {
           {card(
             row(slot, mine?.name ?? `Sin ${slot}`, null, mine ? `La que usa ahora: ${mine.stat} de ${what}` : 'Hacele la primera acá abajo'),
             mine && e ? good(`Encantamiento ${e[0].toLowerCase()}: suma ${e[1]}% de ${what}`) : null,
-            mine && game.area >= 2 && row('', 'Encantar', game.coins >= cost ? pay(`encantar-${slot}`, cost, () => celebrate($, trade($, 'encantar', { slot }), () => `¡${ENCHANTS[game.enchant[slot] - 1]![0].toLowerCase()}!`)) : dim(`${num(cost)} monedas`), e ? 'Sortea otro, que puede salir peor' : `Sortea un aumento de ${what}`),
+            mine && ways.map(({ label, i, tries }) => { const price = enchantCost(game, i); return row('', label, game.coins >= price ? pay(`${label.toLowerCase()}-${slot}`, price, () => celebrate($, trade($, 'encantar', { slot, way: i }), () => `¡${ENCHANTS[game.enchant[slot] - 1]![0].toLowerCase()}!`)) : cost(price), tries > 1 ? `Queda el mejor de ${tries} intentos` : e ? 'Sortea otro, que puede salir peor' : 'Sortea una mejora') }),
           )}
           {shown.map(p => {
             const able = canCraft(game, p)
@@ -4037,6 +4128,10 @@ export const register: Register = on => {
       const { label, join, icon: picture } = EVENTS[x.kind]
       const left = clockText(Math.max(0, x.left - (clockNow() - crewReadAt)))
       const who = x.host === crew!.me ? '' : `De ${friendOf(x.host)}. `
+      if (isMeet(x.kind)) return card(row(picture, label, x.joined ? dim(`En ${left}`) : button(`evento-${x.id}`, join, () => joinEvent($, x.id)), stack(
+        x.joined && good('✓ Anotado: se juega solo y te aviso'),
+        dim(`Para todos los que juegan. ${x.kind === 'granArena' ? `El primero gana ${num(3_000 * game.area ** 3)} monedas y 10 épicas` : `Con ${Math.max(1, x.people)} ${x.people > 1 ? 'anotados' : 'anotado'} ganan el ${Math.round(100 * meetChance(Math.max(1, x.people)))}% de las veces`}${x.joined ? '' : `. Empieza en ${left}`}`),
+      )))
       const about = x.kind === 'jefe' || x.kind === 'minijefe' ? `${x.people > 1 ? `Van ${x.people}: ganan` : 'Va uno solo: gana'} el ${Math.round(100 * bossChance(x.people))}% de las veces` : x.people > 1 ? `Van ${x.people}. Con más gente, mejor premio` : 'Con más gente, mejor premio'
       if (x.kind === 'dios' && !x.joined) return callCard(
         row(picture, label, null, `Escribile «${phraseOf(x.id)}». El primero cobra el doble`),
@@ -4122,7 +4217,8 @@ export const register: Register = on => {
         {card(
           row('reloj', 'Volver a empezar', traveling ? null : button('viaje', 'Viajar', () => { traveling = true; redraw() }), `Vuelve al nivel 1 y al área 1 con ${Math.round(100 * (travelXp({ travels: game.travels + 1 }) - 1))}% más de experiencia y ${Math.round(100 * (travelDrops({ travels: game.travels + 1 }) - 1))}% más de hallazgos`),
           traveling && danger('advertencia', 'pierde nivel, equipo y mochila'),
-          traveling && dim('Quedan las monedas, el caballo, las mascotas, los oficios, los logros y la colección. Además, 10 monedas épicas.'),
+          traveling && dim('Quedan las monedas, el banco, el caballo, las mascotas, los oficios, los logros y la colección. Además, 10 monedas épicas.'),
+          traveling && game.area === AREAS.length && stack(dim('Por viajar desde el área 15, elegí qué llevarte'), grid(2, (Object.keys(TRAVEL_GIFTS) as TravelGift[]).map(id => press(`llevar-${id}`, TRAVEL_GIFTS[id].label, () => { travelGift = id; redraw() }, tile(TRAVEL_GIFTS[id].icon, TRAVEL_GIFTS[id].label, '', travelGift === id))))),
           traveling && line(button('viaje-si', 'Sí, viajar', () => goTravel($), true), button('viaje-no', 'No', () => { traveling = false; redraw() })),
         )}
       </Box>
@@ -4240,6 +4336,84 @@ export const register: Register = on => {
           {leaving
             ? line(button('gremio-irse-si', 'Sí, irme', () => goGuild($, 'irse')), button('gremio-irse-no', 'No', () => { leaving = false; redraw() }))
             : line(button('gremio-irse', 'Irme del gremio', () => { leaving = true; redraw() }))}
+        </Box>
+      )
+    }
+    const bankPage = () => {
+      if (game.bank === null) return stack2(title('Banco'), card(row('banco', 'Abrir una cuenta', game.epic >= BANK.price ? pay('abrir-banco', BANK.price, () => trade($, 'abrirBanco'), 'epica') : cost(BANK.price, 'epica'), 'Lo que se guarda da más experiencia al pelear, y se puede sacar cuando quieras')))
+      const { bank } = game
+      const part = (key: string, label: string, n: number) => button(key, label, () => goBank($, n))
+      return stack2(
+        title('Banco'),
+        card(
+          row('banco', 'Guardado', <Text weight="semibold">{num(bank)}</Text>, `Suma ${(100 * bankBoost(game)).toFixed(1).replace('.0', '').replace('.', ',')}% de experiencia al pelear`),
+          meter(`Para llegar al ${100 * BANK.top}%`, bank, bankGoal(game.area), `${num(Math.min(bank, bankGoal(game.area)))}/${num(bankGoal(game.area))}`, '#efb154'),
+          dim('La meta crece con cada área.'),
+        ),
+        card(
+          row('moneda', 'Guardar', game.coins > 0 ? line(part('guardar-mitad', 'La mitad', Math.ceil(game.coins / 2)), part('guardar-todo', 'Todo', game.coins)) : dim('Sin monedas')),
+          bank > 0 && row('moneda', 'Sacar', line(part('sacar-mitad', 'La mitad', -Math.ceil(bank / 2)), part('sacar-todo', 'Todo', -bank))),
+          <Input key="banco-n" label="Otra cantidad: " placeholder="Cuántas" submitLabel="Guardar" onSubmit={async (value: string) => { const n = Number(value.replace(/[^\d]/g, '')); if (n > 0 && n <= game.coins) await goBank($, n); else tell($, 'No alcanzan las monedas.') }} />,
+        ),
+      )
+    }
+    const potions = () => stack2(
+      title('Alquimia', game.area < ALCHEMY.area ? `Desde el área ${ALCHEMY.area}` : 'Duran 2 horas'),
+      ...BREW_NAMES.map(id => {
+        const { label, icon: picture, about, items } = BREWS[id]
+        const using = brewOn(game, id, now)
+        return card(
+          row(picture, label, game.area >= ALCHEMY.area && has(game, items) ? button(`preparar-${id}`, using ? 'Sumar 2 h' : 'Preparar', () => goBrew($, id), !using) : null, about),
+          using && good(`✓ En uso: quedan ${clockText(game.brews[id]! - now)}`),
+          stack(...(Object.entries(items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), `tenés ${num(game.items[item] ?? 0)}`))),
+        )
+      }),
+    )
+    const feats = () => {
+      const later: [string, string, string][] = []
+      const { waves, horse } = game
+      const wavesWait = waitOf(game, 'epica', now)
+      if (game.area < ULTRA.area) later.push(['reloj', 'Ultraentrenamiento', `Área ${ULTRA.area}`])
+      if (!canTop(game)) later.push(['cima', 'La cima', 'Vencer al Dragón del Tiempo'], ['vacio', 'El vacío', 'Vencer al Dragón del Tiempo'])
+      const top = dungeonOf(TOP)!
+      const offering = voidCost(game.voids + 1)
+      const left = leftToAscend(game)
+      const levels = CAREER_NAMES.reduce((sum, id) => sum + careerOf(game, id).level, 0)
+      return (
+        <Box flexDirection="column" rowGap={1}>
+          {title('Misión épica', horse ? `Hasta la oleada ${lastWave(horse.tier)}` : '')}
+          {game.area < WAVES_AREA || !horse ? card(row('caballo', 'Oleadas de monstruos', null, `Hace falta ${[game.area < WAVES_AREA && `el área ${WAVES_AREA}`, !horse && 'un caballo'].filter(Boolean).join(' y ')}`)) : card(
+            row('caballo', waves ? `Oleada ${waves.n} superada` : 'Oleadas de monstruos', waves || wavesWait ? !waves && dim(`En ${clockText(wavesWait)}`) : button('oleada', 'Empezar', () => goWave($), true), waves ? waves.text : 'Cada una es más dura y paga más. No se puede tomar pociones en el medio'),
+            waves && lifeMeter('Vida'),
+            waves && dim(`Juntó ${num(waves.coins)} monedas y ${num(waves.xp)} de experiencia. Si cae, se lleva la mitad`),
+            waves && (busyFighting(now) ? dim('Peleando…') : line(button('oleada', `Ir a la ${waves.n + 1}`, () => goWave($), true), button('retirarse', 'Retirarse', () => goWave($, 'retirarse')))),
+            !waves && horse.tier < WAVES.tier && dim(`Con un caballo de rango ${WAVES.tier} llega hasta la ${WAVES.long}.`),
+            waveOver !== '' && !waves && <Text size="footnote">{waveOver}</Text>,
+          )}
+          {game.area >= ULTRA.area && title('Ultraentrenamiento', `Onda: ${num(game.cool)}`)}
+          {game.area >= ULTRA.area && card(
+            dim(`La onda suma ${(100 * coolBoost(game)).toFixed(1).replace('.0', '').replace('.', ',')}% de monedas al pelear, hasta el 20%. Usa la misma espera que Entrenar.`),
+            ...(Object.keys(ULTRA.moves) as UltraMove[]).map(move => row('', ULTRA.moves[move].label, game.quiz ? null : action('entrenar', `ultra-${move}`, 'Probar', () => goUltra($, move)), `Sale ${Math.round(100 * ULTRA.moves[move].chance)}% de las veces: +${ULTRA.moves[move].cool} de onda`)),
+            game.quiz && dim('Primero contestá la pregunta de Entrenar, en Jugar.'),
+          )}
+          {canTop(game) && title('La cima', game.done.calabozo16 ? `Vencido ${game.done.calabozo16} veces` : '')}
+          {canTop(game) && card(
+            row('cima', top.name, game.key && !waitOf(game, 'calabozo', now) && !waves ? button('cima', 'Pelear', () => goDungeon($, true), true) : waitOf(game, 'calabozo', now) ? dim(`En ${clockText(waitOf(game, 'calabozo', now))}`) : null, `${num(top.hp)} de vida, pega ${num(top.at)}. ${game.done.calabozo16 ? 10 : 50} monedas épicas`),
+            stack(need(game.key, 'La llave del dragón', 'se compra en Jugar'), need(attackOf(game) >= top.attack, `Ataque ${num(top.attack)}`, `tiene ${num(attackOf(game))}`), need(defenseOf(game) >= top.defense, `Defensa ${num(top.defense)}`, `tiene ${num(defenseOf(game))}`)),
+          )}
+          {canTop(game) && title('El vacío', `${game.voids} de ${VOID.length}`)}
+          {canTop(game) && card(
+            row('vacio', game.voids < VOID.length ? `Abrir el vacío ${game.voids + 1}` : 'Todo abierto', game.voids < VOID.length && game.coins >= offering.coins && has(game, offering.items) ? button('vacio', 'Abrir', () => goVoid($), true) : null, 'Más allá del área 15: monstruos más duros, y a veces monedas épicas'),
+            game.voids < VOID.length && stack(need(game.coins >= offering.coins, `${num(offering.coins)} monedas`, `tenés ${num(game.coins)}`), ...(Object.entries(offering.items) as [Item, number][]).map(([item, n]) => need((game.items[item] ?? 0) >= n, countOf(item, n, num(n)), `tenés ${num(game.items[item] ?? 0)}`))),
+          )}
+          {title('Ascender', game.ascended ? 'Listo' : '')}
+          {card(
+            row('estrella', game.ascended ? 'Ya ascendió' : 'Las mejores herramientas, siempre', !game.ascended && game.travels > 0 && !left.length ? button('ascender', 'Ascender', () => goAscend($), true) : null, game.ascended ? 'Trabaja en cualquier área como en la 15, y a veces trae el doble' : 'Trabaja en cualquier área como en la 15. Además, 50 monedas épicas'),
+            !game.ascended && meter('Todos los oficios al máximo', levels, CAREER_TOP * CAREER_NAMES.length, `${levels}/${CAREER_TOP * CAREER_NAMES.length}`, '#d97757'),
+            !game.ascended && need(game.travels > 0, 'Un viaje en el tiempo'),
+          )}
+          {later.length > 0 && title('Más adelante')}
+          {later.length > 0 && card(...later.map(([picture, name, when]) => row(picture, name, null, when)))}
         </Box>
       )
     }
@@ -4641,10 +4815,12 @@ export const register: Register = on => {
           kinds.length > 0 && dim(`Puede recibir ${num(cap)} monedas por día`),
         )
       }
+      const wedding = async (other: number, what: 'pedir' | 'separarse') => { wedFor = 0; await readCrew($, 'casarse', { other, what }); redraw() }
       const near = (p: Crew['players'][number]) => p.ago < 15 * 60_000
       const status = (p: Crew['players'][number]) => (
         <Box flexDirection="row" columnGap={1} alignItems="center">
           {game.boxes.some(b => b.giver === p.id) && icon('regalo', 18)}
+          {p.wed === 'si' && icon('anillo', 16)}
           {near(p) && <Text size="caption" color="success">●</Text>}
           <Text size="caption" dimColor>{near(p) ? p.doing || 'Conectado' : agoText(p.ago).replace('h', 'H')}</Text>
         </Box>
@@ -4659,6 +4835,9 @@ export const register: Register = on => {
           !crew!.duel && (rest ? tile('pelea', 'Duelo', `En ${clockText(rest)}`) : press(`duelo-${p.id}`, 'Duelo', async () => { duelOver = null; const error = await readCrew($, 'duelo', { other: p.id }); if (!error) { friendOn = 0; redraw() } }, tile('pelea', 'Duelo', 'Desafiar'))),
           press(`regalar-${p.id}`, 'Regalar', () => { giftFor = p.id; gift = null; redraw() }, tile('regalo', 'Regalar', 'Elegir qué')),
           canInvite(p) && press(`invitar-${p.id}`, 'Invitar al grupo', async () => { const error = await readCrew($, 'invitar', { other: p.id, ...(crew?.party?.dungeon === CANDY ? { dungeon: CANDY } : {}) }); if (!error) { friendOn = 0; redraw() } }, tile('dragon', 'Dragón', 'En grupo')),
+          p.wed === 'si' ? press(`casados-${p.id}`, 'Tu pareja', () => { wedFor = p.id; redraw() }, tile('anillo', 'Tu pareja', 'Cazan juntos', true))
+            : p.wed === 'pedido' ? press(`casados-${p.id}`, 'Pedido de casamiento', () => { wedFor = p.id; redraw() }, tile('anillo', 'Casamiento', 'Sin respuesta'))
+              : p.wed === '' && !mateOf() && press(`casarse-${p.id}`, 'Casarse', () => { wedFor = p.id; redraw() }, tile('anillo', 'Casarse', 'Pedírselo')),
           both && press(`retar-ataca-${p.id}`, 'Dragón: atacar yo', () => { friendOn = 0; return readCrew($, 'retar', { other: p.id, role: 'ataca' }) }, tile('espada', 'Dragón', 'Atacar yo')),
           both && press(`retar-defiende-${p.id}`, 'Dragón: defender yo', () => { friendOn = 0; return readCrew($, 'retar', { other: p.id, role: 'defiende' }) }, tile('escudo', 'Dragón', 'Defender yo')),
         ].filter(Boolean)
@@ -4682,6 +4861,11 @@ export const register: Register = on => {
                 {p.petTier > 0 && Object.hasOwn(PETS, p.pet) && <Box flexDirection="row" columnGap={1} alignItems="center">{icon(p.pet, 20)}<Text size="footnote" dimColor>{`${PETS[p.pet as PetKind].label} de rango ${p.petTier}`}</Text></Box>}
               </Box>,
               e.surface === 'terminal' ? dim(`Vida ${p.max}, ataque ${p.attack}, defensa ${p.defense}`) : card(<Box flexDirection="row">{[stat('corazon', p.max, 'Vida'), stat('espada', p.attack, 'Ataque'), stat('armadura', p.defense, 'Defensa')].map(it => <Box width={0} flexGrow={1} flexDirection="column">{it}</Box>)}</Box>),
+              p.wed === 'pide' && callCard(row('anillo', `${p.nick} te pidió casamiento`, null, 'Casados pueden cazar en pareja: pegan más fuerte y ganan los dos'), line(button('boda-si', 'Aceptar', () => wedding(p.id, 'pedir'), true), button('boda-no', 'Rechazar', () => wedding(p.id, 'separarse')))),
+              wedFor === p.id && card(
+                row('anillo', p.wed === 'si' ? `Separarse de ${p.nick}` : p.wed === 'pedido' ? 'Retirar el pedido' : `Pedirle casamiento a ${p.nick}`, null, p.wed === 'si' ? 'Dejan de cazar en pareja. El anillo no vuelve' : p.wed === 'pedido' ? 'El anillo no vuelve' : `El anillo sale ${num(WED.price)} monedas y no se devuelve. Casados cazan en pareja: pegan más fuerte y ganan los dos`),
+                line(p.wed === '' && game.coins < WED.price ? dim(`Te faltan ${num(WED.price - game.coins)} monedas`) : button('boda', p.wed === 'si' ? 'Sí, separarme' : p.wed === 'pedido' ? 'Sí, retirarlo' : 'Pedírselo', () => wedding(p.id, p.wed === '' ? 'pedir' : 'separarse'), p.wed === ''), button('boda-cerrar', 'Cancelar', () => { wedFor = 0; redraw() })),
+              ),
               grid(3, deeds),
               <Box flexDirection="row" justifyContent="center">
                 {dropFor === p.id
@@ -4732,7 +4916,7 @@ export const register: Register = on => {
           </Box>
           <Box flexDirection="row" columnGap={1} alignItems="center">
             {icon('moneda', 20)}
-            <Text weight="semibold">{num(game.coins)}{e.surface === 'terminal' ? ' monedas' : ''}</Text>
+            <Text weight="semibold">{brief(game.coins)}{e.surface === 'terminal' ? ' monedas' : ''}</Text>
             {icon('epica', 20)}
             <Text weight="semibold">{num(game.epic)}{e.surface === 'terminal' ? ' épicas' : ''}</Text>
           </Box>
@@ -4755,7 +4939,7 @@ export const register: Register = on => {
             {updateError !== '' && <Text size="footnote">{updateError}</Text>}
           </Box>
         )}
-        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage, coleccion: album }[bagTab]()}
+        {{ look: looks, jugar: play, mochila: bag, taller: workshop, tienda: shop, amigos: friends, historial: history, navidad: christmas, caballo: stable, oficios: careers, logros: cups, apuestas: casino, mascotas: petPage, gremio: guildPage, coleccion: album, banco: bankPage, alquimia: potions, retos: feats }[bagTab]()}
       </Box>
     )
     // A click on nothing would give the focus to the root of the drawing, and the app hands it back at every

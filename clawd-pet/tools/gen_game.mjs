@@ -170,7 +170,6 @@ const ICONS = {
   vaso: { art: ['..wwwwww..', '..gggggG..', '.gggggggG.', '.rrrrrrrR.', '.gggggggG.', 'ggggggggGG', 'kkkkkkkkkk'], key: { w: 'plumLight', g: 'plum', G: 'plumDark', r: 'spark', R: 'goldDark', k: 'plumDark' } },
   cereza: { art: ['.....kll..', '....k.kl..', '...k...k..', '..k....k..', '.gg...gg..', 'gwgG.gwgG.', 'gggG.gggG.', '.GG...GG..'], key: { k: 'leafDark', l: 'leafLight', g: 'red', G: 'redDark', w: 'redLight' } },
   galleta: { art: ['..wwwww..', '.wgggggG.', 'wggkggggG', 'wggggkggG', 'wgkgggggG', 'wggggggkG', 'wggkggggG', '.gggggGG.', '..GGGGG..'], key: { w: 'sparkLight', g: 'bread', G: 'wood', k: 'woodDark' } },
-  epica: { art: ['..www..', '.wgggG.', 'wggwggG', 'wgwwwgG', 'wggwggG', '.gggGG.', '..GGG..'], key: { w: 'plumLight', g: 'plum', G: 'plumDark' } },
   martillo: { art: ['.mmmmmm..', 'mmmmmmmM.', 'MMMMMMMM.', '...kw....', '...kw....', '...kw....', '...kw....', '...kw....'], key: { m: 'metal', M: 'metalDark', w: 'wood', k: 'woodDark' } },
   mapa: { art: ['bb.....bb', 'bwbbbbbwb', 'bbglbbbbb', 'bblggbrbb', 'bbbblrrrb', 'bskbbbrbb', 'bssbkbkbb', 'bwbbbbbwb', 'kk.....kk'], key: { b: 'sparkLight', w: 'spark', g: 'leaf', l: 'leafLight', r: 'red', s: 'sky', k: 'wood' } },
   medalla: { art: ['rr...ss', '.rr.ss.', '..rrs..', '.wggG..', 'wgwggG.', 'wggggG.', '.gGGG..'], key: { r: 'red', s: 'redDark', w: 'sparkLight', g: 'spark', G: 'goldDark' } },
@@ -190,6 +189,10 @@ const ICONS = {
   cafe: { art: ['..l..l...', '...l..l..', '.wwwwww..', '.gkkkkgGG', '.gggggG.G', '.gggggGG.', '.gggggG..', '..GGGG...'], key: { w: 'gemLight', g: 'rockLight', G: 'rock', k: 'woodDark', l: 'rockDark' } },
   comida: { art: ['..wwww...', '.wggggG..', 'wgggggGG.', 'gggggGG..', '.ggGGG...', '..GG.bb..', '......bbb', '......bb.'], key: { w: 'redLight', g: 'wood', G: 'woodDark', b: 'gemLight' } },
   epica: { art: ['..www..', '.wgggG.', 'wggwggG', 'wgwGwgG', 'wggwggG', '.gggGG.', '..GGG..'], key: { w: 'plumLight', g: 'plum', G: 'plumDark' } },
+  banco: { art: ['....w....', '..wgggG..', 'wgggygggG', 'GGGGGGGGG', '.w.w.w.w.', '.g.g.g.g.', '.g.g.g.g.', '.G.G.G.G.', 'wggggggGG'], key: { w: 'sparkLight', g: 'rockLight', G: 'rockDark', y: 'spark' } },
+  matraz: { art: ['..kkk..', '..l.l..', '..l.l..', '..l.l..', '.l...l.', '.lggGl.', 'lgwggGl', 'lggggGl', '.lllll.'], key: { k: 'woodDark', l: 'fishLight', w: 'leafLight', g: 'leaf', G: 'leafDark' } },
+  cima: { art: ['....rrr..', '....rr...', '....k....', '...www...', '..wwGww..', '..wgGgG..', '.gggGggG.', '.ggGGGgG.', 'gggGGGggG'], key: { r: 'red', k: 'woodDark', w: 'gemLight', g: 'rockLight', G: 'rockDark' } },
+  vacio: { art: ['..ggggG..', '.gkkkkkG.', 'gkkwkkkkG', 'gkkkkwkkG', 'gkwkkkkkG', 'gkkkkkwkG', 'gkkkwkkkG', '.gkkkkkG.', '..gGGGG..'], key: { g: 'plumLight', G: 'plum', k: 'coalDark', w: 'gemLight' } },
   moneda: { art: ['..www..', '.wgggG.', 'wggGggG', 'wgGgggG', 'wggGggG', '.gggGG.', '..GGG..'], key: { w: 'sparkLight', g: 'spark', G: 'goldDark' } },
   mochila: {
     art: ['....kkkk....', '...kk..kk...', '..wggggggG..', '.wggggggggG.', '.gggggggggG.', '.GGGGyyGGGG.', 'kgggGyyGgggk', 'kgggggggggGk', 'kgwwwwwwwgGk', 'kgwggggggGGk', '.gwggggggGG.', '.gGGGGGGGGG.'],

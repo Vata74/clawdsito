@@ -39,6 +39,9 @@ El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 | `/gremio` | El gremio: asaltar juntos y cobrar cada semana |
 | `/loteria`, `/loteria 3` | El pozo del día, y comprar boletos |
 | `/santevil` | Pegarle al jefe que comparten todos en Navidad |
+| `/banco` | Guarda monedas, que dan más experiencia |
+| `/alquimia` | Pociones que mejoran a Clawd por dos horas |
+| `/retos` | La misión épica, el ultraentrenamiento, la cima y el vacío |
 | `/coleccion` | Las cartas de los monstruos y los artefactos |
 | `/minijefe`, `/arena` | Llaman a los amigos a pelear juntos |
 | `/mision` | Pide una misión, muestra cómo va o la cobra |

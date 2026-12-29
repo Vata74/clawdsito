@@ -12,7 +12,7 @@ import type { LotteryView } from './lottery.ts'
 import type { BossView } from './xmas.ts'
 export const CREW_URL = 'https://roufiqhgiugmurwuxtqy.supabase.co/functions/v1/clawd'
 /** `friend` es falso para quien solo comparte una pelea: el amigo de un amigo. */
-export type Friend = { id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; candy: boolean; title: string; travels: number; pet: string; petTier: number; horse: number; horseLevel: number; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
+export type Friend = { wed: '' | 'si' | 'pide' | 'pedido'; id: number; friend: boolean; nick: string; level: number; area: number; attack: number; defense: number; life: number; max: number; ready: boolean; candy: boolean; title: string; travels: number; pet: string; petTier: number; horse: number; horseLevel: number; can: boolean; key: boolean; name: string; color: string; hat: string; doing: string; ago: number; duelWait: number }
 export type OpenDuel = { id: number; status: 'espera' | 'pelea'; mine: boolean; other: number; weapons: Weapon[]; picked: Weapon | ''; chosen: boolean; left: number }
 export type PastDuel = { id: number; other: number; hit: number; back: number; weapon: Weapon | ''; against: Weapon | ''; xp: number; coins: number }
 export type DuoFight = {
@@ -26,7 +26,7 @@ export type PartyView = {
 }
 /** Uno que está pasando, y uno que ya pasó con lo que dejó. */
 export type OpenEvent = { id: number; kind: EventKind; host: number; people: number; joined: boolean; left: number }
-export type EndedEvent = { id: number; kind: EventKind; people: number; won: boolean; coins: number; levels: number; place: number; items: Record<string, number> }
+export type EndedEvent = { id: number; kind: EventKind; people: number; won: boolean; coins: number; levels: number; place: number; epic: number; items: Record<string, number> }
 export type Crew = { me: number; nick: string; name: string; players: Friend[]; asks: { id: number; nick: string; mine: boolean }[]; fight: DuoFight | null
   ended: { id: number; won: boolean; other: number; text: string; coins: number } | null
   party: PartyView | null; lobbies: PartyView[]; parties: (PastParty & { coins: number })[]
@@ -53,7 +53,7 @@ export function asCrew(raw: any): Crew | null {
     players: raw.players.slice(0, 60).map((p: any) => ({
       id: count(p?.id), friend: p?.friend !== false, nick: text(p?.nick, 20), level: count(p?.level), area: count(p?.area), attack: count(p?.attack), defense: count(p?.defense),
       life: count(p?.life), max: count(p?.max), ready: p?.ready === true, candy: p?.candy === true, title: text(p?.title, 20), travels: count(p?.travels), pet: text(p?.pet, 12), petTier: count(p?.petTier), horse: count(p?.horse), horseLevel: count(p?.horseLevel), can: p?.can === true, key: p?.key === true,
-      name: text(p?.name, 12), color: isColor(p?.color) ? p.color : '', hat: isHat(p?.hat) ? p.hat : '', doing: text(p?.doing, 40), ago: count(p?.ago), duelWait: count(p?.duelWait),
+      name: text(p?.name, 12), color: isColor(p?.color) ? p.color : '', hat: isHat(p?.hat) ? p.hat : '', wed: ['si', 'pide', 'pedido'].includes(p?.wed) ? p.wed : '', doing: text(p?.doing, 40), ago: count(p?.ago), duelWait: count(p?.duelWait),
     })),
     asks: list(raw.asks).map((p: any) => ({ id: count(p?.id), nick: text(p?.nick, 20), mine: p?.mine === true })),
     ended: raw.ended ? { id: count(raw.ended.id), won: raw.ended.won === true, other: count(raw.ended.other), text: text(raw.ended.text, 300), coins: count(raw.ended.coins) } : null,
@@ -73,7 +73,7 @@ export function asCrew(raw: any): Crew | null {
     bossOver: list(raw.bossOver).map((p: any) => ({ id: count(p?.id), n: count(p?.n), copos: count(p?.copos), coins: count(p?.coins) })),
     events: list(raw.events).filter((p: any) => isEvent(p?.kind)).map((p: any) => ({ id: count(p.id), kind: p.kind, host: count(p.host), people: count(p.people), joined: p.joined === true, left: count(p.left) })),
     eventsOver: list(raw.eventsOver).filter((p: any) => isEvent(p?.kind)).map((p: any) => ({
-      id: count(p.id), kind: p.kind, people: count(p.people), won: p.won === true, coins: count(p.coins), levels: count(p.levels), place: count(p.place),
+      id: count(p.id), kind: p.kind, people: count(p.people), won: p.won === true, coins: count(p.coins), levels: count(p.levels), place: count(p.place), epic: count(p.epic),
       items: Object.fromEntries(ITEMS.filter(item => count(p.items?.[item])).map(item => [item, count(p.items[item])])),
     })),
     fight: f && ['espera', 'pelea', 'gana', 'pierde'].includes(f.status) && ['ataca', 'defiende'].includes(f.role) ? {

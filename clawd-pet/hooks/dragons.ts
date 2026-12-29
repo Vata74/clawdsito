@@ -36,6 +36,8 @@ const LATE: Record<number, Dungeon> = {
   12: dungeon('Dragón Fantasma', 40_000_000, 36_000, 828, [1_000_000, 1_500_000], 'esquiva', 80, 810, 810),
   13: dungeon('Dragón de Lava', 60_000_000, 50_000, 837, [1_500_000, 2_200_000], 'esquiva', 85, 1060, 820),
   14: dungeon('Dragón del Tiempo', 100_000_000, 52_000, 1_094, [2_500_000, 4_000_000], 'cura', 90, 1070, 1070),
+  // la cima, para quien ya venció a todos
+  15: dungeon('Dragón Épico', 100_000_000, 60_000, 1_180, [6_000_000, 9_000_000], 'cura', 100, 1180, 1180),
 }
 /** El de Navidad se junta aparte: de 2 a 3, de cualquier área, y tienen que quedar todos en pie. Su fuerza sale de quienes pelean. */
 export const CANDY = 20

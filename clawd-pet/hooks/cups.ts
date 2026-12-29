@@ -18,6 +18,8 @@ export const CUPS: Record<string, Cup> = {
   aventura: cup('Peleas', 'Salir de aventura', 'aventura', 'Aventurero', [5, 25, 100, 300, 800]),
   caer: cup('Peleas', 'Caer peleando', 'corazon', 'Cabeza dura', [1, 5, 15, 40, 100]),
   dragones: cup('Peleas', 'Vencer dragones distintos', 'dragon', 'Matadragones', [1, 3, 5, 10, 15], g => Array.from({ length: 15 }, (_, i) => g.done[`calabozo${i + 1}`] ?? 0).filter(Boolean).length),
+  cima: cup('Peleas', 'Vencer en la cima', 'copa', 'Rey de la cima', [1, 3, 10, 25, 50], g => g.done.calabozo16 ?? 0),
+  oleada: cup('Peleas', 'Llegar a la oleada', 'espada', 'Imparable', [3, 6, 10, 15, 50]),
   talar: cup('Trabajo', 'Talar', 'tronco', 'Leñador', [10, 50, 200, 600, 1500]),
   pescar: cup('Trabajo', 'Pescar', 'pez', 'Pescador', [10, 50, 200, 600, 1500]),
   recoger: cup('Trabajo', 'Recoger fruta', 'manzana', 'Frutero', [10, 50, 200, 600, 1500]),

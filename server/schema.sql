@@ -222,3 +222,10 @@ alter table public.draws enable row level security;
 alter table public.bosses enable row level security;
 revoke all on public.draws, public.bosses from anon, authenticated;
 grant select, insert, update, delete on public.draws, public.bosses to service_role;
+
+-- los encuentros con horario son eventos sin dueño, uno por hora; y los amigos se pueden casar
+alter table public.events alter column host drop not null;
+create unique index events_meet on public.events (ends_at) where host is null;
+alter table public.friends add column ring bigint, add column wed boolean not null default false;
+create unique index friends_wed_low on public.friends (low) where wed;
+create unique index friends_wed_high on public.friends (high) where wed;

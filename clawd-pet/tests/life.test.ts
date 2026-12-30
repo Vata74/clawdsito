@@ -3,6 +3,8 @@ import { flight } from '../hooks/ball.ts'
 import { FIRST_TOY, TOYS } from '../hooks/toys.ts'
 import { GAME_SPRITES } from '../hooks/game-sprites.ts'
 import { TRACKS } from '../hooks/toy-tracks.ts'
+import { TUMBLES, tumbled, type Turned } from '../hooks/tumble.ts'
+import { WARDROBE } from '../hooks/wardrobe.ts'
 import type { Register } from 'claude-code'
 
 type Engine = import('claude-code/testing').Engine
@@ -562,3 +564,21 @@ for (const id of Object.keys(TOYS).filter(id => id !== FIRST_TOY)) {
     await ui.unmount()
   })
 }
+
+test('en el breakdance el sombrero va con la cabeza: de costado en la parada de manos y abajo cuando gira patas arriba', () => {
+  const [W, H] = [48, 40]
+  const body = new Uint8Array(W * H).fill(255)
+  for (let y = 24; y < H; y++) for (let x = 12; x < 28; x++) body[y * W + x] = 0
+  const turns = Object.values(TUMBLES.BreakDancing!).filter((at): at is Turned => at.length === 3)
+  expect([turns.some(at => at[2] === 1), turns.some(at => at[2] === 2)]).toEqual([true, true])
+  for (const [id, hat] of Object.entries(WARDROBE)) for (const art of [hat.art, ...(hat.more ?? [])]) {
+    const where = (at: Turned) => [...tumbled(body, W, H, hat, art, at, () => 9)].flatMap((v, i) => (v === 9 ? [[i % W, Math.floor(i / W)]] : []) as number[][])
+    const count = (frame: Uint8Array) => frame.filter(v => v === 0).length
+    const side = where([64, 27, 1])
+    expect([id, side.length > 0, !hat.over || side.every(([x]) => x! >= 20)]).toEqual([id, true, true])
+    const under = tumbled(body, W, H, hat, art, [40, 39, 2], () => 9)
+    const low = [...under].flatMap((v, i) => (v === 9 ? [Math.floor(i / W)] : []))
+    // under it, on the floor, and all of Clawd still shows
+    expect([id, Math.min(...low) > 24, !hat.over || Math.max(...low) >= H - 2, !hat.over || count(under) === count(body)]).toEqual([id, true, true, true])
+  }
+})

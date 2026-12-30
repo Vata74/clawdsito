@@ -31,14 +31,20 @@ function framesOf(s) {
   }
   return out
 }
-function wear(frames, w, h, colors, hat, heads) {
+function wear(frames, w, h, colors, hat, heads, turns = {}) {
   const keys = Object.keys(hat.colors), base = colors.length + 1, wide = hat.art[0].length
   colors.push(...Object.values(hat.colors))
   frames.forEach((f, n) => {
-    const at = heads[n]
+    const at = turns[n] ?? heads[n]
     if (!at) return
     const left = Math.floor((at[0] - wide) / 2), top = hat.over ? at[1] - hat.art.length + (hat.drop ?? 0) : at[1]
     const art = hat.more ? [hat.art, ...hat.more][Math.floor(n / 2) % (hat.more.length + 1)] : hat.art
+    if (at.length === 3) {
+      // acá el vacío es 0; en el juego, 255
+      const worn = G.tumble.tumbled(f.map(c => (c ? c : 255)), w, h, hat, art, at, c => base + keys.indexOf(c))
+      frames[n] = Array.from(worn, c => (c === 255 ? 0 : c))
+      return
+    }
     art.forEach((row, j) => [...row].forEach((c, i) => {
       const x = left + i, y = top + j
       if (c !== '.' && x >= 0 && x < w && y >= 0 && y < h && (!hat.over || !f[y * w + x])) f[y * w + x] = base + keys.indexOf(c)
@@ -57,7 +63,7 @@ export function sheet(name, { hat = '', cut = null } = {}) {
     raw.forEach((c, i) => { const x = i % s.w + ox, y = Math.floor(i / s.w) + oy; if (c && x >= 0 && x < W && y >= 0 && y < H) f[y * W + x] = c })
     return f
   })
-  if (hat) wear(frames, W, H, colors, G.wardrobe.WARDROBE[hat] ?? G.hats.HATS[hat], own ? G.hats.HEADS[name] : [])
+  if (hat) wear(frames, W, H, colors, G.wardrobe.WARDROBE[hat] ?? G.hats.HATS[hat], own ? G.hats.HEADS[name] : [], G.tumble.TUMBLES[name])
   if (cut) frames = frames.slice(cut[0], cut[1])
   return { n: frames.length, fps: s.fps, png: png(W * frames.length, H, (x, y) => frames[Math.floor(x / W)][y * W + x % W], colors) }
 }

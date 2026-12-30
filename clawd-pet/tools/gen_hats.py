@@ -2,7 +2,8 @@
 """Hats for clawdsito: finds Clawd's head in every frame of the official sprites, writes
 hooks/hats.ts (the hat art and where each frame's head is) and the hatted pictures,
 frames-hat/<hat>/<sprite>/<n>[m].png, made the same way as frames/ (the canvas's bottom 32
-rows, each pixel 4x4, `m` mirrored). Run from anywhere: python3 tools/gen_hats.py"""
+rows, each pixel 4x4, `m` mirrored). Run from anywhere: python3 tools/gen_hats.py, and then node tools/gen_tumble.mjs for
+the frames where the head is not up."""
 import json, math, os, shutil
 from PIL import Image, ImageOps
 

@@ -56,6 +56,7 @@ import type { Item, Move, Slot } from './world.ts'
 import { DUO_FOE, DUO_IDLE, GAME_HEADS, GAME_SPRITES, ICONS, PICTURED, RIVAL_HEADS } from './game-sprites.ts'
 import { HEADS } from './hats.ts'
 import { WARDROBE as HATS } from './wardrobe.ts'
+import { TUMBLES, tumbled, type Turned } from './tumble.ts'
 import type { Hat } from './wardrobe.ts'
 import { dyeCost, HAT_LIST, isColor, isHat, mixed, ownsHat, progressOf, shadeOf, SKIN, SWATCHES } from './looks.ts'
 import { addTale, asTales, dayLabel, hourOf, TALES } from './diary.ts'
@@ -184,7 +185,7 @@ function dressed(name: string, hat: string | undefined, color: string): Anim {
   const theirs = foe && (foe.color || SKIN)
   const colors = t.palette.map(c => parseInt((theirs && RIVAL_TONES[c] ? (RIVAL_TONES[c] === 'skin' ? theirs : shadeOf(theirs)) : color && SKIN_TONES[c] ? (SKIN_TONES[c] === 'skin' ? color : shadeOf(color)) : c).slice(1), 16))
   const dark = new Set(colors.map((c, i) => (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) < 120 ? i : -1)).filter(i => i >= 0))
-  if (hat) wear(frames, colors, HATS[hat]!, GAME_HEADS[name] ?? HEADS[name] ?? [])
+  if (hat) wear(frames, colors, HATS[hat]!, GAME_HEADS[name] ?? HEADS[name] ?? [], TUMBLES[name])
   if (foe && HATS[foe.hat]) wear(frames, colors, HATS[foe.hat]!, RIVAL_HEADS[name]!)
   if ((hat && HATS[hat]!.more) || (foe && HATS[foe.hat]?.more)) same.forEach((_, i) => { same[i] = i }) // a hat that moves leaves no two frames alike
   const made = { name, w: CW, fps: t.fps, colors, dark, frames, same }
@@ -254,17 +255,21 @@ const tint = () => colorOn() || SKIN
 const menuIcon = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12">${[2, 5.5, 9].map(y => `<rect x="1" y="${y}" width="10" height="1" rx=".5" fill="${tint()}"/>`).join('')}</svg>`
 
 /** Puts the hat on every frame where Clawd's head was found; its colours join the palette. */
-function wear(frames: Uint8Array[], colors: number[], hat: Hat, heads: ([number, number] | null)[]) {
+function wear(frames: Uint8Array[], colors: number[], hat: Hat, heads: ([number, number] | null)[], turns: (typeof TUMBLES)[string] = {}) {
   const keys = Object.keys(hat.colors)
   const base = colors.length
   for (const k of keys) colors.push(parseInt(hat.colors[k]!.slice(1), 16))
   const w = hat.art[0]!.length
   frames.forEach((f, n) => {
-    const at = heads[n]
+    const at = turns[n] ?? heads[n]
     if (!at) return
     const left = Math.floor((at[0] - w) / 2)
     const top = hat.over ? at[1] - hat.art.length + (hat.drop ?? 0) : at[1]
     const art = hat.more ? [hat.art, ...hat.more][Math.floor(n / 2) % (hat.more.length + 1)]! : hat.art
+    if (at.length === 3) {
+      frames[n] = tumbled(f, CW, CH, hat, art, at as Turned, letter => base + keys.indexOf(letter))
+      return
+    }
     art.forEach((row, j) => {
       for (let i = 0; i < row.length; i++) {
         const c = row[i]!

@@ -6,7 +6,7 @@ import { BADGES, isBack, isDance } from './flair.ts'
 import { dungeonOf } from './dragons.ts'
 import { GIFTS, type Pool } from './abyss.ts'
 import { ITEMS } from './world.ts'
-import type { PastParty } from './game.ts'
+import type { Game, PastParty } from './game.ts'
 import { WEAPONS } from './duel.ts'
 import { isColor, isHat } from './looks.ts'
 import type { Weapon } from './duel.ts'
@@ -119,3 +119,8 @@ export type TableName = keyof typeof TABLES
 export const tableOf = (crew: Crew, by: TableName) => crew.players.filter(p => p.friend).sort((a, b) => TABLES[by].of(b) - TABLES[by].of(a) || a.nick.localeCompare(b.nick))
 export const agoText = (ms: number) => (ms < 15 * 60_000 ? 'ahora' : ms < 3_600_000 ? `hace ${Math.floor(ms / 60_000)} min` : ms < 86_400_000 ? `hace ${Math.floor(ms / 3_600_000)} h` : `hace ${Math.floor(ms / 86_400_000)} d`)
 export type { DuoMove, Role }
+
+/** The last of each thing that ended and was told on this computer. */
+export type Seen = { dice: number; duo: number; party: number; dueled: number; gifted: number; event: number; meet: number; boss: number; lotto: number }
+/** All that a game already counts, as told. */
+export const seenIn = (g: Game): Seen => ({ dice: 0, duo: g.duo, party: g.party, dueled: g.dueled, gifted: g.gifted, event: g.event, meet: g.meet, boss: g.xmas?.boss ?? 0, lotto: g.lotto.last })

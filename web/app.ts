@@ -1,5 +1,7 @@
 /** La web de clawdsito: corre el mismo plugin, con el navegador haciendo de Claude Code. */
 import { register } from '../clawd-pet/hooks/register.tsx'
+import { seenIn } from '../clawd-pet/hooks/crew.ts'
+import { asGame } from '../clawd-pet/hooks/game.ts'
 import { BUILD } from '../clawd-pet/hooks/version.ts'
 import Clock from '../clawd-pet/hooks/clock.tsx'
 import Mixer from '../clawd-pet/hooks/mixer.tsx'
@@ -220,10 +222,25 @@ async function salir() {
   location.reload()
 }
 
+/** La primera vez en este navegador, todo lo que ya pasó en la cuenta cuenta como visto: si no, se lo contaría de nuevo desde el principio. */
+async function alDia() {
+  if (await guardado.get('al-dia')) return
+  const { secret } = (await guardado.get('cuenta')) ?? {}
+  const got = await pedir('ver', { secret }).catch(() => null)
+  if (!got?.game) return
+  const game = asGame(got.game)
+  await guardado.set('partida-cuenta', game)
+  await guardado.set('visto', seenIn(game))
+  // lo que se llegó a repetir quedó anotado con la fecha de hoy
+  const tales = await guardado.get('historial')
+  if (Array.isArray(tales)) await guardado.set('historial', tales.filter(t => !/^(grupo|duo|duelo|evento|loteria|santevil|dados)-/.test(t?.id ?? '')))
+  await guardado.set('al-dia', true)
+}
 let jugando = false
 async function jugar() {
   if (jugando) return
   jugando = true
+  await alDia()
   document.body.dataset.pantalla = 'jugar'
   await disparar('session.start', { source: 'startup' })
   await disparar('command.run', { command: 'menu', args: '' })

@@ -68,7 +68,7 @@ import { TRACKS } from './toy-tracks.ts'
 import { ANY_TOY, FIRST_TOY, ownsToy, toyOf, TOYS, toySvg } from './toys.ts'
 import { BOSS, CANDY_KEY, CANDY_PRIZE, calendarReady, choreAt, CHORES, choresOf, choresReady, daysLeft, JOIN, PRESENTS, seasonOf, starOf, TASKS, taskDone, TREE, treeArt, treeOf, XMAS_SHOP, xmasOf } from './xmas.ts'
 import type { Found } from './xmas.ts'
-import { agoText, asCrew, CREW_URL, ranking, type TableName, tableOf, TABLES } from './crew.ts'
+import { agoText, asCrew, CREW_URL, ranking, seenIn, type Seen, type TableName, tableOf, TABLES } from './crew.ts'
 import type { Crew, PartyView } from './crew.ts'
 import { hasMoment, type Look, moment } from './clock.tsx'
 import { type Film, pair } from './mixer.tsx'
@@ -2508,12 +2508,14 @@ let lookPart: 'color' | 'sombreros' | 'fondo' | 'animacion' | 'insignia' | 'jugu
 let tryTimer: Timer | undefined
 let crewDoing = '' // what Clawd did last, for the friends to see
 let copied = false // Google's code is on the clipboard
-type Seen = { dice: number; duo: number; party: number; dueled: number; gifted: number; event: number; meet: number; boss: number; lotto: number }
 let seen: Seen = { duo: 0, party: 0, dueled: 0, gifted: 0, event: 0, meet: 0, boss: 0, lotto: 0 }
 let worldWas: Record<string, number> = {}
+// what ended while this session was not here, maybe told already on another computer: it goes to the diary, with no show
+let catching = true
+let missed: string[] = []
+const ended = ($: Dollar, text: string) => (catching ? void missed.push(text) : tell($, text))
 let diceOver: Crew['dices'][number] | null = null
 let diceFor = 0
-const seenIn = (g: Game): Seen => ({ dice: 0, duo: g.duo, party: g.party, dueled: g.dueled, gifted: g.gifted, event: g.event, meet: g.meet, boss: g.xmas?.boss ?? 0, lotto: g.lotto.last })
 let friendOn = 0 // the friend whose page is open in the menu
 let giftFor = 0 // the friend a gift is being picked for
 let gift: { what: GiftKind; n: number } | null = null
@@ -2552,6 +2554,8 @@ async function hearCrew($: Dollar, got: any) {
     const latest = (key: keyof Seen, ids: number[]) => Math.max(old[key], ...ids)
     seen = { dice: latest('dice', crew.dices.map(d => d.id)), duo: latest('duo', [crew.ended?.id ?? 0]), party: latest('party', crew.parties.map(p => p.id)), dueled: latest('dueled', crew.duels.map(d => d.id)), gifted: latest('gifted', crew.gifts.map(g => g.id)), event: latest('event', crew.eventsOver.filter(x => !isMeet(x.kind)).map(x => x.id)), meet: latest('meet', crew.eventsOver.filter(x => isMeet(x.kind)).map(x => x.id)), boss: latest('boss', crew.bossOver.map(b => b.id)), lotto: latest('lotto', [game.lotto.last]) }
     if (JSON.stringify(seen) !== JSON.stringify(old)) await $.store.set(SEEN, seen).catch(() => {})
+    catching = !before || (catching && missed.length > 0)
+    missed = []
     fightMoved($, before?.fight)
     fightEnded($, old)
     partyMoved($, before, old)
@@ -2563,10 +2567,13 @@ async function hearCrew($: Dollar, got: any) {
     for (const d of crew.dices) {
       if (d.id <= old.dice) continue
       const [mine, theirs] = [d.own, d.theirs].map(r => r.reduce((a, b) => a + b, 0)) as [number, number]
-      diceOver = d
+      if (!catching) diceOver = d
       void jot($, 'duelo', `Dados con ${friendOf(d.other)}: ${mine} contra ${theirs}`, [mine > theirs ? coinsBit(d.bet) : [`−${num(d.bet)} monedas`, 'vida']], 'dado', `dados-${d.id}`)
-      tell($, mine > theirs ? `Ganaste ${num(d.bet)} monedas a los dados contra ${friendOf(d.other)}.` : `${friendOf(d.other)} te ganó ${num(d.bet)} monedas a los dados.`)
+      ended($, mine > theirs ? `Ganaste ${num(d.bet)} monedas a los dados contra ${friendOf(d.other)}.` : `${friendOf(d.other)} te ganó ${num(d.bet)} monedas a los dados.`)
     }
+    if (missed.length) tell($, missed.length === 1 ? missed[0]! : `${missed.length} novedades desde la última vez. Están en Historial.`)
+    // the server sends five at a time: with less there is nothing else behind
+    if (crew.parties.length < 5 && crew.duels.length < 5) missed = []
     if (crew.dice && !crew.dice.mine && crew.dice.id !== before?.dice?.id) tell($, `${friendOf(crew.dice.other)} te desafía a los dados por ${num(crew.dice.bet)} monedas. Está en Amigos.`)
     for (const a of crew.guildAsks) if (!before?.guildAsks.some(b => b.id === a.id)) tell($, `Te invitaron al gremio ${a.name}. Está en Jugar, en Gremio.`)
   }
@@ -2592,12 +2599,12 @@ function fightEnded($: Dollar, old: Seen) {
   if (f.space) {
     const { level, capsules, gold, epic, pearls } = f.space
     void jot($, 'dragon', won ? `Con ${friendOf(f.other)}, venció el calabozo ${level} de la GALAXIA` : `Con ${friendOf(f.other)}, cayó en el calabozo ${level} de la GALAXIA`, won ? [[`+${num(capsules)} cápsulas`, 'cosa'], [`+${num(gold)} de oro`, 'cosa'], pearls > 0 && [`+${pearlText(pearls)}`, 'cosa']] : [], 'nave', `duo-${f.id}`)
-    react($, won ? or('confettiCine', 'startHop') : 'Dizzy')
-    return tell($, won ? `¡${nameOf()} y ${friendOf(f.other)} vencieron el calabozo ${level}! +${num(capsules)} cápsulas y +${num(gold)} de oro.` : `El calabozo ${level} les ganó. ${f.text}`)
+    if (!catching) react($, won ? or('confettiCine', 'startHop') : 'Dizzy')
+    return ended($, won ? `¡${nameOf()} y ${friendOf(f.other)} vencieron el calabozo ${level}! +${num(capsules)} cápsulas y +${num(gold)} de oro.` : `El calabozo ${level} les ganó. ${f.text}`)
   }
   void jot($, 'dragon', won ? `Con ${friendOf(f.other)}, venció a ${DUO.name}` : `Con ${friendOf(f.other)}, cayó contra ${DUO.name}`, won ? [coinsBit(coins)] : [], '', `duo-${f.id}`)
-  act($, won ? 'Win_dragon10' : 'Dizzy', won ? or('confettiCine', 'startHop') : undefined, 'peleando de a dos…', () => say($, won ? `¡vencimos a ${DUO.name}!` : 'uf, nos ganó', won ? '#77c3ab' : '#e06c5a', 6000))
-  tell($, won ? `¡${nameOf()} y ${friendOf(f.other)} vencieron a ${DUO.name}! +${num(coins)} monedas.` : `${DUO.name} les ganó. ${f.text}`)
+  if (!catching) act($, won ? 'Win_dragon10' : 'Dizzy', won ? or('confettiCine', 'startHop') : undefined, 'peleando de a dos…', () => say($, won ? `¡vencimos a ${DUO.name}!` : 'uf, nos ganó', won ? '#77c3ab' : '#e06c5a', 6000))
+  ended($, won ? `¡${nameOf()} y ${friendOf(f.other)} vencieron a ${DUO.name}! +${num(coins)} monedas.` : `${DUO.name} les ganó. ${f.text}`)
 }
 
 /** The group against a dragon: who is gathering one, whose turn it is, and how it ended. */
@@ -2625,8 +2632,8 @@ function partyMoved($: Dollar, before: Crew | null, seenBefore: Seen) {
     const candy = past.dungeon === CANDY
     const got = candy && game.xmas?.candy?.id === past.id ? game.xmas.candy : null
     void jot($, 'dragon', `${past.solo ? 'Solo' : 'En grupo'}, ${past.won ? 'venció a' : 'cayó contra'} ${name}`, past.won ? [coinsBit(coins), got && [`+${num(got.copos)} copos`, 'xp'], got && [got.gifts > 1 ? `+${got.gifts} regalos épicos` : '+1 regalo épico', 'cosa'], got && ['+1 caja épica', 'cosa'], got?.key && ['+1 llave de caramelo', 'cosa']] : [['Quedó con 1 de vida', 'vida']], '', `grupo-${past.id}`)
-    act($, past.won ? `Win_dragon${past.dungeon + 1}` : 'Dizzy', past.won ? or('confettiCine', 'startHop') : undefined, past.solo ? 'peleando…' : 'peleando en grupo…', () => say($, past.won ? `¡vencimos a ${name}!` : past.solo ? 'uf, me ganó' : 'uf, nos ganó', past.won ? '#77c3ab' : '#e06c5a', 6000))
-    tell($, past.won ? `¡${past.solo ? `${nameOf()} venció` : 'Vencieron'} a ${name}! +${num(coins)} monedas${candy ? got ? `, ${num(got.copos)} copos, una caja épica y ${got.gifts > 1 ? `${got.gifts} regalos épicos` : 'un regalo épico'}${got.key ? '. Además, otra llave de caramelo' : ''}${got.sooner ? '. Las esperas se adelantaron' : ''}` : '' : isAbyssal(past.dungeon) ? ', un salto épico, una esencia y energía oscura' : `. Se abrió el área ${game.area}`}.` : `${name} ${past.solo ? 'le' : 'les'} ganó. ${past.text} ${nameOf()} quedó con 1 de vida${candy ? ', pero la llave le queda' : isAbyssal(past.dungeon) ? '' : ' y perdió la llave'}.`)
+    if (!catching) act($, past.won ? `Win_dragon${past.dungeon + 1}` : 'Dizzy', past.won ? or('confettiCine', 'startHop') : undefined, past.solo ? 'peleando…' : 'peleando en grupo…', () => say($, past.won ? `¡vencimos a ${name}!` : past.solo ? 'uf, me ganó' : 'uf, nos ganó', past.won ? '#77c3ab' : '#e06c5a', 6000))
+    ended($, past.won ? `¡${past.solo ? `${nameOf()} venció` : 'Vencieron'} a ${name}! +${num(coins)} monedas${candy ? got ? `, ${num(got.copos)} copos, una caja épica y ${got.gifts > 1 ? `${got.gifts} regalos épicos` : 'un regalo épico'}${got.key ? '. Además, otra llave de caramelo' : ''}${got.sooner ? '. Las esperas se adelantaron' : ''}` : '' : isAbyssal(past.dungeon) ? ', un salto épico, una esencia y energía oscura' : `. Se abrió el área ${game.area}`}.` : `${name} ${past.solo ? 'le' : 'les'} ganó. ${past.text} ${nameOf()} quedó con 1 de vida${candy ? ', pero la llave le queda' : isAbyssal(past.dungeon) ? '' : ' y perdió la llave'}.`)
   }
 }
 
@@ -2645,25 +2652,25 @@ function takeNews($: Dollar, before: Crew | null, old: Seen, level: number) {
   const fresh = duels.filter(d => d.id > old.dueled)
   if (fresh.length) {
     for (const d of fresh) {
-      tell($, duelText(d))
+      ended($, duelText(d))
       const nick = friendOf(d.other)
       void jot($, 'duelo', d.hit > d.back ? `Le ganaste a ${nick}` : d.hit < d.back ? `Te ganó ${nick}` : `Empate con ${nick}`, [[`${d.hit} contra ${d.back}`, d.hit < d.back ? 'vida' : 'cosa'], coinsBit(d.coins), xpBit(d.xp)], '', `duelo-${d.id}`)
     }
     const d = fresh.at(-1)
-    if (d) {
+    if (d && !catching) {
       duelOver = d
       const p = crew!.players.find(p => p.id === d.other)
       foeLook = p ? { hat: p.hat, color: p.color } : null
     }
-    if (d) act($, d.hit > d.back ? 'Win_rival' : d.hit < d.back ? 'Fight_rival' : 'Guard_rival', d.hit > d.back ? 'breakSpin' : d.hit < d.back ? 'Lost' : undefined, 'en duelo…', () => {
+    if (d && !catching) act($, d.hit > d.back ? 'Win_rival' : d.hit < d.back ? 'Fight_rival' : 'Guard_rival', d.hit > d.back ? 'breakSpin' : d.hit < d.back ? 'Lost' : undefined, 'en duelo…', () => {
       say($, d.hit > d.back ? `¡gané! +${num(d.coins)} monedas` : d.hit < d.back ? 'uf, me ganó' : 'empatamos', d.hit < d.back ? '#e06c5a' : '#77c3ab', 5000)
       leveled($, level)
     })
   }
   const news = gifts.filter(g => g.id > old.gifted)
   if (news.length) {
-    for (const g of news) if (isGift(g.what)) tell($, `${giverOf(g.giver)} te mandó un regalo. Abrilo en Amigos, en el menú.`)
-    react($, or('sparkCine', 'startHop'))
+    for (const g of news) if (isGift(g.what)) ended($, `${giverOf(g.giver)} te mandó un regalo. Abrilo en Amigos, en el menú.`)
+    if (!catching) react($, or('sparkCine', 'startHop'))
     kick($)
   }
 }
@@ -2681,8 +2688,8 @@ function eventsMoved($: Dollar, before: Crew | null, old: Seen, level: number) {
     const good = x.won || x.coins > 0 || x.cocos > 0
     const text = x.kind === 'arena' || x.kind === 'granArena' || x.kind === 'pelota' ? `${label}${many}: salió ${x.place}º` : x.won ? `${label}${many}` : `${label}${many}: se escapó`
     void jot($, 'evento', text, bits, icon, `evento-${x.id}`)
-    tell($, good ? `${text}: ${got}.` : `${text}. Con más amigos es más fácil.`)
-    act($, good ? or('confettiCine', 'startHop') : 'Dizzy', undefined, 'en un evento…', () => { say($, good ? got : 'uf, se escapó', good ? '#77c3ab' : '#e06c5a', 5000); leveled($, level) })
+    ended($, good ? `${text}: ${got}.` : `${text}. Con más amigos es más fácil.`)
+    if (!catching) act($, good ? or('confettiCine', 'startHop') : 'Dizzy', undefined, 'en un evento…', () => { say($, good ? got : 'uf, se escapó', good ? '#77c3ab' : '#e06c5a', 5000); leveled($, level) })
   }
 }
 /** The lottery's draw, a beaten Santevil, and a raid on this player's guild. */
@@ -2692,15 +2699,15 @@ function prizesCame($: Dollar, before: Crew | null, old: Seen) {
   if (last > old.lotto) {
     const draw = lottery?.last?.round === last ? lottery.last : null
     const alone = draw?.people === 1
-    if (prize && !alone) react($, or('confettiCine', 'startHop'))
+    if (prize && !alone && !catching) react($, or('confettiCine', 'startHop'))
     void jot($, 'premio', alone ? 'Lotería: no jugó nadie más' : prize ? '¡Ganó la lotería!' : 'La lotería la ganó otro', [coinsBit(prize), !!prize && !alone && [`+${LOTTERY.epic} épicas`, 'cosa']], 'boleto', `loteria-${last}`)
-    tell($, alone ? `Nadie más jugó a la lotería: volvieron tus ${num(prize)} monedas.` : prize ? `¡${nameOf()} ganó la lotería! +${num(prize)} monedas y ${LOTTERY.epic} épicas.` : `La lotería la ganó ${draw?.nick || 'otra persona'}.`)
+    ended($, alone ? `Nadie más jugó a la lotería: volvieron tus ${num(prize)} monedas.` : prize ? `¡${nameOf()} ganó la lotería! +${num(prize)} monedas y ${LOTTERY.epic} épicas.` : `La lotería la ganó ${draw?.nick || 'otra persona'}.`)
   }
   for (const b of bossOver) {
     if (b.id <= old.boss) continue
     void jot($, 'navidad', 'Cayó Santevil', [coinsBit(b.coins), [`+${b.copos} copos`, 'xp'], ['+1 regalo épico', 'cosa']], 'santevil', `santevil-${b.id}`)
-    tell($, `¡Entre todos vencieron a Santevil! +${num(b.coins)} monedas, ${b.copos} copos y un regalo épico.`)
-    act($, 'Win_santevil', or('confettiCine', 'startHop'), 'peleando con Santevil…', () => {})
+    ended($, `¡Entre todos vencieron a Santevil! +${num(b.coins)} monedas, ${b.copos} copos y un regalo épico.`)
+    if (!catching) act($, 'Win_santevil', or('confettiCine', 'startHop'), 'peleando con Santevil…', () => {})
   }
   const less = guild && before?.guild?.id === guild.id && before.guild.total === guild.total ? before.guild.points - guild.points : 0
   // al cambiar la semana los puntos vuelven a cero solos

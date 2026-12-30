@@ -729,6 +729,27 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
 }
 const say = async ($: any, command: string, args = '') => (await $.command.run({ command, args } as never) as any).text as string
 
+test('al abrir, lo que terminó antes va al historial con un solo aviso y sin actuarlo; lo que termina después, sí', async ($, on) => {
+  const w = world(on, { game: at(2) })
+  const s = server(on, w, at(6, { party: 0 }))
+  const old = (id: number) => ({ id, dungeon: 0, won: true, life: 50, text: '', coins: 100, solo: true })
+  s.past = Array.from({ length: 5 }, (_, i) => old(i + 1))
+  w.store.set('visto', { dice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, event: 0, meet: 0, boss: 0, lotto: 0 })
+  await boot($)
+  const told = () => w.toasts.map(t => t.text).filter(t => /venció a|novedades/.test(t))
+  await w.clock.advance(1000)
+  expect(told()).toEqual(['5 novedades desde la última vez. Están en Historial.'])
+  expect((w.store.get('historial') as any[]).filter(t => /^grupo-/.test(t.id)).length).toBe(5)
+  expect((w.store.get('visto') as any).party).toBe(5)
+  await w.clock.advance(20 * 60_000) // las siguientes consultas no traen nada
+  const acted = () => s.asked.some((b: any) => b.doing === 'peleando') // lo que hace Clawd viaja en cada consulta
+  expect(acted()).toBe(false)
+  s.past = [old(6)]
+  await w.clock.advance(20 * 60_000)
+  expect(acted()).toBe(true)
+  expect(told().slice(1)).toEqual([expect.stringMatching(/venció a/)])
+})
+
 test('sin cuenta no se manda nada; entrar con Google, elegir apodo y salir', { timeoutMs: 20_000 }, async ($, on) => {
   const w = world(on, { game: at(2, { coins: 77 }) })
   const s = server(on, w)
@@ -1253,7 +1274,7 @@ test('los juguetes se compran una vez, con todos sus colores, y se prueban antes
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 112
+  let build = 113
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })

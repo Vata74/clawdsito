@@ -634,7 +634,7 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
   const s = {
     asked: [] as any[], up: true, gone: false, lost: false, refuse: '', signed: false, circle: true, game: mine ? asGame(mine) : newGame(), random: () => 0.5, now: () => w.clock.now() + 3_600_000,
     asks: [] as any[], more: [] as any[], events: [] as any[], eventsOver: [] as any[], trigger: '', guild: null as any, guildAsks: [] as any[], lottery: { pot: 0, people: 0, last: null } as any, giant: 1_000_000, boss: null as any, bossOver: [] as any[],
-    duel: null as any, duels: [] as any[], gifts: [] as any[], group: null as any, state: null as Party | null, past: [] as any[], given: new Map<string, any>(), fight: null as any, duo: newDuo() as Duo,
+    mates: 1, duel: null as any, duels: [] as any[], gifts: [] as any[], group: null as any, state: null as Party | null, past: [] as any[], given: new Map<string, any>(), fight: null as any, duo: newDuo() as Duo,
     beto: { id: 2, nick: 'Beto', level: 70, area: 10, attack: 400, defense: 400, ready: true, can: true, key: true, doing: 'pescando', ago: 5000, name: 'Pinza', color: '#3dbec4', hat: 'vikingo' },
   }
   if (mine) { // ya vinculada; las esperas de la partida están en el reloj de esta computadora
@@ -717,7 +717,7 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
     if (body.op === 'evento') s.events = s.events.map(x => (x.id === body.event ? { ...x, joined: true, people: x.people + 1 } : x))
     if (!s.circle) return say(200, shown)
     return say(200, {
-      ...shown, out: extra, guild: s.guild, guildAsks: s.guildAsks, giant: s.giant, lottery: s.lottery, boss: s.boss, bossOver: s.bossOver.filter(b => b.id > body.seen?.boss), me: 1, nick: 'Vale', group: { name: 'Amigos' }, players: [{ ...profileOf(s.game, s.now()), id: 1, nick: 'Vale', ago: 0 }, s.beto, ...s.more], asks: s.asks,
+      ...shown, out: extra, guild: s.guild, guildAsks: s.guildAsks, giant: s.giant, lottery: s.lottery, boss: s.boss, bossOver: s.bossOver.filter(b => b.id > body.seen?.boss), me: 1, nick: 'Vale', mates: s.mates, group: { name: 'Amigos' }, players: [{ ...profileOf(s.game, s.now()), id: 1, nick: 'Vale', ago: 0 }, s.beto, ...s.more], asks: s.asks,
       party: s.group?.in.includes(1) ? { ...s.group, ...(s.group.status === 'pelea' ? { ...s.state, left: 290_000 } : { members: s.group.in.map(fighter) }) } : null,
       lobbies: s.group && !s.group.in.includes(1) ? [{ ...s.group, members: s.group.in.map(fighter) }] : [], parties: s.past.filter(p => p.id > body.seen?.party),
       duel: s.duel, duels: s.duels.filter(d => d.id > body.seen?.dueled), gifts: s.gifts.filter(g => g.id > body.seen?.gifted), events: s.events, dices: (s as any).dices?.filter((x: any) => x.id > body.seen?.dice) ?? [], dice: (s as any).dice ?? null, eventsOver: s.eventsOver.filter(x => x.id > (isMeet(x.kind) ? body.seen?.meet : body.seen?.event)),
@@ -1167,7 +1167,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 94
+  let build = 95
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1821,6 +1821,29 @@ test('la llave que falta se compra desde el grupo y desde la invitación', async
   await bag.unmount()
 })
 
+test('casarse con otra persona se ofrece solo a quien puede tener más de una pareja', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(2, { coins: 300_000 }))
+  s.beto = { ...s.beto, wed: 'si' } as any
+  s.more = [{ ...s.beto, id: 3, nick: 'Ana', wed: '' } as any]
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  const has = async (key: string) => (await bag.findAll({ type: 'Button' })).some((b: any) => b.key === key)
+  await bag.press({ key: 'ver-amigos' })
+  await w.clock.advance(6000)
+  await bag.press({ key: 'amigo-3' })
+  expect(await has('casarse-3')).toBe(false)
+  s.mates = 2
+  await w.clock.advance(20_000)
+  expect(await has('casarse-3')).toBe(true)
+  s.more = [{ ...s.more[0], wed: 'si' }]
+  await w.clock.advance(20_000)
+  await say($, 'jugar')
+  expect(await bag.find({ type: 'Text', text: /^Con Beto y Ana$/ })).toBeDefined()
+  await bag.unmount()
+})
+
 test('caballo: comprar, entrenar hasta el tope, cambiar de tipo y qué mejora cada uno', () => {
   expect(play(at(4, { coins: 499 }), 'caballo', {}, NOW)).toBe(null)
   let game = play(at(4, { coins: 500 }), 'caballo', {}, NOW, () => 0)!.game
@@ -2127,6 +2150,12 @@ test('oficios, logros y apuestas en el menú', async ($, on) => {
   await bag.press({ key: 'cara-0' })
   expect(s.game.done.apuesta).toBe(1)
   expect(await bag.find({ type: 'Text', text: /^(Salió (cara|cruz)|Cayó de canto)\. / })).toBeDefined()
+  for (let i = 0; i < 4; i++) {
+    await w.clock.advance(600_000)
+    await bag.press({ key: 'dados-0' })
+  }
+  expect(s.game.done.apuesta).toBe(5)
+  expect(w.toasts.some(t => /gratis/.test(t.text))).toBe(false)
   await say($, 'tienda')
   await bag.press({ key: 'epica-galleta' })
   expect(waitOf(s.game, 'galleta', s.now())).toBeGreaterThan(0)

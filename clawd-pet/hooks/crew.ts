@@ -42,6 +42,8 @@ export type Crew = { me: number; nick: string; name: string; players: Friend[]; 
   dice: DiceView | null; dices: DiceView[]
   events: OpenEvent[]; eventsOver: EndedEvent[]
   guild: GuildView | null; guildAsks: { id: number; name: string }[]
+  /** Cuántas parejas puede tener quien mira. */
+  mates: number
   /** Lo juntado entre todos para abrir cada vacío. */
   voids: Pool
   /** Las olas y caídas de cada equipo esta semana, y el que ganó la pasada. */
@@ -65,7 +67,7 @@ export function asCrew(raw: any): Crew | null {
   const f = raw.fight
   const d = raw.duel
   return {
-    me: count(raw.me), nick: text(raw.nick, 20), name: text(raw.group.name, 30),
+    me: count(raw.me), mates: Math.max(1, count(raw.mates)), nick: text(raw.nick, 20), name: text(raw.group.name, 30),
     players: raw.players.slice(0, 60).map((p: any) => ({
       id: count(p?.id), friend: p?.friend !== false, nick: text(p?.nick, 20), level: count(p?.level), area: count(p?.area), here: count(p?.here), deepCan: p?.deepCan === true, attack: count(p?.attack), defense: count(p?.defense),
       life: count(p?.life), max: count(p?.max), ready: p?.ready === true, candy: p?.candy === true, title: text(p?.title, 20), travels: count(p?.travels), pet: text(p?.pet, 12), petTier: count(p?.petTier), horse: count(p?.horse), horseLevel: count(p?.horseLevel), cups: count(p?.cups), space: typeof p?.space === 'number' && p.space >= 0 ? count(p.space) : -1, spaceCan: p?.spaceCan === true, can: p?.can === true, key: p?.key === true,

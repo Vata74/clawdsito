@@ -88,13 +88,12 @@ async function friendOf(me: Me, id: unknown): Promise<{ id: number; nick: string
   const it: any = ok(await db.from('players').select('id,nick,accounts(game)').eq('id', other).maybeSingle()) ?? refuse('Esa persona no está entre tus amigos.')
   return { id: it.id, nick: it.nick, game: asGame(one(it.accounts).game) }
 }
-/** La pareja, con su cuenta a mano para poder darle su parte. */
-async function spouseOf(me: Me): Promise<Me | null> {
-  if (!me.player) return null
+/** Las parejas, con su cuenta a mano para poder darles su parte. Casi todos tienen una como mucho: ver `mates` en schema.sql. */
+async function spousesOf(me: Me): Promise<Me[]> {
+  if (!me.player) return []
   const { id } = me.player
-  const it = ok(await db.from('friends').select('low,high').or(inBond(id)).eq('wed', true).limit(1).maybeSingle()) as { low: number; high: number } | null
-  if (!it) return null
-  return playerMe(it.low === id ? it.high : it.low)
+  const all = ok(await db.from('friends').select('low,high').or(inBond(id)).eq('wed', true)) as { low: number; high: number }[]
+  return Promise.all(all.map(it => playerMe(it.low === id ? it.high : it.low)))
 }
 /** La cuenta de otra persona, para poder darle algo. */
 async function playerMe(id: number): Promise<Me> {
@@ -391,7 +390,7 @@ async function view(me: Me, body: any = {}) {
     ...(ended as Fight[]).flatMap(x => [x.attacker, x.defender]), ...(duels as Duel[]).flatMap(d => [d.host, d.guest]), ...(gifts as any[]).map(g => g.giver)].filter(x => typeof x === 'number') as number[]
   const ids = [...new Set([...friends, ...near])]
   const [people, asking, late] = await Promise.all([
-    db.from('players').select('id,nick,doing,seen_at,accounts(game)').in('id', ids).then(ok),
+    db.from('players').select('id,nick,doing,seen_at,mates,accounts(game)').in('id', ids).then(ok),
     db.from('players').select('id,nick').in('id', bonds.filter(b => !b.accepted).map(otherIn)).then(ok),
     db.from('duels').select('host,guest,updated_at').or(`host.in.(${ids}),guest.in.(${ids})`).eq('status', 'fin').gt('updated_at', recent).then(ok),
   ])
@@ -416,7 +415,7 @@ async function view(me: Me, body: any = {}) {
   const role = f && roleOf(f, id)
   return {
     ...shown(me), ...guilds, giant, voids, tides: isSummer(partyNow(now)) ? await tidesOf(weekOf(now)) : {}, topTeam: teamDue(me.game.summer, now) ? bestTeam(await tidesOf(weekOf(now) - 1)) : '', lottery, foe: await foeTotal(foePlace(now)), boss: bossView(boss, id, now),
-    bossOver: bossOver.map(b => ({ id: b.id, n: b.n, ...cashBoss({ ...newGame(), area: me.game.area }, pastBoss(b, id), now), game: undefined })), me: id, nick, group: { name: 'Amigos' },
+    bossOver: bossOver.map(b => ({ id: b.id, n: b.n, ...cashBoss({ ...newGame(), area: me.game.area }, pastBoss(b, id), now), game: undefined })), me: id, nick, mates: (people as any[]).find(p => p.id === id)?.mates ?? 1, group: { name: 'Amigos' },
     asks: bonds.filter(b => !b.accepted).map(b => ({ id: otherIn(b), nick: (asking as any[]).find(p => p.id === otherIn(b))?.nick ?? '', mine: b.asked_by === id })),
     players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, friend: friends.has(p.id), nick: p.nick, wed: p.id === id ? '' : wedIn(p.id), doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
     ended: last ? { id: last.id, won: last.status === 'gana', other: last.attacker === id ? last.defender : last.attacker, text: last.state.text, space: isSpace(last.state) ? { level: last.state.level, ...(last.status === 'gana' ? spacePrize(last.state.level, false) : { capsules: 0, gold: 0, epic: 0 }) } : null, coins: !isSpace(last.state) && last.status === 'gana' ? cashDuo(newGame(), last.id, true, now, luck(last.id, id))!.coins : 0 } : null,
@@ -546,8 +545,10 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     if ((body.act === 'entrar' || body.act === 'tablero') && busy?.fighting) refuse('Ya estás peleando con un dragón.')
     const args = body.args && typeof body.args === 'object' ? { ...body.args } : {}
     delete args.mate
-    const spouse = body.act === 'cazarJuntos' ? await spouseOf(me) ?? refuse('Para cazar en pareja hay que casarse, desde la página de un amigo.') : null
-    if (spouse) args.mate = profileOf(spouse.game, 0)
+    const spouses = body.act === 'cazarJuntos' ? await spousesOf(me) : []
+    if (body.act === 'cazarJuntos' && !spouses.length) refuse('Para cazar en pareja hay que casarse, desde la página de un amigo.')
+    // ayuda una sola, la más fuerte: tener más de una pareja no pega más
+    if (spouses.length) args.mate = spouses.map(s => profileOf(s.game, 0)).sort((a, b) => b.attack + b.defense - a.attack - a.defense)[0]
     // lo que depende de los amigos lo pone el servidor, no quien pide
     if (body.act === 'convocar' || body.act === 'provocar') inGroup(me)
     if (body.act === 'provocar' && !(await bondsOf(me.player!.id)).some(b => b.accepted)) refuse('Primero agregá a un amigo: los eventos son para compartir.')
@@ -564,7 +565,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     const out = await change(me, game => play(game, String(body.act), args, Date.now()))
     if (loved && out) await change(await playerMe(loved), game => ({ game: lovedBack(game, body.act === 'fichaAmor', Date.now()) }))
     if (foe && out && body.act === 'tirar') ok(await db.rpc('clawd_give', { k: foe, thing: 'tiros', plus: out.hit }))
-    if (spouse && out && !out.died) {
+    if (out && !out.died) for (const spouse of spouses) {
       const part = (n: number) => Math.round(n * WED.share)
       await change(spouse, game => ({ game: { ...learn({ ...game, coins: game.coins + part(out.coins) }, part(out.xp)), shared: game.shared + part(out.coins) } }))
     }
@@ -583,8 +584,11 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     if (body.what === 'separarse') ok(await db.from('friends').update({ ring: null, wed: false }).match(pair).select('low'))
     else {
       if (bond.wed) refuse(`Ya están casados con ${other.nick}.`)
-      const taken = ok(await db.from('friends').select('low,high').or(`${inBond(my.id)},${inBond(other.id)}`).eq('wed', true).limit(1)) as { low: number; high: number }[]
-      if (taken.length) refuse([taken[0].low, taken[0].high].includes(my.id) ? 'Ya tenés pareja.' : `${other.nick} ya tiene pareja.`)
+      const taken = ok(await db.from('friends').select('low,high').or(`${inBond(my.id)},${inBond(other.id)}`).eq('wed', true)) as { low: number; high: number }[]
+      const most = ok(await db.from('players').select('id,mates').in('id', [my.id, other.id])) as { id: number; mates: number }[]
+      const isFull = (id: number) => taken.filter(b => b.low === id || b.high === id).length >= (most.find(p => p.id === id)?.mates ?? 1)
+      if (isFull(my.id)) refuse('Ya tenés pareja.')
+      if (isFull(other.id)) refuse(`${other.nick} ya tiene pareja.`)
       if (bond.ring && bond.ring !== my.id) ok(await db.from('friends').update({ wed: true }).match(pair).select('low'))
       else if (bond.ring) refuse(`Ya se lo pediste. Falta que ${other.nick} conteste.`)
       else {

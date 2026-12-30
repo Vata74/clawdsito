@@ -308,3 +308,21 @@ revoke all on public.void_pool from anon, authenticated;
 revoke all on function public.clawd_give(int, text, bigint), public.clawd_unseal(int, bigint, text, bigint) from public, anon, authenticated;
 grant select, insert, update, delete on public.void_pool to service_role;
 grant execute on function public.clawd_give(int, text, bigint), public.clawd_unseal(int, bigint, text, bigint) to service_role;
+
+-- cuántas parejas puede tener cada persona: una, salvo que se le suba a mano. Lo cuida la base, aunque dos digan que sí a la vez
+alter table public.players add column mates int not null default 1 check (mates between 1 and 5);
+drop index public.friends_wed_low;
+drop index public.friends_wed_high;
+create function public.clawd_wed() returns trigger
+language plpgsql set search_path = '' as $$
+declare p record;
+begin
+  for p in select id, mates from public.players where id in (new.low, new.high) order by id for update loop
+    if (select count(*) from public.friends f where f.wed and p.id in (f.low, f.high) and (f.low, f.high) <> (new.low, new.high)) >= p.mates then
+      raise exception 'ya tiene pareja' using errcode = '23505';
+    end if;
+  end loop;
+  return new;
+end $$;
+create trigger friends_wed before insert or update of wed on public.friends for each row when (new.wed) execute function public.clawd_wed();
+revoke all on function public.clawd_wed() from public, anon, authenticated;

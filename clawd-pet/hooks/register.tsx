@@ -2016,7 +2016,8 @@ async function trade($: Dollar, act: string, args: Record<string, unknown> = {})
   if (out?.stray) tell($, `¡Apareció ${PETS[out.stray as PetKind].one}! Está en Jugar, en Mascotas.`)
   if (out?.oddity && isOddity(out.oddity)) { oddOver = null; tell($, `¡${ODDITIES[out.oddity].label}! ${ODDITIES[out.oddity].text} Elegí qué hacer en Jugar.`) }
   if (out?.scales) tell($, `Por ser tan buen mercader, además: ${countOf('escama', out.scales, num(out.scales))}.`)
-  if (out?.back) tell($, `Le salió gratis, y encima ganó ${num(out.back)} monedas.`)
+  // las apuestas también traen `back`, pero ahí es lo que vuelve
+  if (out?.back && out.bet === undefined) tell($, `El encantamiento le salió gratis, y encima ganó ${num(out.back)} monedas.`)
   if (out?.vibe) tell($, `+${out.vibe} de onda.`)
   if (out?.mission) tell($, '¡Misión cumplida! El premio está en Jugar, en el menú.')
   $.ui.invalidate('ui.render')
@@ -2138,7 +2139,7 @@ async function goTrip($: Dollar, kind: 'cazar' | 'aventura', together = false): 
 
 const IN_WAVES = 'Está en la misión épica. Primero hay que seguir o retirarse, desde Retos.'
 let hardOn = false // hunting and adventures in hard mode
-const mateOf = () => crew?.players.find(p => p.wed === 'si')
+const matesOf = () => crew?.players.filter(p => p.wed === 'si') ?? []
 
 /** The last turn of a fight is still on screen. */
 const busyFighting = (now: number) => onJob() && now < shot!.until
@@ -4652,14 +4653,14 @@ export const register: Register = on => {
       const hard = (kind: 'cazar' | 'aventura') => hardOn && canHard(game, kind)
       const hunting = tripRange(game, 'cazar', now, hard('cazar'))
       const venture = tripRange(game, 'aventura', now, hard('aventura'))
-      const mate = mateOf()
+      const mates = matesOf()
       const active = BREW_NAMES.filter(id => brewOn(game, id, now))
       const outing = (kind: 'cazar' | 'aventura', label: string, verb: string, { lost, coins }: typeof hunting) => card(
         row(kind === 'cazar' ? 'pelea' : 'aventura', label, action(kind, kind, verb, () => goTrip($, kind)), stack(
           dim(lost[1] === 0 ? 'No pierde vida' : `Pierde de ${lost[0]} a ${lost[1]} de vida`),
           dim(`Gana de ${num(coins[0])} a ${num(coins[1])} monedas`),
         )),
-        kind === 'cazar' && mate && row(face(mate.hat, mate.color, 24), `Con ${mate.nick}`, action('cazar', 'cazar-juntos', 'Cazar juntos', () => goTrip($, 'cazar', true)), 'Ayuda a pegar, y se lleva una parte aparte'),
+        kind === 'cazar' && mates.length > 0 && row(face(mates[0]!.hat, mates[0]!.color, 24), `Con ${mates.map(p => p.nick).join(' y ')}`, action('cazar', 'cazar-juntos', 'Cazar juntos', () => goTrip($, 'cazar', true)), 'Ayuda a pegar, y se lleva una parte aparte'),
         lost[0] >= game.life ? danger('peligro', `con ${game.life} de vida no aguanta`)
           : lost[1] >= game.life ? danger('advertencia', `le quedan ${game.life} de vida y puede caer`)
             : game.life - lost[1] < max * 0.2 ? danger('precaucion', `puede quedar con ${game.life - lost[1]} de vida`) : null,
@@ -6514,7 +6515,7 @@ export const register: Register = on => {
           canInvite(p) && press(`invitar-${p.id}`, 'Invitar al grupo', async () => { const error = await invite(p); if (!error) { friendOn = 0; redraw() } }, tile('dragon', 'Invitar', crew!.party ? 'A tu grupo' : 'Al dragón')),
           p.wed === 'si' ? press(`casados-${p.id}`, 'Tu pareja', () => { wedFor = p.id; redraw() }, tile('anillo', 'Tu pareja', 'Cazan juntos', true))
             : p.wed === 'pedido' ? press(`casados-${p.id}`, 'Pedido de casamiento', () => { wedFor = p.id; redraw() }, tile('anillo', 'Casamiento', 'Sin respuesta'))
-              : p.wed === '' && !mateOf() && press(`casarse-${p.id}`, 'Casarse', () => { wedFor = p.id; redraw() }, tile('anillo', 'Casarse', 'Pedírselo')),
+              : p.wed === '' && matesOf().length < crew!.mates && press(`casarse-${p.id}`, 'Casarse', () => { wedFor = p.id; redraw() }, tile('anillo', 'Casarse', 'Pedírselo')),
           both && press(`retar-ataca-${p.id}`, 'Dragón: atacar yo', () => { friendOn = 0; return readCrew($, 'retar', { other: p.id, role: 'ataca' }) }, tile('espada', 'Dragón', 'Atacar yo')),
           both && press(`retar-defiende-${p.id}`, 'Dragón: defender yo', () => { friendOn = 0; return readCrew($, 'retar', { other: p.id, role: 'defiende' }) }, tile('escudo', 'Dragón', 'Defender yo')),
         ].filter(Boolean)

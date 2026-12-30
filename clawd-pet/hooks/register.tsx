@@ -1968,7 +1968,7 @@ const COMMANDS = [
   ['recoger', 'Clawd junta fruta (desde el área 3)'], ['minar', 'Clawd busca monedas y rubíes (desde el área 5)'], ['cultivar', 'Clawd planta una semilla (desde el área 4)'],
   ['entrenar', 'Una pregunta por experiencia (cada 15 minutos)'], ['calabozo', 'El dragón del área: vencerlo abre la que sigue'],
   ['diario', 'El premio de cada día'], ['semanal', 'El premio de cada semana'], ['esperas', 'Qué puede hacer Clawd ahora y cuánto falta para el resto'],
-  ['pelota', 'Tirarle una pelota a Clawd'], ['perfil', 'Nivel, vida, ataque, defensa y equipo de Clawd'], ['menu', 'Abre el menú de Clawd en el panel'], ['jugar', 'Abre el menú de Clawd en el panel'],
+  ['wiki', 'Abre la wiki: qué hace cada cosa y todos los números del juego'], ['pelota', 'Tirarle una pelota a Clawd'], ['perfil', 'Nivel, vida, ataque, defensa y equipo de Clawd'], ['menu', 'Abre el menú de Clawd en el panel'], ['jugar', 'Abre el menú de Clawd en el panel'],
   ['cuenta', 'Entra con Google para jugar con amigos y seguir la misma partida en otra computadora; /cuenta salir la desvincula'],
   ['amigos', 'Tus amigos; /amigos APODO para agregar uno (la primera vez, es tu propio apodo); /amigos salir'],
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
@@ -3326,6 +3326,14 @@ function readCrew($: Dollar, op = 'ver', body: Record<string, unknown> = {}): Pr
 
 // --- the account: a short code typed at google.com/device, as a TV does; Google never tells who it is ---
 const GOOGLE_URL = 'https://www.google.com/device'
+const WIKI = 'https://clawdsito-wiki.netlify.app'
+/** The page of the wiki about each screen; the rest go to its front page. */
+const WIKI_PAGES: Partial<Record<Tab, string>> = {
+  look: 'personalizar', jugar: 'primeros-pasos', mochila: 'objetos', taller: 'taller', tienda: 'tienda', amigos: 'amigos', navidad: 'navidad', caballo: 'caballo', oficios: 'oficios',
+  logros: 'logros', apuestas: 'apuestas', mascotas: 'mascotas', gremio: 'gremio', coleccion: 'cartas', banco: 'banco', alquimia: 'alquimia', retos: 'mision-epica', galaxia: 'galaxia',
+  eternidad: 'eternidad', fiesta: 'calendario', areas: 'guia', estilo: 'onda', vuelta: 'volver', vacio: 'vacio',
+}
+const wikiOf = (tab: Tab) => (WIKI_PAGES[tab] ? `${WIKI}/${WIKI_PAGES[tab]}.html` : WIKI)
 type Login = { device: string; code: string; until: number; every: number }
 let login: Login | null = null
 let loginTimer: Timer | undefined
@@ -3393,12 +3401,17 @@ async function updateSelf($: Dollar) {
   $.ui.invalidate('ui.render')
 }
 
-/** Opens Google's page in this computer's browser. Where it cannot, the menu has the link. */
-async function openGoogle($: Dollar) {
-  for (const argv of [['setsid', '-f', 'xdg-open', GOOGLE_URL], ['open', GOOGLE_URL], ['cmd', '/c', 'start', '', GOOGLE_URL]]) {
+/** Opens a page in this computer's browser. Where it cannot, whoever asks shows the link. */
+async function openPage($: Dollar, url: string): Promise<boolean> {
+  for (const argv of [['setsid', '-f', 'xdg-open', url], ['open', url], ['cmd', '/c', 'start', '', url]]) {
     const done = await $.process.run(argv, { timeoutMs: 4000 }).catch(() => null)
     if (done?.exitCode === 0) return
   }
+}
+let wikiFailed = false
+async function openWiki($: Dollar) {
+  wikiFailed = !(await openPage($, wikiOf(bagTab)))
+  if (wikiFailed) $.ui.invalidate('ui.render')
 }
 async function startLogin($: Dollar): Promise<string> {
   await loadGame($)
@@ -3412,7 +3425,7 @@ async function startLogin($: Dollar): Promise<string> {
   loginTimer = $.clock.after(login.every, () => void waitLogin($))
   copied = await $.ui.copy({ text: login.code }).then(it => it.isCopied, () => false)
   await openBag($, 'amigos')
-  void openGoogle($)
+  void openPage($, GOOGLE_URL)
   return `Se abre ${GOOGLE_URL}. ${copied ? 'Pegá' : 'Escribí'} ahí este código: ${login.code}`
 }
 function endLogin($: Dollar, error = '') {
@@ -3801,6 +3814,7 @@ export const register: Register = on => {
     const now = clockNow()
     return { text: TIMED.filter(([, , area]) => area <= game.area).map(([what, label]) => `${waitOf(game, what, now) > 0 ? `⏳ ${label}: ${clockText(waitOf(game, what, now))}` : `✅ ${label}`}`).join('\n') }
   })
+  on('command.run', { command: 'wiki' }, async $ => ({ text: (await openPage($, WIKI)) ? `Se abrió la wiki en el navegador: ${WIKI}` : `La wiki está en ${WIKI}` }))
   on('command.run', { command: 'pelota' }, async $ => {
     await syncClock($)
     const lane = ballLane()
@@ -4299,7 +4313,7 @@ export const register: Register = on => {
     if (bagTab !== 'taller' && bagTab !== 'mochila') amountOf = ''
     // with an amount being written, a scrolled menu waits: the app gives the field its focus back at every redraw, and that moves the scroll
     const writing = amountOf && `${bagDrops}|${amountOf}|${amountNo.n}|${pressed.n}|${bagTab}|${e.surface}|${e.props.bodyColumns}`
-    const sign = writing && bagRow > 0 ? writing : JSON.stringify([bagDrops, amountOf, e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    const sign = writing && bagRow > 0 ? writing : JSON.stringify([bagDrops, amountOf, e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, wikiFailed, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
     if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign && (writing || bagDrawn.until > now)) {
       if (e.surface === 'desktop' && !writing) drawWhenDue(bagDrawn.until)
       return bagDrawn.tree
@@ -5017,6 +5031,18 @@ export const register: Register = on => {
           game.dance === id ? good('✓ En uso') : game.dances.includes(id) ? button(`animacion-${id}`, 'Usar', () => trade($, 'animacion', { id })) : game.epic >= it.price ? pay(`comprar-animacion-${id}`, it.price, () => trade($, 'comprarAnimacion', { id }), 'epica') : cost(it.price, 'epica'))),
       ))
     }
+    /** Insignias en fila. Al pasar el mouse, `under`, el renglón de abajo, dice qué es cada una y cómo se gana. */
+    const badgeRow = (whose: string, ids: readonly string[], size: number) => ids.map(id => <Box key={`insignia-de-${whose}-${id}`} hover={{ scope: `insignia-${whose}-${id}` }}>{icon(BADGES[id]!.icon, size)}</Box>)
+    const badgeNote = (whose: string, ids: readonly string[], under: unknown) => (
+      <Box position="relative">
+        {under}
+        {ids.map(id => (
+          <Box position="absolute" top={0} left={0} width={44} display="none" hover={{ scope: `insignia-${whose}-${id}`, display: 'flex' }}>
+            <Box backgroundColor="userMessageBackground" paddingX="sm"><Text size="footnote" weight="semibold">{`${BADGES[id]!.label}: ${BADGES[id]!.how.charAt(0).toLowerCase()}${BADGES[id]!.how.slice(1)}`}</Text></Box>
+          </Box>
+        ))}
+      </Box>
+    )
     const badgePart = () => {
       const all = Object.entries(BADGES)
       const own = all.filter(([id]) => ownsBadge(game, id))
@@ -6696,8 +6722,8 @@ export const register: Register = on => {
             {giftFor === p.id ? giftCard(p) : [
               <Box flexDirection="column" alignItems="center" rowGap="xs">
                 {friendly(p, 88)}
-                <Box flexDirection="row" columnGap={1} alignItems="center">{[p.badge, ...p.pins].filter(Boolean).map(id => icon(BADGES[id]!.icon, 20))}<Text size="heading" weight="bold">{p.nick}</Text></Box>
-                {p.badge && dim(`${p.pins.length ? 'Insignias' : 'Insignia'}: ${[p.badge, ...p.pins].map(id => BADGES[id]!.label).join(', ')}`)}
+                <Box flexDirection="row" columnGap={1} alignItems="center">{badgeRow('amigo', [p.badge, ...p.pins].filter(Boolean), 24)}<Text size="heading" weight="bold">{p.nick}</Text></Box>
+                {p.badge && badgeNote('amigo', [p.badge, ...p.pins], dim(`${p.pins.length ? 'Insignias' : 'Insignia'}: ${[p.badge, ...p.pins].map(id => BADGES[id]!.label).join(', ')}`))}
                 <Text size="footnote" dimColor>{`${p.title ? `${p.title}. ` : ''}Nivel ${p.level}, área ${p.area}${p.travels ? `, ${p.travels} ${p.travels === 1 ? 'viaje' : 'viajes'}` : ''}`}</Text>
                 {p.petTier > 0 && Object.hasOwn(PETS, p.pet) && <Box flexDirection="row" columnGap={1} alignItems="center">{icon(p.pet, 20)}<Text size="footnote" dimColor>{`${PETS[p.pet as PetKind].label} de rango ${p.petTier}`}</Text></Box>}
               </Box>,
@@ -6756,15 +6782,20 @@ export const register: Register = on => {
         </Box>
       )
     }
+    const shownPins = [game.badge, ...game.pins].filter(id => ownsBadge(game, id))
     const inside = (
       <Box flexDirection="column" rowGap={1} paddingX={1} width="100%">
         <Box flexDirection="row" justifyContent="space-between" alignItems="center">
           <Box flexDirection="row" columnGap={1} alignItems="center">
             {twin()}
             <Box flexDirection="column">
-              <Box flexDirection="row" columnGap={1} alignItems="center"><Text weight="bold" size="heading" color={tint()}>{nameOf()}</Text>{[game.badge, ...game.pins].filter(id => ownsBadge(game, id)).map(id => icon(BADGES[id]!.icon, 18))}</Box>
-              {dim(`Nivel ${game.level}, área ${game.area}`)}
-              {button('ver-look', 'Personalizar', () => { bagTab = 'look'; $.ui.invalidate('ui.render') }, bagTab === 'look')}
+              <Box flexDirection="row" columnGap={1} alignItems="center"><Text weight="bold" size="heading" color={tint()}>{nameOf()}</Text>{badgeRow('mia', shownPins, 20)}</Box>
+              {badgeNote('mia', shownPins, dim(`Nivel ${game.level}, área ${game.area}`))}
+              <Box flexDirection="row" columnGap={1} alignItems="center">
+                {button('ver-look', 'Personalizar', () => { bagTab = 'look'; $.ui.invalidate('ui.render') }, bagTab === 'look')}
+                {e.surface === 'desktop' ? button('ver-wiki', 'Wiki', () => { void openWiki($) }) : <Link href={wikiOf(bagTab)} label="Wiki" />}
+              </Box>
+              {wikiFailed && <Link href={wikiOf(bagTab)} label="No se abrió el navegador. Abrila acá" />}
             </Box>
           </Box>
           <Box flexDirection="row" columnGap={1} alignItems="center">

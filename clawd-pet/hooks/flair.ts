@@ -28,8 +28,8 @@ export const BADGES: Record<string, Badge> = {
   reyplaya: { label: 'Rey de la playa', icon: 'tablamega', how: 'Ganar el torneo de colores del verano', has: count('colores', 1) },
   primavera: { label: 'Florecido', icon: 'florcita', how: 'En la fiesta de la primavera', has: feast('primavera') },
   brujas: { label: 'Embrujado', icon: 'calabaza', how: 'En la noche de brujas', has: feast('brujas') },
-  ...Object.fromEntries([1, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 20_000].map(n => [`onda${n}`, { label: `Onda ${n.toLocaleString('es-AR')}`, icon: 'anteojos', how: `Llegar a ${n.toLocaleString('es-AR')} de onda`, has: (g: Seen) => g.cool >= n }])),
-  ...Object.fromEntries([10, 25, 75, 125, 175, 225, 275].map(n => [`logros${n}`, { label: `${n} logros`, icon: 'medalla', how: `Cobrar ${n} logros`, has: (g: Seen) => cupsWon(g as never) >= n }])),
+  ...Object.fromEntries([1, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 20_000].map(n => [`onda${n}`, { label: `Onda ${n.toLocaleString('es-AR')}`, icon: `onda${n}`, how: `Llegar a ${n.toLocaleString('es-AR')} de onda`, has: (g: Seen) => g.cool >= n }])),
+  ...Object.fromEntries([10, 25, 75, 125, 175, 225, 275].map(n => [`logros${n}`, { label: `${n} logros`, icon: `logros${n}`, how: `Cobrar ${n} logros`, has: (g: Seen) => cupsWon(g as never) >= n }])),
 }
 export const ownsBadge = (game: Seen, id: unknown): id is string => typeof id === 'string' && Object.hasOwn(BADGES, id) && BADGES[id]!.has(game)
 

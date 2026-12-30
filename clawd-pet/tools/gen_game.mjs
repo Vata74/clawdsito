@@ -1104,6 +1104,25 @@ Object.assign(ICONS, {
   monedita: { art: ['.www.', 'wgggG', 'wgcgG', 'wgggG', '.GGG.'], key: { w: 'orange', g: 'wood', G: 'woodDark', c: 'orange' } },
   estilo: { art: ['kk.......kk', 'k.........k', 'kkkkk.kkkkk', 'kwppkkkwppk', 'kppPk.kppPk', 'kpPPk.kpPPk', '.kkk...kkk.'], key: { k: 'coalDark', w: 'gemLight', p: 'plum', P: 'plumDark' } },
 })
+// las insignias de onda y de logros: una forma por nivel, para reconocerlas de un vistazo
+Object.assign(ICONS, {
+  onda1: { art: ['.kkk...kkk.', 'k.w.k.k.w.k', 'kw..kkkw..k', 'k...k.k...k', '.kkk...kkk.'], key: { k: 'coal', w: 'waterLight' } },
+  onda100: { art: ['kkkkk.kkkkk', 'kwbbkkkwbbk', 'kbbbk.kbbbk', 'kbbBk.kbbBk', 'kkkkk.kkkkk'], key: { k: 'leafDark', w: 'gemLight', b: 'leafLight', B: 'leaf' } },
+  onda200: { art: ['yyyyyyyyyyy', 'ybwbyyybwby', 'ybbby.ybbby', '.ybBy.ybBy.', '..yy...yy..'], key: { y: 'goldDark', w: 'gemLight', b: 'water', B: 'waterDark' } },
+  onda500: { art: ['r.........r', 'rrr.....rrr', 'rwbrrrrrwbr', '.rbbr.rbbr.', '..rr...rr..'], key: { r: 'red', w: 'redLight', b: 'redDark' } },
+  onda1000: { art: ['.pp.pp.pp.pp.', 'pwpppppwppppp', 'ppppppppppppp', '.pppP...pppP.', '..pP.....pP..'], key: { p: 'octoLight', w: 'gemLight', P: 'octo' } },
+  onda2000: { art: ['...g.....g...', '..gwg...gwg..', 'gwgggggggwggg', '.gggg...gggG.', '.gGgG...gGgG.', '.G..G...G..G.'], key: { g: 'spark', w: 'sparkLight', G: 'goldDark' } },
+  onda5000: { art: ['wwwwwwwwwww', 'wrrrwwwbbbw', 'wrRrw.wbBbw', 'wrrrw.wbbbw', 'wwwww.wwwww'], key: { w: 'pearl', r: 'red', R: 'redLight', b: 'water', B: 'waterLight' } },
+  onda10000: { art: ['kkkkkkkkkkkkk', 'k.kkkkk.kkkkk', '..kwkkk.kwkk.', '..kkwkk.kkwk.', '...kkk...kkk.'], key: { k: 'plum', w: 'plumLight' } },
+  onda20000: { art: ['..y..y..y..', '..yy.y.yy..', '..yyyyyyy..', 'GGGGGGGGGGG', 'GroylgsbpwG', 'GroylgsbppG', '.GGGG.GGGG.'], key: { y: 'spark', G: 'goldDark', r: 'red', o: 'orange', l: 'leafLight', g: 'gem', s: 'water', b: 'waterDark', p: 'plum', w: 'plumLight' } },
+  logros10: { art: ['rrrrrrr', '.rrrrr.', '..www..', '.wgggG.', 'wggGggG', 'wgGGGgG', 'wggGggG', '.gggGG.', '..GGG..'], key: { r: 'leaf', w: 'ironLight', g: 'iron', G: 'ironDark' } },
+  logros25: { art: ['bb...bb', 'bbb.bbb', '.bbbbb.', '..www..', '.wgggG.', 'wggwggG', 'wgwwwgG', '.gggGG.', '..GGG..'], key: { b: 'water', w: 'gemLight', g: 'metal', G: 'metalDark' } },
+  logros75: { art: ['..ggggg..', '.gwwgggG.', 'gwggkgggG', 'gggkkkggG', 'ggggkgggG', '.gggggGG.', '..rrGrr..', '.rrr.rrr.', '.rr...rr.'], key: { g: 'spark', w: 'sparkLight', G: 'goldDark', k: 'redDark', r: 'red' } },
+  logros125: { art: ['wgggggG', 'wgrrrgG', 'wgrrrgG', 'wggrggG', '.wgggG.', '.wgggG.', '..wgG..', '...G...'], key: { w: 'plumLight', g: 'plum', G: 'plumDark', r: 'spark' } },
+  logros175: { art: ['gggggggggg', 'g.wgggGG.g', 'g.wgggGG.g', '.gwgggGgg.', '...wgGG...', '....gG....', '...wgGG...', '..kkkkkk..'], key: { g: 'spark', w: 'sparkLight', G: 'goldDark', k: 'redDark' } },
+  logros225: { art: ['g...g...g', 'gg.ggg.gg', 'gggggggGG', 'grggbgglG', 'gggggggGG', 'wGGGGGGGG'], key: { g: 'spark', w: 'sparkLight', G: 'goldDark', r: 'red', b: 'water', l: 'leafLight' } },
+  logros275: { art: ['..wwwwwww..', '.wbwwwwwbB.', 'wbbbwwwbbbB', 'bwwwwwwwbBB', '.bbwwwbbBB.', '..bbwwbBB..', '...bbbBB...', '....bBB....', '.....B.....'], key: { w: 'gemLight', b: 'waterLight', B: 'water' } },
+})
 fs.writeFileSync(`${ROOT}/hooks/game-sprites.ts`, `// Generado por tools/gen_game.mjs: las animaciones propias del juego. No editar a mano.
 import type { Sprite } from './sprites'
 type Kin = { of: string; palette: string[] }

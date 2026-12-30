@@ -20,7 +20,7 @@ export const nameOfItem = (item: Item) => THINGS[item][0]
 /** "3 troncos épicos", "1 pez", "2 pieles de lobo". */
 export const countOf = (item: Item, n: number, text = String(n)): string => {
   const [first, ...rest] = nameOfItem(item).toLowerCase().split(' de ')
-  const many = (word: string) => /^(súper|mega|híper|ultra|muy)$/.test(word) ? word : word === 'chip' ? 'chips' : /z$/.test(word) ? `${word.slice(0, -1)}ces` : /[aeiouáéó]$/.test(word) ? `${word}s` : `${word}es`
+  const many = (word: string) => /^(súper|mega|híper|ultra|muy)$/.test(word) ? word : word === 'chip' ? 'chips' : word === 'común' ? 'comunes' : /z$/.test(word) ? `${word.slice(0, -1)}ces` : /[aeiouáéó]$/.test(word) ? `${word}s` : `${word}es`
   return [`${text} ${n === 1 ? first : first!.split(' ').map(many).join(' ')}`, ...rest].join(' de ')
 }
 export const priceOf = (item: Item): number => THINGS[item][1]

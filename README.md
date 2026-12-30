@@ -20,11 +20,14 @@ Si tu versión no acepta ese comando, son dos: `/plugin marketplace add Vata74/c
 
 ## Jugar
 
+**[La wiki](https://clawdsito-wiki.netlify.app)** explica cada cosa y tiene todos los números. En el juego se abre con el botón **Wiki** del menú, que lleva a la página de la pantalla en la que estés, o con `/wiki`.
+
 El botón **Menú**, a la derecha de Clawd, tiene todo. También hay comandos:
 
 | Comando | Qué hace |
 | --- | --- |
 | `/menu` | Abre el panel |
+| `/wiki` | Abre la wiki |
 | `/cazar`, `/aventura` | Pelea con monstruos |
 | `/talar`, `/pescar`, `/recoger`, `/minar` | Junta materiales |
 | `/cuenta` | Entra con Google |

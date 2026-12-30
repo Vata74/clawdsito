@@ -1197,9 +1197,27 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
   await bag.unmount()
 })
 
+test('las insignias se distinguen y dicen cuál son, y la wiki se abre en la página de cada pantalla', async ($, on) => {
+  const w = world(on)
+  server(on, w, at(3, { cool: 600, badge: 'onda1', pins: ['onda100'] }))
+  for (const kind of ['onda', 'logros']) {
+    const own = Object.entries(BADGES).filter(([id]) => id.startsWith(kind)).map(([, b]) => ICONS[b.icon as keyof typeof ICONS])
+    expect([own.length > 5, own.every(Boolean), new Set(own).size === own.length]).toEqual([true, true, true])
+  }
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  expect(await bag.find({ type: 'Text', text: /^Onda 100: llegar a 100 de onda$/ })).toBeDefined()
+  await bag.press({ key: 'ver-taller' })
+  await bag.press({ key: 'ver-wiki' })
+  expect(w.programs.ran.at(-1)).toEqual(['setsid', '-f', 'xdg-open', 'https://clawdsito-wiki.netlify.app/taller.html'])
+  expect(((await $.command.run({ command: 'wiki' } as never)) as any).text).toContain('https://clawdsito-wiki.netlify.app')
+  await bag.unmount()
+})
+
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 99
+  let build = 100
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })

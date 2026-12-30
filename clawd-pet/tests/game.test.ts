@@ -979,7 +979,8 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const)
     await w.clock.advance(100)
     await bag.press({ key: 'ver-jugar' })
     await bag.press({ key: 'juntar' })
-    await shows(/Invitá a tus amigos del área 1/)
+    await shows(/Invitar amigos/)
+    await shows(/Del área 1/)
     expect((await bag.findAll({ type: 'Button' })).some((b: any) => b.key === 'empezar' || b.key === 'entrar')).toBe(false)
     await bag.press({ key: 'amigo-2' })
     await bag.press({ key: 'invitar-2' })
@@ -1166,7 +1167,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 92
+  let build = 93
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1790,9 +1791,10 @@ test('el Dragón de Caramelo en el menú: comprar la llave, armar el grupo e inv
   await bag.press({ key: 'grupo-caramelo' })
   expect(s.asked.findLast(a => a.op === 'invitar')).toMatchObject({ dungeon: CANDY })
   expect(await bag.find({ type: 'Text', text: /^Dragón de Caramelo$/ })).toBeDefined()
-  await bag.press({ key: 'amigo-2' })
   await bag.press({ key: 'invitar-2' })
   expect(s.asked.findLast(a => a.op === 'invitar')).toMatchObject({ other: 2, dungeon: CANDY })
+  expect((await bag.findAll({ type: 'Button' })).some((b: any) => b.key === 'invitar-2')).toBe(false)
+  expect(await bag.find({ type: 'Text', text: /Todavía no contestó/ })).toBeDefined()
   await bag.unmount()
 })
 

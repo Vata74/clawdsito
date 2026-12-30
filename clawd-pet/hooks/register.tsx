@@ -4504,6 +4504,12 @@ export const register: Register = on => {
     }
     const leaveIt = async () => { boardOut = false; boardOver = ''; await trade($, 'dejarTablero') }
     const lifeColor = (now: number, full: number) => now < full * 0.3 ? '#e06c5a' : '#77c3ab'
+    /** Same area, a dragon ahead, and room in this player's own group. */
+    const canInvite = (p: Crew['players'][number]) => {
+      const group = crew!.party
+      return (group?.dungeon === CANDY || ((group ? isAbyssal(group.dungeon) : depthOf(game.here) > 0) ? p.here === game.here : p.area === game.area && !!dungeonOf(game.area - 1) && !isSolo(game.area - 1))) && (!group || (group.status === 'espera' && group.host === crew!.me && group.members.length < mostIn(group.dungeon) && !group.members.some(m => m.id === p.id) && !group.invited.includes(p.id)))
+    }
+    const invite = (p: Crew['players'][number]) => readCrew($, 'invitar', { other: p.id, ...(crew?.party?.dungeon === CANDY ? { dungeon: CANDY } : depthOf(game.here) ? { deep: true } : {}) })
     /** The group this player is in: gathering, or fighting. */
     const partyCard = (p: PartyView) => {
       const dungeon = dungeonOf(p.dungeon)!
@@ -4520,6 +4526,9 @@ export const register: Register = on => {
         const able = p.members.filter(m => !lacks(m.id)).length
         const alone = p.members.length === 1
         const starts = Math.max(0, p.left - (clockNow() - crewReadAt))
+        /** Who can still be called, the ones ready to fight first. */
+        const guests = hosting ? ranking(crew!).filter(f => f.id !== crew!.me && canInvite(f)).sort((a, b) => +!!lacks(a.id) - +!!lacks(b.id)) : []
+        const room = hosting && p.members.length < most
         return (
           <Box flexDirection="column" rowGap="sm">
             {title('Grupo para el dragón', `${p.members.length} de ${most}`)}
@@ -4529,9 +4538,12 @@ export const register: Register = on => {
               ...p.invited.map(id => row(friendFace(id, 30), friendOf(id), dim('Invitado'), 'Todavía no contestó')),
               able > 1 && row('reloj', starts > 0 ? `Empieza en ${clock(starts)}` : 'Empezando…', null, 'Van los que estén listos. Si entra alguien, la cuenta vuelve a empezar'),
               hosting && !lacks(crew!.me) && able >= leastIn(p.dungeon) && (!alone || candy) && line(button('empezar', alone ? 'Pelear solo' : 'Empezar ya', () => readCrew($, 'empezar'), true)),
-              able < 2 && dim(!hosting ? 'La cuenta para empezar arranca cuando haya dos listos.' : candy ? 'O invitá a uno o dos amigos desde la lista de abajo: en grupo el premio es el doble.' : `Invitá a tus amigos ${isAbyssal(p.dungeon) ? 'que estén en este vacío' : `del área ${p.dungeon + 1}`} desde la lista de abajo.`),
+              able < 2 && !hosting && dim('La cuenta para empezar arranca cuando haya dos listos.'),
               dim(`La pelea dura hasta ${clockText(p.members.length * PARTY.minutes * 60_000)}. ${candy ? 'Si alguien cae, pierden, pero la llave les queda.' : isAbyssal(p.dungeon) ? 'Si pierden, cada uno queda con 1 de vida.' : 'Si pierden, cada uno queda con 1 de vida y sin la llave.'}`),
             )}
+            {room && (guests.length > 0 || !p.invited.length) && title('Invitar amigos', candy ? 'En grupo, el doble de premio' : isAbyssal(p.dungeon) ? 'De este vacío' : `Del área ${p.dungeon + 1}`)}
+            {guests.length > 0 ? card(...guests.map(f => row(friendFace(f.id, 30), f.nick, button(`invitar-${f.id}`, 'Invitar', () => invite(f), true), lacks(f.id) || 'Puede pelear ya')))
+              : room && !p.invited.length && dim(candy ? 'Todavía no tenés amigos para invitar.' : `Ningún amigo está en ${isAbyssal(p.dungeon) ? 'este vacío' : `el área ${p.dungeon + 1}`} ahora.`)}
             {leave(hosting ? 'Cancelar' : 'Salir del grupo')}
           </Box>
         )
@@ -6438,11 +6450,6 @@ export const register: Register = on => {
           !d.picked && dim('Es el golpe de cada arma. Gana el más fuerte.'),
         )
       }
-      /** Same area, a dragon ahead, and room in this player's own group. */
-      const canInvite = (p: Crew['players'][number]) => {
-        const group = crew!.party
-        return (group?.dungeon === CANDY || ((group ? isAbyssal(group.dungeon) : depthOf(game.here) > 0) ? p.here === game.here : p.area === game.area && !!dungeonOf(game.area - 1) && !isSolo(game.area - 1))) && (!group || (group.status === 'espera' && group.host === crew!.me && group.members.length < mostIn(group.dungeon) && !group.members.some(m => m.id === p.id) && !group.invited.includes(p.id)))
-      }
       const myWait = crew.players.find(p => p.id === crew!.me)?.duelWait ?? 0
       const giftCard = (p: Crew['players'][number]) => {
         const cap = giftCap(p.area)
@@ -6496,7 +6503,7 @@ export const register: Register = on => {
           !crew!.duel && (rest ? tile('pelea', 'Duelo', `En ${clock(rest)}`) : press(`duelo-${p.id}`, 'Duelo', async () => { duelOver = null; const error = await readCrew($, 'duelo', { other: p.id }); if (!error) { friendOn = 0; redraw() } }, tile('pelea', 'Duelo', 'Desafiar'))),
           !crew!.dice && press(`dados-${p.id}`, 'Dados', () => { diceFor = diceFor === p.id ? 0 : p.id; redraw() }, tile('dado', 'Dados', 'Apostar', diceFor === p.id)),
           press(`regalar-${p.id}`, 'Regalar', () => { giftFor = p.id; gift = null; redraw() }, tile('regalo', 'Regalar', 'Elegir qué')),
-          canInvite(p) && press(`invitar-${p.id}`, 'Invitar al grupo', async () => { const error = await readCrew($, 'invitar', { other: p.id, ...(crew?.party?.dungeon === CANDY ? { dungeon: CANDY } : depthOf(game.here) ? { deep: true } : {}) }); if (!error) { friendOn = 0; redraw() } }, tile('dragon', 'Dragón', 'En grupo')),
+          canInvite(p) && press(`invitar-${p.id}`, 'Invitar al grupo', async () => { const error = await invite(p); if (!error) { friendOn = 0; redraw() } }, tile('dragon', 'Invitar', crew!.party ? 'A tu grupo' : 'Al dragón')),
           p.wed === 'si' ? press(`casados-${p.id}`, 'Tu pareja', () => { wedFor = p.id; redraw() }, tile('anillo', 'Tu pareja', 'Cazan juntos', true))
             : p.wed === 'pedido' ? press(`casados-${p.id}`, 'Pedido de casamiento', () => { wedFor = p.id; redraw() }, tile('anillo', 'Casamiento', 'Sin respuesta'))
               : p.wed === '' && !mateOf() && press(`casarse-${p.id}`, 'Casarse', () => { wedFor = p.id; redraw() }, tile('anillo', 'Casarse', 'Pedírselo')),

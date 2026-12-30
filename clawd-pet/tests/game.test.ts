@@ -1167,7 +1167,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 96
+  let build = 97
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -3128,6 +3128,31 @@ test('casarse, cazar en pareja y las pantallas nuevas', async ($, on) => {
   expect(s.game.cool).toBe(1)
   await say($, 'taller')
   await bag.press({ key: 'transmutar-espada' })
+  await bag.unmount()
+})
+
+test('el taller compara el total de verdad, y convierte y cambia la cantidad que se escriba', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(3, { level: 10, gear: { espada: 'pez', armadura: 'lobo' }, enchant: { espada: 8, armadura: 0 }, items: { epico: 101, tronco: 152, manzana: 7 } }))
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never) as any
+  const saw = async (text: RegExp) => expect([text, !!(await bag.find({ type: 'Text', text }))]).toEqual([text, true])
+  await say($, 'taller')
+  await saw(/^23 de ataque base, 44 con encantamiento$/)
+  await saw(/^Base: pasa de 23 a 42 de ataque$/)
+  await saw(/^Con encantamiento: ahora 44, la nueva arranca en 42$/)
+  await saw(/^Con encantamiento: ahora 44, la nueva arranca en 53$/)
+  await saw(/^30 de defensa$/)
+  await saw(/^Pasa de 30 a 36 de defensa$/)
+  const some = async (key: string, text: string) => { await bag.press({ key: `${key}-elegir` }); await bag.input({ key: `${key}-n`, text }) }
+  await some('desarmar-epico', '11')
+  expect([s.game.items.epico, s.game.items.tronco]).toEqual([90, 372])
+  await some('cambiar-tronco-manzana', '43')
+  expect([s.game.items.tronco, s.game.items.manzana]).toEqual([243, 50])
+  // de más no hace nada, y el campo sigue abierto
+  await some('desarmar-epico', '500')
+  expect([s.game.items.epico, !!(await bag.find({ type: 'Input', key: 'desarmar-epico-n' }))]).toEqual([90, true])
   await bag.unmount()
 })
 

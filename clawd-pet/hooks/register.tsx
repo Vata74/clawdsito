@@ -2429,6 +2429,7 @@ let crewReadAt = 0 // when the friends were last heard of: what is `left` counts
 let crewSeenAt = 0 // when the friends' tab was last drawn
 let crewMovedAt = 0 // when the shared fight last changed
 let naming = false // the menu's name field is open
+let amountOf = '' // what the menu is asking an amount for: one field open at a time
 const TWIN_PX = 86
 const [TWIN_COLUMNS, TWIN_ROWS] = [10.24, 4.3] // the same, in the panel's cells
 let lookPart: 'color' | 'sombreros' | 'fondo' | 'animacion' | 'insignia' | 'nombre' = 'color'
@@ -4404,6 +4405,22 @@ export const register: Register = on => {
       </Box>
     )
     const redraw = () => $.ui.invalidate('ui.render')
+    /** A row to do once, all there is, or as many times as one writes. */
+    const bulk = (id: string, name: string, under: unknown, key: string, most: number, one: string, act: string, args: Record<string, unknown>, all = `×${num(most)}`) => {
+      const open = amountOf === key && most > 1
+      const top = row(id, name, line(
+        most > 0 && button(key, most > 1 ? '×1' : one, () => trade($, act, { ...args, n: 1 })),
+        most > 1 && button(`${key}-todo`, all, () => trade($, act, { ...args, n: most })),
+        most > 1 && button(`${key}-elegir`, open ? 'Cerrar' : 'Elegir', () => { amountOf = open ? '' : key; redraw() }),
+      ), under)
+      return !open ? top : stack2(top, <Input key={`${key}-n`} label="Cantidad: " placeholder={`De 1 a ${num(most)}`} submitLabel={one} autoFocus onSubmit={async (value: string) => {
+        const n = Number(value.replace(/[^\d]/g, ''))
+        if (n < 1 || n > most) return tell($, n > most ? `Alcanza para ${num(most)}.` : 'Escribí cuántas veces.')
+        amountOf = ''
+        await trade($, act, { ...args, n })
+        redraw()
+      }} />)
+    }
     /** A card that is pressed whole. Only the desktop app draws one: elsewhere, a button with its name. */
     const press = (key: string, label: string, onPress: () => unknown, card: unknown) => e.surface === 'desktop'
       ? <Button key={liveKey(key)} plain label={label} onPress={touch(key, onPress)}>{card}</Button>
@@ -5000,7 +5017,7 @@ export const register: Register = on => {
               const n = game.items[item]!
               const box = ALL_BOXES.find(b => b === item)
               const price = `Se vende a ${num(saleOf(game, item, 1))} monedas`
-              if (selling) return row(item, `${nameOfItem(item)} (${num(n)})`, line(button(`vender-${item}`, 'Vender 1', () => trade($, 'vender', { item, n: 1 })), n > 1 && button(`vender-todo-${item}`, 'Todo', () => trade($, 'vender', { item, n }))), n > 1 ? stack(dim(`A ${num(saleOf(game, item, 1))} monedas`), dim(`Todo: ${num(saleOf(game, item, n))}`)) : `${num(saleOf(game, item, 1))} monedas`)
+              if (selling) return bulk(item, `${nameOfItem(item)} (${num(n)})`, n > 1 ? stack(dim(`A ${num(saleOf(game, item, 1))} monedas`), dim(`Todo: ${num(saleOf(game, item, n))}`)) : `${num(saleOf(game, item, 1))} monedas`, `vender-${item}`, n, 'Vender', 'vender', { item }, 'Todo')
               if (!box) return row(item, nameOfItem(item), <Text weight="semibold">{num(n)}</Text>, price)
               return row(item, `${nameOfItem(item)} (${n})`, button(`abrir-${item}`, 'Abrir', async () => {
                 const out = await trade($, 'abrir', { box })
@@ -5023,18 +5040,22 @@ export const register: Register = on => {
       const shown = better.filter((p, i) => i < 2 || gearArea(p) <= game.area || canCraft(game, p)).slice(0, 4)
       const ways = WAYS.map((way, i) => ({ ...way, i })).filter(way => game.area >= way.area).slice(-2)
       const what = slot === 'espada' ? 'ataque' : 'defensa'
+      // what Clawd really has with a piece, its level and the rest included: the enchantment multiplies all of it
+      const total = (id = game.gear[slot], enchanted = 0) => (slot === 'espada' ? attackOf : defenseOf)({ ...game, gear: { ...game.gear, [slot]: id }, enchant: { ...game.enchant, [slot]: enchanted } })
+      const [base, full] = [total(), total(game.gear[slot], game.enchant[slot])]
       return (
         <Box flexDirection="column" rowGap="sm">
           {title(slot === 'espada' ? 'Espada' : 'Armadura')}
           {card(
-            row(slot, mine?.name ?? `Sin ${slot}`, null, mine ? `La que usa ahora: ${mine.stat} de ${what}` : 'Hacele la primera acá abajo'),
+            row(slot, mine?.name ?? `Sin ${slot}`, null, mine ? (e ? `${num(base)} de ${what} base, ${num(full)} con encantamiento` : `${num(base)} de ${what}`) : 'Hacele la primera acá abajo'),
             mine && e ? good(`Encantamiento ${e[0].toLowerCase()}: suma ${e[1]}% de ${what}`) : null,
             mine && ways.map(({ label, i, tries }) => { const price = enchantCost(game, i); return row('', label, game.coins >= price ? pay(`${label.toLowerCase()}-${slot}`, price, () => celebrate($, trade($, 'encantar', { slot, way: i }), () => `¡${ENCHANTS[game.enchant[slot] - 1]![0].toLowerCase()}!`)) : cost(price), tries > 1 ? `Queda el mejor de ${tries} intentos` : e ? 'Sortea otro, que puede salir peor' : 'Sortea una mejora') }),
           )}
           {shown.map(p => {
             const able = canCraft(game, p)
             return card(
-              row('', p.name, able ? button(`fabricar-${slot}-${p.id}`, p.id === 'basica' ? 'Comprar' : 'Fabricar', () => celebrate($, trade($, 'fabricar', { slot, id: p.id }), () => `¡${p.name.toLowerCase()}!`), true) : null, good(`Pasa de ${mine?.stat ?? 0} a ${p.stat} de ${what}`)),
+              row('', p.name, able ? button(`fabricar-${slot}-${p.id}`, p.id === 'basica' ? 'Comprar' : 'Fabricar', () => celebrate($, trade($, 'fabricar', { slot, id: p.id }), () => `¡${p.name.toLowerCase()}!`), true) : null, good(`${e ? 'Base: pasa' : 'Pasa'} de ${num(base)} a ${num(total(p.id))} de ${what}`)),
+              e ? (total(p.id) > full ? good : warn)(`Con encantamiento: ahora ${num(full)}, la nueva arranca en ${num(total(p.id))}`) : null,
               stack(
                 p.level > 1 && need(game.level >= p.level, `Nivel ${p.level}`, `tiene ${game.level}`),
                 !!p.energy && need(game.abyss.energy >= p.energy, `${num(p.energy)} de energía oscura`, `tenés ${num(game.abyss.energy)}`),
@@ -5047,8 +5068,6 @@ export const register: Register = on => {
         </Box>
       )
     }
-    const many = (key: string, most: number, one: string, act: string, args: Record<string, unknown>) =>
-      line(most > 0 && button(key, one, () => trade($, act, { ...args, n: 1 })), most > 1 && button(`${key}-todo`, `×${num(most)}`, () => trade($, act, { ...args, n: most })))
     const eaten = () => [game.meals.life > 0 && `+${num(game.meals.life)} de vida`, game.meals.force + game.juice > 0 && `+${num(game.meals.force + JUICE.stat * game.juice)} de ataque y defensa`].filter(Boolean).join(', ')
     const workshop = () => (
       <Box flexDirection="column" rowGap={1}>
@@ -5074,19 +5093,19 @@ export const register: Register = on => {
           const made = Math.floor((game.items[part.of] ?? 0) / part.n)
           const own = game.items[item] ?? 0
           return [
-            row(item, `Fabricar ${countOf(item, 1)}`, many(`juntar-${item}`, made, 'Fabricar', 'juntar', { item }), stack(dim(`Usa ${countOf(part.of, part.n)}`), made === 0 && dim(`Te faltan ${num(part.n - (game.items[part.of] ?? 0))}`))),
-            own > 0 && row(part.of, `Separar ${countOf(item, 1)}`, many(`desarmar-${item}`, own, 'Separar', 'separar', { item }), `Da ${countOf(part.of, part.back)}`),
+            bulk(item, `Fabricar ${countOf(item, 1)}`, stack(dim(`Usa ${countOf(part.of, part.n)}`), made === 0 && dim(`Te faltan ${num(part.n - (game.items[part.of] ?? 0))}`)), `juntar-${item}`, made, 'Fabricar', 'juntar', { item }),
+            own > 0 && bulk(part.of, `Separar ${countOf(item, 1)}`, `Da ${countOf(part.of, part.back)}`, `desarmar-${item}`, own, 'Separar', 'separar', { item }),
           ]
         }), !game.items.tronco && !game.items.pez && dim('Con troncos y peces se arman materiales mejores.'))}
         {hasRelic(game, 'galera') && (() => {
           const it = barterAt(dayNo(now))
           const left = barterLeft(game, now)
-          return stack2(title('Trueque del día', left > 0 ? `Quedan ${left}` : 'Vuelve mañana'), card(row('galera', `Dar ${countOf(it.give, it.n)}`, many('trueque-dia', Math.min(left, Math.floor((game.items[it.give] ?? 0) / it.n)), 'Cambiar', 'truequeDia', {}), `Recibir ${countOf(it.get, it.m)}`)))
+          return stack2(title('Trueque del día', left > 0 ? `Quedan ${left}` : 'Vuelve mañana'), card(bulk('galera', `Dar ${countOf(it.give, it.n)}`, `Recibir ${countOf(it.get, it.m)}`, 'trueque-dia', Math.min(left, Math.floor((game.items[it.give] ?? 0) / it.n)), 'Cambiar', 'truequeDia', {})))
         })()}
         {title('Cambiar', 'Cada área tiene otro precio')}
         {card(...dealsOf(game).map(deal => {
           const most = Math.floor((game.items[deal.give] ?? 0) / deal.giveN)
-          return row(deal.get, `Dar ${countOf(deal.give, deal.giveN)}`, many(`cambiar-${deal.give}-${deal.get}`, most, 'Cambiar', 'cambiar', { give: deal.give, get: deal.get }), `Recibir ${countOf(deal.get, deal.getN)}`)
+          return bulk(deal.get, `Dar ${countOf(deal.give, deal.giveN)}`, `Recibir ${countOf(deal.get, deal.getN)}`, `cambiar-${deal.give}-${deal.get}`, most, 'Cambiar', 'cambiar', { give: deal.give, get: deal.get })
         }))}
       </Box>
     )

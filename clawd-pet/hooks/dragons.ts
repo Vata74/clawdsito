@@ -54,10 +54,12 @@ export const CANDY = 20
 const CANDY_DRAGON = dungeon('Dragón de Caramelo', 0, 0, 0, [0, 0], 'cura', 1, 0, 0)
 export const dungeonOf = (i: number): Dungeon | undefined => (i === CANDY ? CANDY_DRAGON : (DUNGEONS[i] ?? LATE[i]))
 export const mostIn = (i: number) => (i === CANDY ? 3 : PARTY.most)
-/** Tres vueltas de golpes por cabeza; pega según la defensa del grupo y la vida del nivel más alto. */
+/** A cada quien le saca parecido, según su propia defensa y vida: así se puede ir con alguien de mucho menos nivel. */
+const candyAt = (m: Fighter) => m.defense + 0.2 * m.max
+/** Tres vueltas de golpes por cabeza. `at` es el promedio; al pegar se ajusta a quien le toca. */
 const candyOf = (members: readonly Fighter[]) => ({
   hp: Math.round(3.4 * members.reduce((sum, m) => sum + m.attack, 0)),
-  at: Math.round(members.reduce((sum, m) => sum + m.defense, 0) / members.length + 0.2 * Math.max(...members.map(m => m.max))),
+  at: Math.max(1, Math.round(members.reduce((sum, m) => sum + candyAt(m), 0) / members.length)),
 })
 
 export type Fighter = { attack: number; defense: number; life: number; max: number }
@@ -122,12 +124,19 @@ function pass(p: Party): Party {
   const next = [...p.members.slice(at + 1), ...p.members.slice(0, at + 1)].find(m => m.life > 0 && !m.gone)
   return next ? { ...p, turn: next.id } : { ...p, end: 'pierde', text: `${p.text} No quedó nadie en pie.`.trim() }
 }
+/** Con cuánto le pega a esta persona. Lo que el de Caramelo pega de más por la segunda fase o la manzana vale para todos. */
+export function hitsFor(p: Party, id: number): number {
+  const me = p.members.find(m => m.id === id)
+  return me && p.dungeon === CANDY ? Math.max(1, Math.round(candyAt(me) * p.at / candyOf(p.members).at)) : p.at
+}
 /** El golpe de quien tiene el turno; null si no le toca o no puede. */
 export function hitParty(p: Party, id: number, step: number, move: Move, random: () => number = Math.random): Party | null {
   const me = p.members.find(m => m.id === id)
   const dungeon = dungeonOf(p.dungeon)!
   if (p.end || !me || p.turn !== id || p.step !== step || !dungeon.moves.includes(move)) return null
-  const { life, dragon, text } = clash(me, p, dungeon.name, move, random)
+  const mine = hitsFor(p, id)
+  const { life, dragon: hurt, text } = clash(me, { ...p, at: mine }, dungeon.name, move, random)
+  const dragon = { ...hurt, at: hurt.at === mine ? p.at : Math.round(p.at * hurt.at / mine) }
   const next: Party = { ...dragon, step: step + 1, members: p.members.map(m => (m.id === id ? { ...m, life } : m)), text: `${me.nick}: ${text}${life ? '' : ` ${me.nick} cayó.`}` }
   if (p.dungeon === CANDY && !life) return { ...next, end: 'pierde', text: `${next.text} Tenían que quedar todos en pie.` }
   return next.hp === 0 ? { ...next, end: 'gana' } : pass(next)

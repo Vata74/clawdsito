@@ -65,7 +65,7 @@ import { asXmas, daysLeft, JOIN, PRESENTS, seasonOf, starOf, TASKS, TREE, treeAr
 import { newDuo, pickDuo } from '../hooks/duo.ts'
 import { drawWeapons, duelHit, duelPrize } from '../hooks/duel.ts'
 import type { Duo, DuoMove } from '../hooks/duo.ts'
-import { CANDY, leastIn, hitParty, leaveParty, mostIn, newParty, partyWon } from '../hooks/dragons.ts'
+import { CANDY, leastIn, hitsFor, hitParty, leaveParty, mostIn, newParty, partyWon } from '../hooks/dragons.ts'
 import type { Member, Party } from '../hooks/dragons.ts'
 import { GAME_SPRITES, ICONS } from '../hooks/game-sprites.ts'
 
@@ -1251,7 +1251,7 @@ test('los juguetes se compran una vez, con todos sus colores, y se prueban antes
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 109
+  let build = 110
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1844,7 +1844,7 @@ test('el Dragón de Caramelo: se gana seguido si todos se cuidan, y si cae uno p
   const one = (id: number, level: number): Member => ({ id, nick: `J${id}`, attack: level * 3, defense: level * 3, life: 95 + 5 * level, max: 95 + 5 * level, gone: false })
   let seed = 7
   const random = () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647
-  for (const team of [[one(1, 5), one(2, 5)], [one(1, 12), one(2, 14), one(3, 12)], [one(1, 40), one(2, 45)]]) {
+  for (const team of [[one(1, 5), one(2, 5)], [one(1, 12), one(2, 14), one(3, 12)], [one(1, 40), one(2, 45)], [one(1, 40), one(2, 10)], [one(1, 5), one(2, 80)], [one(1, 60), one(2, 8), one(3, 20)]]) {
     let wins = 0
     for (let i = 0; i < 200; i++) {
       let p: Party = newParty(CANDY, team, 0)
@@ -1854,6 +1854,11 @@ test('el Dragón de Caramelo: se gana seguido si todos se cuidan, y si cae uno p
     expect(wins).toBeGreaterThan(120)
     expect(wins).toBeLessThan(200)
   }
+  // a cada uno le saca la misma parte de su vida, y lo que pega de más vale para los dos
+  const uneven = newParty(CANDY, [one(1, 40), one(2, 10)], 0)
+  for (const m of uneven.members) expect(Math.abs((hitsFor(uneven, m.id) - m.defense) / m.max - 0.2)).toBeLessThan(0.02)
+  const angry = { ...uneven, at: Math.round(uneven.at * 1.5) }
+  for (const m of uneven.members) expect(Math.abs(hitsFor(angry, m.id) / hitsFor(uneven, m.id) - 1.5)).toBeLessThan(0.05)
   const frail = newParty(CANDY, [{ ...one(1, 12), life: 1, defense: 0 }, one(2, 12)], 0)
   expect(hitParty(frail, 1, 0, 'mordida', () => 0.5)!.end).toBe('pierde')
   expect(leaveParty(newParty(CANDY, [one(1, 12), one(2, 12)], 0), 2).end).toBe('pierde')

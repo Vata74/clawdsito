@@ -44,7 +44,7 @@ page('navidad', GRUPO, 'Navidad', 'regalo', 'noche', () => anim('DancingHappy', 
     h2('arbol', 'El árbol'), p(`Se completa con ${X.TREE.adornos} adornos y ${X.TREE.troncos} troncos épicos. Paga 1.500 monedas por el área al cubo y una caja, y con él se desbloquean el Gorro de Navidad y la Bola de nieve.`),
     h2('calendario', 'El calendario'), p('Un regalo raro y copos cada día que entrás. Cada cinco días, un regalo épico. Los copos van de 25 a 100, y crecen con cada día que abriste.'),
     h2('santevil', 'Santevil'), p('El jefe de Navidad es uno solo para todos. Cada persona le pega una vez por hora, y cada golpe saca de 60 a 140. Cuando cae, cobran todos los que le pegaron, y vuelve una hora después.'),
-    h2('caramelo', 'El Dragón de Caramelo'), p('Se pelea solo o de hasta tres personas. Su vida y su golpe se ajustan a quienes van, así que nunca es demasiado difícil ni demasiado fácil.'),
+    h2('caramelo', 'El Dragón de Caramelo'), p('Se pelea solo o de hasta tres personas. Su vida depende de la fuerza de quienes van, y a cada persona le pega según su propia vida y defensa: podés ir con alguien de mucho menos nivel. Si cae uno, pierden todos, así que conviene curarse al bajar de la mitad.'),
     p(`La llave de caramelo cuesta un regalo dorado, que se arma con ${X.JOIN.n} épicos y ${X.JOIN.copos[2]} copos. Se gasta solo al ganar: si pierden, queda, pero cada uno termina con 1 de vida.`),
     p('Al ganar, cada uno se lleva todo lo que trae un regalo dorado y, además:'),
     table(['', 'Solo', 'En grupo'], [

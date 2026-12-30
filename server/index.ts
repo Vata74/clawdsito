@@ -7,7 +7,7 @@ import { DUEL_PICK, DUEL_WAIT, drawWeapons, duelHit, duelPrize, giftCap, type We
 import { boonOf, canGive, countsAs, isFull, isGiven, isUnsealed, needsOf, openFor, type Pool, VOIDS } from '../clawd-pet/hooks/abyss.ts'
 import { giveVoid, worthGiven } from '../clawd-pet/hooks/deep.ts'
 import { isSolo } from '../clawd-pet/hooks/boards.ts'
-import { ABYSS, CANDY, isAbyssal, leastIn, PARTY, dungeonOf, hitParty, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
+import { ABYSS, CANDY, isAbyssal, leastIn, PARTY, dungeonOf, hitParty, hitsFor, leaveParty, type Member, mostIn, type Move, newParty, partyWon, type Party } from '../clawd-pet/hooks/dragons.ts'
 import { isSpace, isStep, newSpace, pickStep, type Space, spacePrize } from '../clawd-pet/hooks/galaxy.ts'
 import { cashSpace, nextSpace, spaceExtra, spaceHere, spaceReady } from '../clawd-pet/hooks/game.ts'
 import { type Duo, type DuoMove, newDuo, pickDuo, type Role } from '../clawd-pet/hooks/duo.ts'
@@ -200,9 +200,9 @@ async function openParty(id: number): Promise<Group | null> {
   if (p?.status === 'pelea' && Date.now() > p.state!.until) { await saveParty(p, { status: 'pierde', state: { ...p.state!, end: 'pierde', text: 'Se acabó el tiempo.' } }); return null }
   return p
 }
-const partyView = (p: Group, profiles: { id: number; game: Game }[]) => ({
+const partyView = (p: Group, profiles: { id: number; game: Game }[], viewer: number) => ({
   invited: p.invited,
-  id: p.id, status: p.status, host: p.host, dungeon: p.dungeon, turn: p.state?.turn, step: p.state?.step, hp: p.state?.hp, max: p.state?.max, at: p.state?.at, text: p.state?.text,
+  id: p.id, status: p.status, host: p.host, dungeon: p.dungeon, turn: p.state?.turn, step: p.state?.step, hp: p.state?.hp, max: p.state?.max, at: p.state && hitsFor(p.state, viewer), text: p.state?.text,
   // juntándose: lo que falta para que empiece sola
   left: p.state ? Math.max(0, p.state.until - Date.now()) : p.players.length > 1 ? Math.max(0, Date.parse(p.updated_at) + PARTY.count - Date.now()) : 0,
   members: p.state?.members.map(m => ({ id: m.id, life: m.life, max: m.max, gone: m.gone })) ?? p.players.map(id => { const game = profiles.find(x => x.id === id)?.game; return { id, life: game?.life, max: game && profileOf(game, 0).max, gone: false } }),
@@ -419,8 +419,8 @@ async function view(me: Me, body: any = {}) {
     asks: bonds.filter(b => !b.accepted).map(b => ({ id: otherIn(b), nick: (asking as any[]).find(p => p.id === otherIn(b))?.nick ?? '', mine: b.asked_by === id })),
     players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, friend: friends.has(p.id), nick: p.nick, wed: p.id === id ? '' : wedIn(p.id), doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
     ended: last ? { id: last.id, won: last.status === 'gana', other: last.attacker === id ? last.defender : last.attacker, text: last.state.text, space: isSpace(last.state) ? { level: last.state.level, ...(last.status === 'gana' ? spacePrize(last.state.level, false) : { capsules: 0, gold: 0, epic: 0 }) } : null, coins: !isSpace(last.state) && last.status === 'gana' ? cashDuo(newGame(), last.id, true, now, luck(last.id, id))!.coins : 0 } : null,
-    party: party && partyView(party, players),
-    lobbies: (lobbies as Group[]).map(p => partyView(p, players)),
+    party: party && partyView(party, players, id),
+    lobbies: (lobbies as Group[]).map(p => partyView(p, players, id)),
     parties: (parties as Group[]).map(p => { const past = pastParty(p, id); return { ...past, coins: cashParty({ ...newGame(), area: me.game.area }, past, now, luck(p.id, id))?.coins ?? 0 } }),
     duel: duel ? {
       id: duel.id, status: duel.status, mine: duel.host === id, other: duel.host === id ? duel.guest : duel.host, weapons: duel.status === 'pelea' ? duel.state.weapons : [],

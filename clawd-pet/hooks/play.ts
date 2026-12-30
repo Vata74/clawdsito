@@ -8,7 +8,8 @@ import {
 } from './game.ts'
 import { buyTable, cashSuns, cashTeam, megaBox, paddle, rideWave, sip, sunny, takeTurtle, throwParty } from './beach.ts'
 import { isColorSip, isSummer } from './summer.ts'
-import { buyBack, buyDance, buyFeast, isBeachParty, isProvoked, partying, provoke, resolveOdd } from './game.ts'
+import { ANY_TOY, ownsToy, toyOf } from './toys.ts'
+import { buyBack, buyDance, buyToy, buyFeast, isBeachParty, isProvoked, partying, provoke, resolveOdd } from './game.ts'
 import { ownsBadge, pinRoom } from './flair.ts'
 import { answerBat, askGod, blowHorn, boo, buyUp, cashFoe, cashTasks, dressHorse, eatSquare, flirt, handleBunny, lucky, nap, openToken, pullReel, readScroll, rideBroom, shareLove, takeFairPet, throwAll } from './fairground.ts'
 import { horseBoost } from './horse.ts'
@@ -345,6 +346,8 @@ const ACTS: Record<string, Act> = {
   },
   comprarFondo: (game, { id }) => some(buyBack(game, id)),
   comprarAnimacion: (game, { id }) => some(buyDance(game, id)),
+  comprarJuguete: (game, { id }) => some(buyToy(game, id)),
+  juguete: (game, { id }) => ((id === ANY_TOY && game.toys.length > 0) || ownsToy(game, toyOf(id)?.id ?? ' ') ? { game: { ...game, toy: id as string } } : null),
   animacion: (game, { id }) => (id === '' || game.dances.includes(id as string) ? { game: { ...game, dance: id as string } } : null),
   fondo: (game, { id }) => (id === '' || game.backs.includes(id as string) ? { game: { ...game, back: id as string } } : null),
   fiesta: (game, { id }, now) => some(buyFeast(game, id, now)),

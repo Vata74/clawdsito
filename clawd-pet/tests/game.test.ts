@@ -1218,9 +1218,40 @@ test('las insignias se distinguen y dicen cuál son, y la wiki se abre en la pá
   await bag.unmount()
 })
 
+test('los juguetes se compran una vez, con todos sus colores, y se prueban antes', async ($, on) => {
+  const rich = at(3, { coins: 5_000, epic: 4 })
+  const bought = play(rich, 'comprarJuguete', { id: 'voley' }, NOW)!.game
+  expect([bought.coins, bought.toy, bought.toys]).toEqual([0, 'voley', ['voley']])
+  expect([play(bought, 'comprarJuguete', { id: 'voley' }, NOW), play(rich, 'comprarJuguete', { id: 'boliche' }, NOW), play(rich, 'comprarJuguete', { id: 'laser' }, NOW), play(rich, 'comprarJuguete', { id: 'clasica' }, NOW)]).toEqual([null, null, null, null])
+  expect([play(rich, 'comprarJuguete', { id: 'globo' }, NOW)!.game.epic, play(bought, 'juguete', { id: 'voley:3' }, NOW)!.game.toy, play(bought, 'juguete', { id: 'clasica:1' }, NOW)!.game.toy, play(bought, 'juguete', { id: 'azar' }, NOW)!.game.toy]).toEqual([1, 'voley:3', 'clasica:1', 'azar'])
+  for (const id of ['voley:9', 'tenis', '', 'nada', 'toString', 3]) expect(play(bought, 'juguete', { id }, NOW)).toBe(null)
+  expect([play(rich, 'juguete', { id: 'azar' }, NOW), asGame({ ...bought, toy: 'voley:2' }).toy, asGame({ ...bought, toy: 'nada', toys: ['voley', 'x'] }).toys, asGame({ ...bought, toy: 'nada' }).toy]).toEqual([null, 'voley:2', ['voley'], ''])
+  const w = world(on)
+  server(on, w, rich)
+  await boot($)
+  await w.clock.advance(100)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as never) as any
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  const ball = async () => (await band.find({ key: 'touch' })).props.props.ball
+  await bag.press({ key: 'ver-look' })
+  await bag.press({ key: 'parte-juguete' })
+  await bag.press({ key: 'probar-laser' })
+  expect((await ball()).toy).toBe('laser')
+  await bag.press({ key: 'comprar-juguete-voley' })
+  await w.clock.advance(100)
+  await bag.press({ key: 'color-voley-2' })
+  await w.clock.advance(100)
+  expect([(await ball()).toy, (await ball()).look]).toEqual(['voley', 2])
+  await bag.press({ key: 'juguete-azar' })
+  await w.clock.advance(100)
+  expect(await bag.find({ type: 'Button', key: 'juguete-azar' })).toBeUndefined()
+  await bag.unmount()
+  await band.unmount()
+})
+
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 101
+  let build = 102
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })

@@ -25,6 +25,7 @@ page('insignias', GRUPO, 'Insignias', 'medalla', 'noche', () => anim('Pointing',
     h2('de-fiestas', 'De las fiestas'), p(`Cada una se consigue solo durante su ${a('calendario', 'fiesta')}.`), badges(id => ['amor', 'aniversario', 'caballos', 'pascua', 'amistad', 'verano', 'reyplaya', 'primavera', 'brujas'].includes(id)),
   ].join('\n'))
 
+const toyPic = id => G.toys.toySvg(id).replace('<svg ', '<svg width="26" height="26" aria-hidden="true" ')
 const hats = Object.entries(G.looks.HAT_LIST)
 const hatPic = id => anim('Waving', { clip: 'wave', hat: id, still: true, label: G.looks.HAT_LIST[id].label })
 page('personalizar', GRUPO, 'Sombreros, fondos y animaciones', 'corazon', 'rosa', () => anim('DancingHappy', { hat: 'tophat', label: 'Clawd con galera' }),
@@ -36,6 +37,8 @@ page('personalizar', GRUPO, 'Sombreros, fondos y animaciones', 'corazon', 'rosa'
     figures(Object.entries(G.flair.BACKS).map(([id, b]) => [backdrop(id, anim('Waving', { clip: 'wave', still: true, label: b.label })), b.label, `${b.price} épicas`])),
     h2('animaciones', 'Animaciones'), p('La que ven tus amigos cuando abren tu perfil.'),
     figures(Object.values(G.flair.DANCES).map(d => [CLIPS[d.clip] ? anim('', { clip: d.clip, label: d.label }) : anim('BreakDancing', { label: d.label }), d.label, `${d.price} épicas`])),
+    h2('juguetes', 'Pelotas y juguetes'), p('Lo que sale al hacer clic al lado de Clawd, o con /pelota. Cada uno se compra una vez y trae todos sus colores. En el menú, Probar tira uno sin comprarlo.'),
+    figures(Object.entries(G.toys.TOYS).map(([id, t]) => [t.looks.map((_, i) => toyPic(`${id}:${i}`)).join(' '), t.label, `${t.epic ? `${t.epic} épicas` : t.coins ? `${n(t.coins)} monedas` : 'Gratis'}. ${t.about}`])),
     h2('color', 'El color'), p('El primer cambio es gratis. Después cuesta 500 monedas por el área al cuadrado. Se puede elegir cualquiera que no sea demasiado oscuro.'),
     `<div class="colores">${G.looks.SWATCHES.map(c => `<span style="background:${c}" title="${c}"></span>`).join('')}</div>`,
   ].join('\n'))

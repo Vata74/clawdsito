@@ -62,7 +62,8 @@ import { addTale, asTales, dayLabel, hourOf, TALES } from './diary.ts'
 import type { Bit, Tale } from './diary.ts'
 import { play } from './play.ts'
 import type { Done } from './play.ts'
-import { BUILD } from './version.ts'
+import { BUILD, RELEASED } from './version.ts'
+import { ANY_TOY, FIRST_TOY, ownsToy, toyOf, TOYS, toySvg } from './toys.ts'
 import { BOSS, calendarReady, choreAt, CHORES, choresOf, choresReady, daysLeft, JOIN, PRESENTS, seasonOf, starOf, TASKS, taskDone, TREE, treeArt, treeOf, XMAS_SHOP, xmasOf } from './xmas.ts'
 import type { Found } from './xmas.ts'
 import { agoText, asCrew, CREW_URL, ranking, type TableName, tableOf, TABLES } from './crew.ts'
@@ -1237,7 +1238,19 @@ type Ball = Throw & { from: number; to: number; rest: number; still: number; kic
 let ball: Ball | null = null
 let ballDrawn = 0
 let throws = 0
-const KICKS = 4
+/** A version only its maker has: the server does not know its new things yet, so toys are tried here, unpaid. */
+const TESTING = BUILD > RELEASED
+const TRIED = 'prueba-juguetes'
+let tried: { toys: string[]; toy: string } | null = null
+const toyBox = () => (TESTING && account && tried ? tried : game)
+/** What a click drops now, as `voley:2`. */
+function toyNow(): string {
+  const { toys, toy } = toyBox()
+  if (toy !== ANY_TOY) return toy || FIRST_TOY
+  const id = pick([FIRST_TOY, ...toys])
+  return `${id}:${Math.floor(Math.random() * TOYS[id]!.looks.length)}`
+}
+const toyInPlay = () => TOYS[ball?.toy ?? FIRST_TOY]!
 const BALL_LEFT_MS = 4_000 // how long it lies there when Clawd is not to move, before it rolls away
 const AWAY = 24 // cells per second of the last kick, when it sends it off the stage
 const NEAR_END = 30 // an end further than this many cells is too far: after the last kick it bursts where it stops
@@ -1272,26 +1285,41 @@ function kickBall(now: number) {
   const [left, right] = bodySpan()
   const way = ball.rest >= x + (left + right) / 2 ? 1 : -1
   facing = way
-  const last = ball.kicks + 1 >= KICKS
-  if (last && (way > 0 ? ball.to - ball.rest : ball.rest - ball.from) <= NEAR_END) launch(now, { x: ball.rest, h: 0, vx: way * AWAY, vy: 3.6, out: 'side' }, KICKS)
-  else launch(now, { x: ball.rest, h: 0, vx: way * (7 + 9 * Math.random()), vy: 2.6 + 1.2 * Math.random(), ...(last ? { out: 'air' as const } : {}) }, ball.kicks + 1)
+  const { kind, kicks, moves } = toyInPlay()
+  const it = { x: ball.rest, h: 0, toy: ball.toy, look: ball.look }
+  const last = ball.kicks + 1 >= kicks
+  const near = (way > 0 ? ball.to - ball.rest : ball.rest - ball.from) <= NEAR_END
+  if (kind === 'laser') launch(now, { ...it, vx: way * (14 + 14 * Math.random()), vy: 0, ...(last ? { out: 'air' as const } : {}) }, ball.kicks + 1)
+  else if (last && kind !== 'globo' && kind !== 'galletita' && (near || !moves.air)) launch(now, { ...it, vx: way * AWAY, vy: 3.6 * moves.lift, out: 'side' }, kicks)
+  else launch(now, { ...it, vx: way * (7 + 9 * Math.random()) * moves.power, vy: (2.6 + 1.2 * Math.random()) * moves.lift, ...(last ? { out: 'air' as const } : {}) }, ball.kicks + 1)
   if (ball.out) plan = [once(fresh([['excitedPick', 2], ['danceOnce', 2], ['Jumping', 1]]))]
 }
 /** What the layer that draws the ball is told. */
 function ballProps(pixels: boolean) {
   ballDrawn = ball?.n ?? 0
-  return { pixels, ...(ball ? { ball: { n: ball.n, x: ball.x, h: ball.h, vx: ball.vx, vy: ball.vy, ...(ball.out ? { out: ball.out } : {}) }, from: ball.from, to: ball.to } : {}) }
+  return { pixels, ...(ball ? { ball: { n: ball.n, x: ball.x, h: ball.h, vx: ball.vx, vy: ball.vy, ...(ball.toy ? { toy: ball.toy, look: ball.look } : {}), ...(ball.out ? { out: ball.out } : {}) }, from: ball.from, to: ball.to } : {}) }
 }
-/** Drops a ball at a column of the lane; false where there is no room for one. */
-function throwBall($: Dollar, at: number): boolean {
+/** Drops the ball, or the toy picked, at a column of the lane; false where there is no room for one. */
+function throwBall($: Dollar, at: number, what = toyNow()): boolean {
   const now = clockNow()
   const lane = ballLane()
   if (!lane || at < lane[0] - 1 || lane[1] - lane[0] < 4) return false
   lastActive = now
   settle(now) // awake first: a change of mood starts Clawd's plans over
-  launch(now, { x: Math.max(lane[0], Math.min(lane[1], at)), h: 1, vx: 4 * (Math.random() - 0.5), vy: 0 }, 0)
+  const { id, look, toy } = toyOf(what) ?? toyOf(FIRST_TOY)!
+  const alone = toy.kicks === 0 // bubbles and fireworks end by themselves
+  launch(now, { x: Math.max(lane[0], Math.min(lane[1], at)), h: alone ? 0 : 1, vx: 4 * (Math.random() - 0.5), vy: 0, ...(id === FIRST_TOY && !look ? {} : { toy: id, look }), ...(alone ? { out: 'air' as const } : {}) }, 0)
   if (!ball) return false
-  if (pet.still) ball.over = ball.still + BALL_LEFT_MS
+  if (alone) {
+    if (!pet.still) {
+      const [left, right] = bodySpan()
+      const under = Math.max(minX, Math.min(maxX(), ball.x - (left + right) / 2))
+      step = { clip: 'stand', until: 0 }
+      plan = toy.kind === 'burbujas'
+        ? [{ clip: or('run', 'walk'), to: under, speed: walkSpeed(knows('run') ? 0.9 : 0.6) }, once('startHop'), once('startHop'), once('startHop')]
+        : [once('startHop'), once(or('confettiCine', 'startHop'))]
+    }
+  } else if (pet.still) ball.over = ball.still + BALL_LEFT_MS
   else { plan = []; step = { clip: 'stand', until: 0 } }
   addLove(1)
   $.ui.invalidate('ui.render')
@@ -1305,7 +1333,12 @@ function settle(now: number): boolean {
   if (ball?.over && now >= ball.over) {
     // it never just vanishes: one nobody kicked loses its air by itself
     if (ball.out) ball = null
-    else launch(now, { x: ball.rest, h: 0, vx: ball.rest - ball.from < ball.to - ball.rest ? 1 : -1, vy: 0, out: 'air' }, KICKS)
+    else {
+      const { kind, kicks, moves } = toyInPlay()
+      const rolls = kind === 'avion' || (kind === 'pelota' && !moves.air) // these have no air to lose: they leave by the nearer end
+      const way = (ball.rest - ball.from < ball.to - ball.rest ? 1 : -1) * (rolls ? -1 : 1)
+      launch(now, { x: ball.rest, h: 0, vx: rolls ? way * AWAY : way, vy: 0, out: rolls ? 'side' : 'air', toy: ball.toy, look: ball.look }, kicks)
+    }
   }
   const mood = moodNow(now)
   if (mood !== shownMood && WORK_MOODS.has(mood) && WORK_MOODS.has(shownMood)) {
@@ -1968,7 +2001,7 @@ const COMMANDS = [
   ['recoger', 'Clawd junta fruta (desde el área 3)'], ['minar', 'Clawd busca monedas y rubíes (desde el área 5)'], ['cultivar', 'Clawd planta una semilla (desde el área 4)'],
   ['entrenar', 'Una pregunta por experiencia (cada 15 minutos)'], ['calabozo', 'El dragón del área: vencerlo abre la que sigue'],
   ['diario', 'El premio de cada día'], ['semanal', 'El premio de cada semana'], ['esperas', 'Qué puede hacer Clawd ahora y cuánto falta para el resto'],
-  ['wiki', 'Abre la wiki: qué hace cada cosa y todos los números del juego'], ['pelota', 'Tirarle una pelota a Clawd'], ['perfil', 'Nivel, vida, ataque, defensa y equipo de Clawd'], ['menu', 'Abre el menú de Clawd en el panel'], ['jugar', 'Abre el menú de Clawd en el panel'],
+  ['wiki', 'Abre la wiki: qué hace cada cosa y todos los números del juego'], ['pelota', 'Tirarle a Clawd la pelota o el juguete elegido'], ['perfil', 'Nivel, vida, ataque, defensa y equipo de Clawd'], ['menu', 'Abre el menú de Clawd en el panel'], ['jugar', 'Abre el menú de Clawd en el panel'],
   ['cuenta', 'Entra con Google para jugar con amigos y seguir la misma partida en otra computadora; /cuenta salir la desvincula'],
   ['amigos', 'Tus amigos; /amigos APODO para agregar uno (la primera vez, es tu propio apodo); /amigos salir'],
   ['grupo', 'Arma un grupo para el dragón: /grupo APODO invita a un amigo'], ['personalizar', 'Cambia el color, el sombrero y el nombre de Clawd'],
@@ -1996,6 +2029,10 @@ async function savedGame($: Dollar): Promise<Game> {
 }
 async function loadGame($: Dollar) {
   game = await savedGame($)
+  if (TESTING && !tried) {
+    const { toys, toy } = asGame({ ...newGame(), ...((await $.store.get(TRIED).catch(() => null)) as object | null) })
+    tried = { toys, toy }
+  }
 }
 
 /** One request to the server; a string is what to tell when it could not be done. */
@@ -2060,6 +2097,16 @@ function earned($: Dollar, before: Game) {
 }
 
 /** One play, by name (play.ts): the server makes it for an account, this computer without one. Null when it cannot be. */
+/** Buys or picks a toy. */
+async function pickToy($: Dollar, act: 'comprarJuguete' | 'juguete', id: string) {
+  if (!TESTING || !account) return trade($, act, { id })
+  const done = play({ ...game, ...tried, coins: 1e12, epic: 1e6 }, act, { id }, clockNow())
+  if (!done) return null
+  tried = { toys: done.game.toys, toy: done.game.toy }
+  await $.store.set(TRIED, tried).catch(() => {})
+  $.ui.invalidate('ui.render')
+  return done
+}
 async function trade($: Dollar, act: string, args: Record<string, unknown> = {}): Promise<Done | null> {
   let out: Done | null = null
   playError = ''
@@ -2437,7 +2484,7 @@ let amountOf = '' // what the menu is asking an amount for: one field open at a 
 let amountNo = { n: 0, text: '' } // the last one it could not take, and why
 const TWIN_PX = 86
 const [TWIN_COLUMNS, TWIN_ROWS] = [10.24, 4.3] // the same, in the panel's cells
-let lookPart: 'color' | 'sombreros' | 'fondo' | 'animacion' | 'insignia' | 'nombre' = 'color'
+let lookPart: 'color' | 'sombreros' | 'fondo' | 'animacion' | 'insignia' | 'juguete' | 'nombre' = 'color'
 let tryTimer: Timer | undefined
 let crewDoing = '' // what Clawd did last, for the friends to see
 let copied = false // Google's code is on the clipboard
@@ -4314,7 +4361,7 @@ export const register: Register = on => {
     if (bagTab !== 'taller' && bagTab !== 'mochila') amountOf = ''
     // with an amount being written, a scrolled menu waits: the app gives the field its focus back at every redraw, and that moves the scroll
     const writing = amountOf && `${bagDrops}|${amountOf}|${amountNo.n}|${pressed.n}|${bagTab}|${e.surface}|${e.props.bodyColumns}`
-    const sign = writing && bagRow > 0 ? writing : JSON.stringify([bagDrops, amountOf, e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    const sign = writing && bagRow > 0 ? writing : JSON.stringify([bagDrops, amountOf, e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, tried, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
     if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign && (writing || bagDrawn.until > now)) {
       if (e.surface === 'desktop' && !writing) drawWhenDue(bagDrawn.until)
       return bagDrawn.tree
@@ -5044,6 +5091,44 @@ export const register: Register = on => {
         ))}
       </Box>
     )
+    const toyPart = () => {
+      const box = toyBox()
+      const now = toyOf(box.toy) ?? toyOf(FIRST_TOY)!
+      const any = box.toy === ANY_TOY
+      const art = (id: string, size: number) => {
+        if (e.surface === 'terminal') return null
+        const { Svg } = $.ui.resolve(e)
+        return <Svg source={toySvg(id)} alt="" width={size} height={size} />
+      }
+      const test = (id: string) => {
+        const lane = ballLane()
+        if (!lane || !throwBall($, (lane[0] + lane[1]) / 2, id)) $.ui.toast('Acá Clawd no tiene lugar para jugar.')
+      }
+      const one = (id: string) => {
+        const it = TOYS[id]!
+        const mine = ownsToy(box, id)
+        const used = !any && now.id === id
+        const [n, coin] = it.epic ? [it.epic, 'epica' as const] : [it.coins ?? 0, 'moneda' as const]
+        const can = (TESTING && account !== '') || (it.epic ? game.epic : game.coins) >= n
+        return stack2(
+          row(art(used ? `${id}:${now.look}` : id, 28), it.label, <Box flexDirection="row" columnGap={1} alignItems="center">
+            {button(`probar-${id}`, 'Probar', () => test(used ? `${id}:${now.look}` : id))}
+            {used ? good('✓ En uso') : mine ? button(`juguete-${id}`, 'Usar', () => pickToy($, 'juguete', id)) : can ? pay(`comprar-juguete-${id}`, n, () => pickToy($, 'comprarJuguete', id), coin) : cost(n, coin)}
+          </Box>, it.about),
+          used && <Box flexDirection="row" flexWrap="wrap" columnGap="xs">{it.looks.map((l, i) => e.surface !== 'desktop' ? button(`color-${id}-${i}`, l.label, () => pickToy($, 'juguete', `${id}:${i}`), now.look === i) : (
+            <Button key={liveKey(`color-${id}-${i}`)} plain label={l.label} onPress={touch(`color-${id}-${i}`, async () => { await pickToy($, 'juguete', `${id}:${i}`); test(`${id}:${i}`) })}>{pick(now.look === i, art(`${id}:${i}`, 24))}</Button>
+          ))}</Box>,
+        )
+      }
+      const [balls, rest] = [Object.keys(TOYS).filter(id => TOYS[id]!.kind === 'pelota'), Object.keys(TOYS).filter(id => TOYS[id]!.kind !== 'pelota')]
+      return stack2(
+        dim('Sale al hacer clic al lado de Clawd. Se compra una vez, con todos sus colores.'),
+        TESTING && account !== '' && dim('Versión de prueba: todavía no se cobra.'),
+        box.toys.length > 0 && card(row('dado', 'Al azar', any ? good('✓ En uso') : button('juguete-azar', 'Usar', () => pickToy($, 'juguete', ANY_TOY)), 'Uno distinto cada vez, de los tuyos')),
+        title('Pelotas'), card(...balls.map(one)),
+        title('Otros juguetes'), card(...rest.map(one)),
+      )
+    }
     const badgePart = () => {
       const all = Object.entries(BADGES)
       const own = all.filter(([id]) => ownsBadge(game, id))
@@ -5058,8 +5143,8 @@ export const register: Register = on => {
     }
     const looks = () => (
       <Box flexDirection="column" rowGap={1}>
-        {line(...([['color', 'Color'], ['sombreros', 'Sombreros'], ['fondo', 'Fondo'], ['animacion', 'Animación'], ['insignia', 'Insignia'], ['nombre', 'Nombre']] as const).map(([part, label]) => button(`parte-${part}`, label, () => { lookPart = part; $.ui.invalidate('ui.render') }, lookPart === part)))}
-        {lookPart === 'color' ? colorPart() : lookPart === 'sombreros' ? hatPart() : lookPart === 'fondo' ? backPart() : lookPart === 'animacion' ? dancePart() : lookPart === 'insignia' ? badgePart() : namePart()}
+        {line(...([['color', 'Color'], ['sombreros', 'Sombreros'], ['fondo', 'Fondo'], ['animacion', 'Animación'], ['juguete', 'Juguetes'], ['insignia', 'Insignia'], ['nombre', 'Nombre']] as const).map(([part, label]) => button(`parte-${part}`, label, () => { lookPart = part; $.ui.invalidate('ui.render') }, lookPart === part)))}
+        {lookPart === 'color' ? colorPart() : lookPart === 'sombreros' ? hatPart() : lookPart === 'fondo' ? backPart() : lookPart === 'animacion' ? dancePart() : lookPart === 'juguete' ? toyPart() : lookPart === 'insignia' ? badgePart() : namePart()}
       </Box>
     )
 

@@ -1,5 +1,6 @@
 // Las reglas del juego, sin dibujo ni reloj propio: quien llama trae la hora y el azar. Cada acción
 // devuelve la partida que queda, o null si no se puede.
+import { ANY_TOY, isToy, ownsToy, toyOf, TOYS } from './toys.ts'
 import { BACKS, BADGES, DANCES, isBack, isDance, ownsBadge } from './flair.ts'
 import { FEAST_SHOP, feastOf, FINDS, PARTIES, partyNow, type Feast } from './feasts.ts'
 import { isOddity, ODDITIES, type Choice, type Oddity } from './odd.ts'
@@ -82,7 +83,7 @@ export type Game = {
   /** El último encuentro con horario ya cobrado: se anuncian un día antes, así que no van en orden con `event`. */
   meet: number
   /** La insignia puesta, los fondos comprados y el que usa, las fiestas en las que ganó la insignia y las fichas de la de ahora. */
-  badge: string; backs: string[]; back: string; dances: string[]; dance: string; parties: string[]; feast: Feast | null
+  badge: string; backs: string[]; back: string; dances: string[]; dance: string; toys: string[]; toy: string; parties: string[]; feast: Feast | null
   /** La rareza por resolver, los códigos ya usados, el cepillo y hasta cuándo dura cada mejora para todos: esas las pone el servidor. */
   odd: { kind: Oddity; until: number } | null; codes: number[]; brush: boolean; world: Record<string, number>
   /** Las bayas épicas, los deseos por pedir, la última jugada y la semana de bienvenida de quien volvió. */
@@ -118,7 +119,7 @@ export const newGame = (): Game => ({
   enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0, horse: null,
   jobs: {}, epic: 0, won: {}, title: '', mega: 0, table: null, pets: [], stray: null, guild: { week: 0, met: 0 }, cards: {}, parts: {}, travels: 0,
   rings: 0, lotto: asLotto(null), offer: null, bank: null, brews: {}, cool: 0, waves: null, eternal: null, galaxy: null, voids: 0, ascended: false, shared: 0, meet: 0,
-  badge: '', backs: [], back: '', dances: [], dance: '', parties: [], feast: null, summer: null, fair: null, pins: [], mecha: false, rematch: null, odd: null, codes: [], brush: false, world: {}, passes: 0, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null, board: null, meals: { life: 0, force: 0 },
+  badge: '', backs: [], back: '', dances: [], dance: '', toys: [], toy: '', parties: [], feast: null, summer: null, fair: null, pins: [], mecha: false, rematch: null, odd: null, codes: [], brush: false, world: {}, passes: 0, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null, board: null, meals: { life: 0, force: 0 },
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -156,7 +157,7 @@ export function asGame(raw: unknown): Game {
     bank: typeof g.bank === 'number' ? count(g.bank) : null, brews: counts(g.brews), cool: count(g.cool), voids, ascended: g.ascended === true, shared: count(g.shared), meet: count(g.meet),
     eternal: asEternal(g.eternal), galaxy: asGalaxy(g.galaxy),
     waves: count(g.waves?.n) ? { n: count(g.waves.n), coins: count(g.waves.coins), xp: count(g.waves.xp), text: typeof g.waves.text === 'string' ? g.waves.text : '' } : null,
-    badge: typeof g.badge === 'string' && Object.hasOwn(BADGES, g.badge) ? g.badge : '', backs: Array.isArray(g.backs) ? g.backs.filter(isBack) : [], back: isBack(g.back) ? g.back : '', dances: Array.isArray(g.dances) ? g.dances.filter(isDance) : [], dance: isDance(g.dance) ? g.dance : '',
+    badge: typeof g.badge === 'string' && Object.hasOwn(BADGES, g.badge) ? g.badge : '', backs: Array.isArray(g.backs) ? g.backs.filter(isBack) : [], back: isBack(g.back) ? g.back : '', dances: Array.isArray(g.dances) ? g.dances.filter(isDance) : [], dance: isDance(g.dance) ? g.dance : '', toys: Array.isArray(g.toys) ? g.toys.filter(isToy) : [], toy: g.toy === ANY_TOY || toyOf(g.toy) ? g.toy : '',
     parties: Array.isArray(g.parties) ? g.parties.filter((id: unknown) => typeof id === 'string' && Object.hasOwn(PARTIES, id)) : [],
     feast: g.feast && Object.hasOwn(PARTIES, String(g.feast.id)) ? { id: String(g.feast.id), year: count(g.feast.year), n: count(g.feast.n), got: counts(g.feast.got) } : null,
     flasks: g.flasks === undefined ? ALCHEMY.flasks : count(g.flasks), marks: counts(g.marks),
@@ -1105,6 +1106,13 @@ export function buyBack(game: Game, id: unknown): Game | null {
 export function buyDance(game: Game, id: unknown): Game | null {
   if (!isDance(id) || game.dances.includes(id) || game.epic < DANCES[id]!.price) return null
   return { ...game, epic: game.epic - DANCES[id]!.price, dances: [...game.dances, id], dance: id }
+}
+/** Una pelota o un juguete para tirarle: se paga una vez y trae todos sus colores. */
+export function buyToy(game: Game, id: unknown): Game | null {
+  if (!isToy(id) || ownsToy(game, id)) return null
+  const { coins = 0, epic = 0 } = TOYS[id]!
+  if (game.coins < coins || game.epic < epic) return null
+  return { ...game, coins: game.coins - coins, epic: game.epic - epic, toys: [...game.toys, id], toy: id }
 }
 /** Suma o gasta cocos; lo que se junta cuenta para la misión de la tortuga. */
 export function addCocos(game: Game, n: number, now: number): Game {

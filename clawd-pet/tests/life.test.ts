@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { flight } from '../hooks/ball.ts'
+import { FIRST_TOY, TOYS } from '../hooks/toys.ts'
 import type { Register } from 'claude-code'
 
 type Engine = import('claude-code/testing').Engine
@@ -22,10 +23,10 @@ type Blit = { source?: { file?: string }; cells?: string }
  * The world beneath Clawd on a mock clock: a store, the frames on disk, a terminal that takes
  * pictures (or refuses them as `refuse` says), the hour `date` answers. Returns what was blitted.
  */
-function world(on: On, opts: { refuse?: (n: number) => string | undefined; hour?: string; tokens?: number; hats?: string[] } = {}) {
+function world(on: On, opts: { refuse?: (n: number) => string | undefined; hour?: string; tokens?: number; hats?: string[]; toy?: string } = {}) {
   const clock = mock.clock(on, { now: 1_700_000_000_000 })
   const saved = { food: 80, love: 60, xp: 0, hidden: false, savedAt: 1_700_000_000_000, size: 9, name: 'Clawd', merged: true }
-  mock.store(on, { ...(opts.tokens === undefined ? {} : { pet: saved }), ...(opts.hats ? { aventura: { v: 2, hats: opts.hats } } : {}) })
+  mock.store(on, { ...(opts.tokens === undefined ? {} : { pet: saved }), ...(opts.hats ? { aventura: { v: 2, hats: opts.hats } } : {}), ...(opts.toy ? { aventura: { v: 2, toys: [opts.toy], toy: `${opts.toy}:1` } } : {}) })
   // the level is lifetime tokens: stats-cache.json counts them, one level per 一亿
   const stats = { lastComputedDate: '2023-11-13', dailyModelTokens: [{ date: '2023-11-13', tokensByModel: { 'claude-opus-5': opts.tokens ?? 0 } }] }
   on('env.get', async (_$: any, e: any) => ({ value: e.name === 'HOME' ? '/home/me' : undefined }) as never)
@@ -489,3 +490,42 @@ test('la zona de Clawd no cambia de ancho diga lo que diga', async ($, on) => {
     await ui.unmount()
   }
 })
+
+test('cada juguete: cae, se queda en el carril y al final se va', () => {
+  for (const [toy, { kind, looks, arts, moves }] of Object.entries(TOYS)) {
+    for (const art of arts) expect([toy, art.every(row => row.length === art.length)]).toEqual([toy, true])
+    for (const { tones } of looks) expect([toy, [...new Set(arts.flat().join('').replaceAll('.', ''))].every(c => tones[c])]).toEqual([toy, true])
+    for (const [x, vx] of [[5, -12], [60, 12], [110, 16], [60, 0.5]] as const) {
+      const alone = kind === 'burbujas' || kind === 'fuegos'
+      const path = flight({ n: 1, x, h: 1, vx, vy: 0, toy, ...(alone ? { out: 'air' as const } : {}) }, 1, 113)
+      const all = path.flatMap((p): { x: number; h: number }[] => p.bits ?? [p])
+      expect([toy, path.length > 10 && path.length <= 152, all.every(p => p.x >= -4 && p.x <= 118 && Number.isFinite(p.h))]).toEqual([toy, true, true])
+      if (!alone) expect([toy, path.at(-1)!.h, path.every(p => p.x >= 1 && p.x <= 113)]).toEqual([toy, 0, true])
+      if (alone) continue
+      const kicked = flight({ n: 1, x, h: 0, vx: vx * moves.power, vy: 3 * moves.lift, toy }, 1, 113)
+      expect([toy, kicked.at(-1)!.h, kicked.every(p => p.x >= 1 && p.x <= 113 && p.h <= 1)]).toEqual([toy, 0, true])
+      const side = flight({ n: 1, x, h: 0, vx: vx < 0 ? -24 : 24, vy: 3, out: 'side', toy }, 1, 113)
+      if (kind === 'pelota' || kind === 'avion') expect([toy, side.at(-1)!.x < 0 || side.at(-1)!.x > 114]).toEqual([toy, true])
+    }
+  }
+})
+
+for (const id of Object.keys(TOYS).filter(id => id !== FIRST_TOY)) {
+  test(`el juguete elegido sale al hacer clic, Clawd juega y termina: ${id}`, async ($, on) => {
+    const { clock } = world(on, { toy: id })
+    on('ui.message', async () => ({}) as never)
+    await boot($)
+    const ui = await $.ui.mount(band(120, 'desktop'))
+    const layer = async () => (await ui.find({ key: 'touch' } as never))!.props.props as { ball?: { n: number; toy?: string; look?: number } }
+    await ui.pointer({ type: 'down', x: 30, y: 0, button: 'left' } as never)
+    const seen = new Set<number>()
+    let gone = false
+    for (let i = 0; i < 900 && !gone; i++) {
+      await clock.advance(100)
+      const { ball } = await layer()
+      if (ball) { seen.add(ball.n); expect([ball.toy, ball.look]).toEqual([id, 1]) } else gone = seen.size > 0
+    }
+    expect([gone, seen.size]).toEqual([true, TOYS[id]!.kicks + 1])
+    await ui.unmount()
+  })
+}

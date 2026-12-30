@@ -4346,7 +4346,7 @@ export const register: Register = on => {
       )
     }
     const lifeMeter = (label: string) => meter(label, game.life, max, `${num(game.life)}/${num(max)}`, game.life < max * 0.3 ? '#e06c5a' : '#77c3ab')
-    const oddsText = (chance: number) => chance === 1 ? 'Nunca falla' : chance === 0.05 ? 'Acierta 1 de cada 20' : `Acierta ${Math.round(chance * 10)} de cada 10`
+    const oddsText = (chance: number) => `${Math.round(chance * 100)}% de precisión`
     const moveText = (move: Move) => move === 'cura' ? `Recupera ${Math.round(max * 0.2)} de vida` : `${move === 'esquiva' ? 'Evita el golpe y saca' : 'Saca'} ${num(Math.round(attackOf(game) * MOVES[move].hit))} de vida`
 
     const fight = () => {
@@ -4362,7 +4362,7 @@ export const register: Register = on => {
           {text !== '' && <Text>{text}</Text>}
           {title('Elegí un golpe', busyFighting(now) ? 'Peleando…' : '')}
           {card(...dungeon.moves.map((move, n) => row('', MOVES[move].label, busyFighting(now) ? null : button(move, 'Usar', () => goStrike($, move), n === 0), stack(dim(moveText(move)), dim(oddsText(MOVES[move].chance))))))}
-          {partyNow(now)?.id === 'amor' && i < LOVE.flirtTop && card(row('corazon', 'Coquetearle', canFlirt(game, now) && !busyFighting(now) ? button('coquetear', `${LOVE.flirt} corazones`, () => goStrike($, 'coquetear')) : dim(`${LOVE.flirt} corazones`), 'Siete de cada diez veces lo deja pasar, y no gasta la espera. Si no le gusta, cae'))}
+          {partyNow(now)?.id === 'amor' && i < LOVE.flirtTop && card(row('corazon', 'Coquetearle', canFlirt(game, now) && !busyFighting(now) ? button('coquetear', `${LOVE.flirt} corazones`, () => goStrike($, 'coquetear')) : dim(`${LOVE.flirt} corazones`), '70% de que lo deje pasar, y no gasta la espera. Si no le gusta, cae'))}
           {dim(isAbyssal(i) ? 'Si pierde, queda con 1 de vida.' : 'Si pierde, queda con 1 de vida y la llave se gasta igual.')}
         </Box>
       )
@@ -4535,6 +4535,7 @@ export const register: Register = on => {
             {card(
               row(candy ? 'caramelo' : 'dragon', dungeon.name, null, candy ? 'Su fuerza depende de quienes pelean' : `${num(Math.round(dungeon.hp * PARTY.hp[p.members.length]!))} de vida, pega ${dungeon.at}`),
               ...p.members.map(m => row(friendFace(m.id, 30), nameIn(m.id), lacks(m.id) ? <Text color="warning" size="footnote">{lacks(m.id)}</Text> : good('✓ Listo'), `${m.life} de vida`)),
+              !isAbyssal(p.dungeon) && (candy || game.area === p.dungeon + 1) && keyRow(candy, 'grupo'),
               ...p.invited.map(id => row(friendFace(id, 30), friendOf(id), dim('Invitado'), 'Todavía no contestó')),
               able > 1 && row('reloj', starts > 0 ? `Empieza en ${clock(starts)}` : 'Empezando…', null, 'Van los que estén listos. Si entra alguien, la cuenta vuelve a empezar'),
               hosting && !lacks(crew!.me) && able >= leastIn(p.dungeon) && (!alone || candy) && line(button('empezar', alone ? 'Pelear solo' : 'Empezar ya', () => readCrew($, 'empezar'), true)),
@@ -4567,11 +4568,18 @@ export const register: Register = on => {
         </Box>
       )
     }
+    /** The key this player lacks for a dragon, bought right here. `where` keeps its button apart from the others on the page. */
+    const keyRow = (candy: boolean, where: string) => {
+      const x = xmasOf(game, now)
+      if (candy) return x && !x.key && row('llave', 'Te falta la llave', x.copos >= 40 ? button(`llave-${where}`, '40 copos', () => xmasPlay('comprarNavidad', { id: 'llave' }, 'Llave de caramelo', () => [['−40 copos', 'vida']], 'llave'), true) : null, x.copos >= 40 ? `Tenés ${num(x.copos)} copos` : `Sale 40 copos, te faltan ${40 - x.copos}`)
+      const short = keyOf(game) - game.coins
+      return !hasKey(game, now) && row('llave', 'Te falta la llave', short > 0 ? null : pay(`llave-${where}`, keyOf(game), () => trade($, 'llave')), short > 0 ? `Sale ${num(keyOf(game))} monedas, te faltan ${num(short)}` : `Tenés ${num(game.coins)} monedas`)
+    }
     /** Groups this player was invited to. */
     const lobbyCards = () => crew?.party ? [] : (crew?.lobbies ?? []).map(l => card(
       row(friendFace(l.host, 34), `${friendOf(l.host)} te invitó a su grupo`, null, `Contra ${dungeonOf(l.dungeon)!.name}. Van ${l.members.length} de ${mostIn(l.dungeon)}`),
       line(button(`sumarse-${l.id}`, 'Aceptar', () => readCrew($, 'sumarse', { party: l.id }), true), button(`declinar-${l.id}`, 'Rechazar', () => readCrew($, 'declinar', { party: l.id }))),
-      l.dungeon === CANDY ? !candyReady(game, now) && dim('Podés sumarte ya; para pelear te hace falta la llave de caramelo: 40 copos en Navidad.') : isAbyssal(l.dungeon) ? game.here !== AREAS.length + l.dungeon - ABYSS && dim(`Para sumarte hay que estar en el vacío ${l.dungeon - ABYSS}.`) : !partyReady(game, now) && dim(hasKey(game, now) ? 'Podés sumarte ya; para pelear falta que pase tu espera.' : 'Podés sumarte ya; para pelear te va a hacer falta la llave.'),
+      l.dungeon === CANDY ? keyRow(true, l.id + '') : isAbyssal(l.dungeon) ? game.here !== AREAS.length + l.dungeon - ABYSS && dim(`Para sumarte hay que estar en el vacío ${l.dungeon - ABYSS}.`) : game.area === l.dungeon + 1 && !hasKey(game, now) ? keyRow(false, l.id + '') : !partyReady(game, now) && dim('Podés sumarte ya; para pelear falta que pase tu espera.'),
     ))
     const dungeonCard = () => {
       if (crew?.party && crew.party.dungeon !== CANDY) return partyCard(crew.party)
@@ -5758,7 +5766,7 @@ export const register: Register = on => {
           meter('Dragón', foe.hp, hp, `${num(foe.hp)}/${num(hp)}`, '#8c6fc9'),
           meter(nameOf(), foe.life, eternalLife(it), `${num(foe.life)}/${num(eternalLife(it))}`, foe.life < eternalLife(it) * 0.3 ? '#e06c5a' : '#77c3ab'),
           foe.text !== '' && dim(foe.text),
-          ...(Object.keys(BLOWS) as Blow[]).map((move, i) => row('', BLOWS[move].label, button(`eterno-${move}`, 'Usar', () => goEternal($, 'golpeEterno', { move }), i === 0), `${BLOWS[move].chance === 1 ? 'Nunca falla' : `Acierta ${Math.round(100 * BLOWS[move].chance)}%`}, saca ${num(Math.round(eternalHit(it) * BLOWS[move].times))}`)),
+          ...(Object.keys(BLOWS) as Blow[]).map((move, i) => row('', BLOWS[move].label, button(`eterno-${move}`, 'Usar', () => goEternal($, 'golpeEterno', { move }), i === 0), `${oddsText(BLOWS[move].chance)}, saca ${num(Math.round(eternalHit(it) * BLOWS[move].times))}`)),
         ) : isOpen && it.n < ETERNAL.top && card(
           row('dragon', `${num(hp)} de vida, pega ${num(hit)}`, wait > 0 ? dim(`En ${clock(wait)}`) : button('pelear-eterno', 'Pelear', () => goEternal($, 'pelearEterno'), true), `Cada uno es más fuerte. Cada ${MILESTONE.each}, ${MILESTONE.epic} monedas épicas`),
         ),
@@ -6582,7 +6590,7 @@ export const register: Register = on => {
             ),
           )}
           {!open && game.area === 10 && title(DUO.name, 'De a dos')}
-          {!open && game.area === 10 && (ready ? good('Estás listo. Tocá a un amigo para invitarlo.') : dim(`Cada uno necesita la espada y la armadura extremas y una llave de ${num(DUO.key)} monedas.`))}
+          {!open && game.area === 10 && (ready ? good('Estás listo. Tocá a un amigo para invitarlo.') : stack(dim('Cada uno necesita la espada y la armadura extremas, y una llave.'), keyRow(false, 'duo')))}
         </Box>
       )
     }

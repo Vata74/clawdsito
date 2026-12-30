@@ -1167,7 +1167,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 93
+  let build = 94
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1788,6 +1788,7 @@ test('el Dragón de Caramelo en el menú: comprar la llave, armar el grupo e inv
   const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
   await bag.press({ key: 'ver-navidad' })
   await bag.press({ key: 'llave-caramelo' })
+  expect(w.game().xmas).toMatchObject({ key: true, copos: 10 })
   await bag.press({ key: 'grupo-caramelo' })
   expect(s.asked.findLast(a => a.op === 'invitar')).toMatchObject({ dungeon: CANDY })
   expect(await bag.find({ type: 'Text', text: /^Dragón de Caramelo$/ })).toBeDefined()
@@ -1795,6 +1796,28 @@ test('el Dragón de Caramelo en el menú: comprar la llave, armar el grupo e inv
   expect(s.asked.findLast(a => a.op === 'invitar')).toMatchObject({ other: 2, dungeon: CANDY })
   expect((await bag.findAll({ type: 'Button' })).some((b: any) => b.key === 'invitar-2')).toBe(false)
   expect(await bag.find({ type: 'Text', text: /Todavía no contestó/ })).toBeDefined()
+  await bag.unmount()
+})
+
+test('la llave que falta se compra desde el grupo y desde la invitación', async ($, on) => {
+  const w = world(on, { now: Date.UTC(2026, 11, 28, 15) })
+  const s = server(on, w, at(1, { coins: 5000, level: 5, xmas: asXmas({ season: 2026, copos: 50 }) }))
+  s.now = () => w.clock.now()
+  s.beto = { ...s.beto, area: 1 }
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  const has = async (key: string) => (await bag.findAll({ type: 'Button' })).some((b: any) => b.key === key)
+  for (const [dungeon, bought] of [[CANDY, () => w.game().xmas.key], [0, () => w.game().key]] as const) {
+    s.group = { id: 9, host: 2, dungeon, in: [2], invited: [1], status: 'espera' } as any
+    await bag.press({ key: 'ver-amigos' })
+    await w.clock.advance(6000)
+    expect(await has('sumarse-9')).toBe(true)
+    expect(bought()).toBe(false)
+    await bag.press({ key: 'llave-9' })
+    expect(bought()).toBe(true)
+    expect(await has('llave-9')).toBe(false)
+  }
   await bag.unmount()
 })
 

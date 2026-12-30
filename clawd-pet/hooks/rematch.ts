@@ -26,7 +26,7 @@ export const STAGES: readonly Stage[] = [
   { name: 'El escudo', floor: 60, rule: 'Escudo rojo: sable. Azul: cañón. Sin escudo: puño. En turno primo, siempre cubrirse.' },
   { name: 'La secuencia', floor: 35, rule: 'Aprenderse los pasos y repetirlos de memoria, en orden.' },
   { name: 'El cañón', floor: 10, rule: 'Cada carga suma de 2 a 4, y disparar saca eso. Si pasa de 10, explota. Se repara 1 por turno. Si apunta, cubrirse.' },
-  { name: 'Sable contra sable', floor: 0, rule: 'Cada intento entra seis de cada diez veces. Fallar gasta blindaje.' },
+  { name: 'Sable contra sable', floor: 0, rule: 'Cada intento tiene 60% de precisión. Fallar gasta blindaje.' },
 ]
 export const stageOf = (hp: number) => STAGES.findIndex(s => hp > s.floor)
 const isPrime = (n: number) => { if (n < 2) return false; for (let i = 2; i * i <= n; i++) if (n % i === 0) return false; return true }

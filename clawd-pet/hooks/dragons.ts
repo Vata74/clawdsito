@@ -5,12 +5,12 @@
 export type Move = 'mordida' | 'estocada' | 'poder' | 'pina' | 'cura' | 'esquiva'
 /** `chance` de que salga y `hit`, el daño en veces el ataque. */
 export const MOVES: Record<Move, { label: string; chance: number; hit: number; about: string }> = {
-  mordida: { label: 'Mordida', chance: 1, hit: 1.2, about: 'pega 120% y nunca falla' },
-  estocada: { label: 'Estocada', chance: 0.7, hit: 2, about: 'pega 200%, acierta 70%' },
-  poder: { label: 'Poder', chance: 0.4, hit: 4, about: 'pega 400%, acierta 40%' },
-  pina: { label: 'Piña épica', chance: 0.05, hit: 40, about: 'pega 4000%, acierta 5%' },
-  cura: { label: 'Hechizo', chance: 0.9, hit: 0, about: 'cura 20% de la vida, sale 90%' },
-  esquiva: { label: 'Esquivar', chance: 0.5, hit: 1.5, about: 'evita el golpe y pega 150%, sale 50%' },
+  mordida: { label: 'Mordida', chance: 1, hit: 1.2, about: 'pega 120%, 100% de precisión' },
+  estocada: { label: 'Estocada', chance: 0.7, hit: 2, about: 'pega 200%, 70% de precisión' },
+  poder: { label: 'Poder', chance: 0.4, hit: 4, about: 'pega 400%, 40% de precisión' },
+  pina: { label: 'Piña épica', chance: 0.05, hit: 40, about: 'pega 4000%, 5% de precisión' },
+  cura: { label: 'Hechizo', chance: 0.9, hit: 0, about: 'cura 20% de la vida, 90% de precisión' },
+  esquiva: { label: 'Esquivar', chance: 0.5, hit: 1.5, about: 'evita el golpe y pega 150%, 50% de precisión' },
 }
 const BASIC: readonly Move[] = ['mordida', 'estocada', 'poder']
 export type Dungeon = { name: string; key: number; hp: number; at: number; coins: readonly [number, number]; moves: readonly Move[]; level: number; attack: number; defense: number }

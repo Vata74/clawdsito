@@ -85,6 +85,8 @@ export type Game = {
   /** La insignia puesta, los fondos comprados y el que usa, las fiestas en las que ganó la insignia y las fichas de la de ahora. */
   badge: string; backs: string[]; back: string; dances: string[]; dance: string; toys: string[]; toy: string; parties: string[]; feast: Feast | null
   /** La rareza por resolver, los códigos ya usados, el cepillo y hasta cuándo dura cada mejora para todos: esas las pone el servidor. */
+  /** Lo que le regalaron en el último día, para el tope. Lo lleva el servidor. */
+  got: { id: string; at: number; n: number }[]
   odd: { kind: Oddity; until: number } | null; codes: number[]; brush: boolean; world: Record<string, number>
   /** Las bayas épicas, los deseos por pedir, la última jugada y la semana de bienvenida de quien volvió. */
   /** Fichas de caballo: cada una conserva el tipo en una cría. */
@@ -119,7 +121,7 @@ export const newGame = (): Game => ({
   enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, said: { day: 0, n: 0 }, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0, horse: null,
   jobs: {}, epic: 0, won: {}, title: '', mega: 0, table: null, pets: [], stray: null, guild: { week: 0, met: 0 }, cards: {}, parts: {}, travels: 0,
   rings: 0, lotto: asLotto(null), offer: null, bank: null, brews: {}, cool: 0, waves: null, eternal: null, galaxy: null, voids: 0, ascended: false, shared: 0, meet: 0,
-  badge: '', backs: [], back: '', dances: [], dance: '', toys: [], toy: '', parties: [], feast: null, summer: null, fair: null, pins: [], mecha: false, rematch: null, odd: null, codes: [], brush: false, world: {}, passes: 0, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null, board: null, meals: { life: 0, force: 0 },
+  badge: '', backs: [], back: '', dances: [], dance: '', toys: [], toy: '', parties: [], feast: null, summer: null, fair: null, pins: [], mecha: false, rematch: null, odd: null, got: [], codes: [], brush: false, world: {}, passes: 0, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null, board: null, meals: { life: 0, force: 0 },
 })
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
@@ -162,6 +164,7 @@ export function asGame(raw: unknown): Game {
     feast: g.feast && Object.hasOwn(PARTIES, String(g.feast.id)) ? { id: String(g.feast.id), year: count(g.feast.year), n: count(g.feast.n), got: counts(g.feast.got) } : null,
     flasks: g.flasks === undefined ? ALCHEMY.flasks : count(g.flasks), marks: counts(g.marks),
     odd: g.odd && isOddity(g.odd.kind) && count(g.odd.until) ? { kind: g.odd.kind, until: count(g.odd.until) } : null,
+    got: Array.isArray(g.got) ? g.got.filter((x: any) => typeof x?.id === 'string' && count(x.at) && count(x.n)).map((x: any) => ({ id: x.id, at: count(x.at), n: count(x.n) })) : [],
     codes: Array.isArray(g.codes) ? g.codes.filter((n: unknown) => count(n)) : [], brush: g.brush === true, world: counts(g.world), passes: count(g.passes), berries: count(g.berries), wishes: count(g.wishes), last: count(g.last),
     comeback: count(g.comeback?.until) ? { until: count(g.comeback.until), day: count(g.comeback.day), got: count(g.comeback.got), coins: count(g.comeback.coins), all: count(g.comeback.all), bought: counts(g.comeback.bought), paid: g.comeback.paid === true } : null,
     deeds: count(g.deeds?.week) ? { week: count(g.deeds.week), from: counts(g.deeds.from), paid: Array.isArray(g.deeds.paid) ? g.deeds.paid.filter((id: unknown) => typeof id === 'string') : [] } : null,
@@ -453,6 +456,8 @@ export const TOP = 15
 export const canTop = (game: Game) => game.area === AREAS.length && !!game.done.calabozo15
 /** En la semana de bienvenida, los dragones no piden llave ni la gastan. */
 export const hasKey = (game: Game, now: number) => game.key || isReturning(game, now)
+/** Si todavía tiene la llave con la que entró, para cobrar lo que ganó: una llave paga un solo dragón. Quien entró sin llave por la bienvenida la cobra hasta un día después de que se le termine. */
+const keyHeld = (game: Game, now: number) => hasKey(game, now) || hasKey(game, now - 24 * 3_600_000)
 const keyLeft = (game: Game, now: number) => game.key && isReturning(game, now)
 /** Entrar gasta la llave. `deep`: al del vacío donde está parado, que no la pide. */
 export function enter(game: Game, now: number, deep = false): Game | null {
@@ -648,6 +653,7 @@ export const duoReady = (game: Game, now: number) =>
 /** Cobra una pelea de a dos que terminó, una sola vez aunque la vean varias sesiones. */
 export function cashDuo(game: Game, id: number, won: boolean, now: number, random: () => number = Math.random): { game: Game; coins: number } | null {
   if (id <= game.duo) return null
+  if (won && !keyHeld(game, now)) return { coins: 0, game: { ...game, duo: id } }
   const coins = won ? between(DUO.coins, random) : 0
   const after = { ...rest(game, 'calabozo', now), duo: id, key: keyLeft(game, now), coins: game.coins + coins, life: won ? game.life : 1 }
   return { coins, game: won ? passed(after, 9) : after }
@@ -1001,6 +1007,7 @@ const candyCoins = (area: number) => 1000 * area ** 3
 function cashCandy(game: Game, past: PastParty, now: number, random: () => number): { game: Game; coins: number } | null {
   if (past.id <= game.party) return null
   const x = xmasOf(game, now)
+  if (past.won && x && !x.key) return { coins: 0, game: { ...game, party: past.id } }
   const coins = past.won ? candyCoins(game.area) / (past.solo ? 2 : 1) : 0
   const after = { ...game, party: past.id, life: past.won ? Math.max(1, past.life) : 1, coins: game.coins + coins }
   if (!past.won) return { coins, game: after }
@@ -1027,6 +1034,7 @@ export function cashParty(game: Game, past: PastParty, now: number, random: () =
   if (past.dungeon === CANDY) return cashCandy(game, past, now, random)
   const dungeon = dungeonOf(past.dungeon)
   if (past.id <= game.party || !dungeon) return null
+  if (past.won && !isAbyssal(past.dungeon) && !keyHeld(game, now)) return { coins: 0, game: { ...game, party: past.id } }
   const coins = past.won ? between(dungeon.coins, random) : 0
   const after = { ...rest(game, 'calabozo', now), party: past.id, key: isAbyssal(past.dungeon) ? game.key : keyLeft(game, now), coins: game.coins + coins, life: past.won ? Math.max(1, past.life) : 1 }
   return { coins, game: past.won ? seek(passed(after, past.dungeon), past.dungeon < 9 ? [['maestra', 0, 0.25]] : [], random) : after }

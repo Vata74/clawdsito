@@ -101,6 +101,8 @@ async function playerMe(id: number): Promise<Me> {
   const account = one(p.accounts)
   return { account: account.id, device: 0, version: account.version, game: asGame(account.game), player: p, closed: true }
 }
+/** Lo que le regalaron en el último día. */
+const gotIn = (game: Game) => game.got.filter(g => g.at > Date.now() - 86_400_000)
 const inBond = (id: number) => `low.eq.${id},high.eq.${id}`
 /** Hasta cuándo dura cada mejora que alguien pagó para todos. */
 const worldNow = async () => Object.fromEntries((ok(await db.from('boons').select('kind,until').gt('until', new Date().toISOString())) as { kind: string; until: string }[]).map(b => [b.kind, Date.parse(b.until)]))
@@ -171,6 +173,7 @@ async function keepFirst(table: 'fights' | 'duels' | 'dice' | 'parties', made: {
   const older = ok(await (table === 'parties' ? all.contains('players', [who]) : all.or(table === 'fights' ? mine(who) : inDuel(who))).limit(1))!
   if (older.length) ok(await db.from(table).update({ status: 'cancelada' }).match({ id, status: 'espera' }).select('id'))
 }
+const isResting = async (id: number) => ok(await db.from('duels').select('id').or(inDuel(id)).eq('status', 'fin').gt('updated_at', new Date(Date.now() - DUEL_WAIT).toISOString()).limit(1))!.length > 0
 /** Un duelo que nadie contestó vence; el que no eligió arma a tiempo pega 1. */
 async function lateDuel(d: Duel | null) {
   const age = d ? Date.now() - Date.parse(d.updated_at) : 0
@@ -323,6 +326,12 @@ const pastBoss = (b: Boss, id: number) => ({ id: b.id, share: (b.hits[id] ?? 0) 
 const bossView = (b: Boss | null, id: number, now: number): BossView | null => b && { n: b.n, hp: b.hp, max: b.max, mine: b.hits[id] ?? 0, people: b.players.length, back: bossBack(b, now) }
 const beatenBosses = async (id: number, after: number) => ok(await db.from('bosses').select('*').contains('players', [id]).not('beaten_at', 'is', null).gt('id', after).eq('season', seasonOf(Date.now())).order('id').limit(10)) as Boss[]
 
+async function leaveLobby(party: number, id: number) {
+  for (let i = 0; i < 6; i++) {
+    const p = ok(await db.from('parties').select('*').match({ id: party, status: 'espera' }).maybeSingle()) as Group | null
+    if (!p || (await saveParty(p, { players: p.players.filter(x => x !== id) }))) return
+  }
+}
 async function quitParty(id: number) {
   for (let i = 0; i < 4; i++) {
     const p = await openParty(id)
@@ -426,10 +435,10 @@ async function view(me: Me, body: any = {}) {
     bossOver: bossOver.map(b => ({ id: b.id, n: b.n, ...cashBoss({ ...newGame(), area: me.game.area }, pastBoss(b, id), now), game: undefined })), me: id, nick, mates: (people as any[]).find(p => p.id === id)?.mates ?? 1, group: { name: 'Amigos' },
     asks: bonds.filter(b => !b.accepted).map(b => ({ id: otherIn(b), nick: (asking as any[]).find(p => p.id === otherIn(b))?.nick ?? '', mine: b.asked_by === id })),
     players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, friend: friends.has(p.id), nick: p.nick, wed: p.id === id ? '' : wedIn(p.id), doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
-    ended: last ? { id: last.id, won: last.status === 'gana', other: last.attacker === id ? last.defender : last.attacker, text: last.state.text, space: isSpace(last.state) ? { level: last.state.level, ...(last.status === 'gana' ? spacePrize(last.state.level, false) : { capsules: 0, gold: 0, epic: 0 }) } : null, coins: !isSpace(last.state) && last.status === 'gana' ? cashDuo(newGame(), last.id, true, now, luck(last.id, id))!.coins : 0 } : null,
+    ended: last ? { id: last.id, won: last.status === 'gana', other: last.attacker === id ? last.defender : last.attacker, text: last.state.text, space: isSpace(last.state) ? { level: last.state.level, ...(last.status === 'gana' ? spacePrize(last.state.level, false) : { capsules: 0, gold: 0, epic: 0 }) } : null, coins: !isSpace(last.state) && last.status === 'gana' ? cashDuo({ ...newGame(), key: true }, last.id, true, now, luck(last.id, id))!.coins : 0 } : null,
     party: party && partyView(party, players, id),
     lobbies: (lobbies as Group[]).map(p => partyView(p, players, id)),
-    parties: (parties as Group[]).map(p => { const past = pastParty(p, id); return { ...past, coins: cashParty({ ...newGame(), area: me.game.area }, past, now, luck(p.id, id))?.coins ?? 0 } }),
+    parties: (parties as Group[]).map(p => { const past = pastParty(p, id); return { ...past, coins: cashParty({ ...newGame(), area: me.game.area, key: true }, past, now, luck(p.id, id))?.coins ?? 0 } }),
     duel: duel ? {
       id: duel.id, status: duel.status, mine: duel.host === id, other: duel.host === id ? duel.guest : duel.host, weapons: duel.status === 'pelea' ? duel.state.weapons : [],
       picked: duel.state.picks[id] ?? '', chosen: !!duel.state.picks[duel.host === id ? duel.guest : duel.host], left: Math.max(0, Date.parse(duel.updated_at) + DUEL_PICK - now),
@@ -633,12 +642,16 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     const host: Me = { account: account.id, device: 0, version: account.version, game: asGame(account.game), player: p, closed: true }
     if (me.game.coins < open.bet) refuse('No te alcanzan las monedas.')
     if (host.game.coins < open.bet) { await close({ status: 'cancelada' }); refuse(`A ${p.nick} ya no le alcanzan las monedas.`) }
+    // los dos ponen lo apostado antes de tirar: así nadie lo gasta mientras tanto para no pagar
+    const pays = (who: Me) => change(who, game => { const paid = spend(game, open.bet); return paid && { game: paid } })
+    const gets = (who: Me, n: number) => change(who, game => ({ game: { ...game, coins: game.coins + n } }))
+    if (!(await pays(me))) refuse('No te alcanzan las monedas.')
+    if (!(await pays(host))) { await gets(me, open.bet); await close({ status: 'cancelada' }); refuse(`A ${p.nick} ya no le alcanzan las monedas.`) }
     const [a, b] = rollOff(secretLuck)
     const won = a[0]! + a[1]! > b[0]! + b[1]!
-    if (!(await close({ status: 'fin', rolls: { host: a, guest: b } }))) return view(me, body)
-    const [winner, loser] = won ? [host, me] : [me, host]
-    // primero paga el que perdió: así nunca aparecen monedas de la nada
-    if (await change(loser, game => { const paid = spend(game, open.bet); return paid && { game: paid } })) await change(winner, game => ({ game: { ...game, coins: game.coins + open.bet } }))
+    // ya se habían tirado desde otro dispositivo, o se cancelaron: vuelve lo de cada uno
+    if (await close({ status: 'fin', rolls: { host: a, guest: b } })) await gets(won ? host : me, 2 * open.bet)
+    else { await gets(me, open.bet); await gets(host, open.bet) }
     return view(me, body)
   },
   /** Una mejora para todos los que juegan. Si ya hay una igual, se alarga. */
@@ -906,7 +919,11 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
       if (!p) return refuse('Ese grupo ya no está.')
       if (p.dungeon !== CANDY && p.dungeon !== (isAbyssal(p.dungeon) ? ABYSS + me.game.here - 15 : me.game.area - 1)) refuse('Tienen que estar todos en la misma área.')
       if (p.players.length >= mostIn(p.dungeon)) refuse('Ese grupo ya está completo.')
-      if (await saveParty(p, { players: [...p.players, my.id], invited: p.invited.filter(x => x !== my.id) })) break
+      if (!(await saveParty(p, { players: [...p.players, my.id], invited: p.invited.filter(x => x !== my.id) }))) continue
+      // sumarse a dos en el mismo instante: de este se sale
+      const others = ok(await db.from('parties').select('id').contains('players', [my.id]).in('status', ['espera', 'pelea']).neq('id', p.id).limit(1))!
+      if (others.length) await leaveLobby(p.id, my.id)
+      break
     }
     return view(me, body)
   },
@@ -971,9 +988,8 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     const other = await friendOf(me, body.other)
     if (await lateDuel(await openDuel(my.id))) refuse('Ya tenés un duelo abierto.')
     if (await lateDuel(await openDuel(other.id))) refuse(`${other.nick} ya tiene un duelo abierto.`)
-    const recent = new Date(Date.now() - DUEL_WAIT).toISOString()
-    for (const [id, text] of [[my.id, 'Todavía estás descansando del último duelo.'], [other.id, `${other.nick} todavía descansa del último duelo.`]] as const)
-      if (ok(await db.from('duels').select('id').or(inDuel(id)).eq('status', 'fin').gt('updated_at', recent).limit(1))!.length) refuse(text)
+    if (await isResting(my.id)) refuse('Todavía estás descansando del último duelo.')
+    if (await isResting(other.id)) refuse(`${other.nick} todavía descansa del último duelo.`)
     await keepFirst('duels', ok(await db.from('duels').insert({ group_id: my.group_id, host: my.id, guest: other.id, state: { weapons: drawWeapons(), picks: {} } }).select('id')), my.id)
     return view(me, body)
   },
@@ -982,6 +998,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     const my = inGroup(me)
     const d = await lateDuel(await openDuel(my.id))
     if (d?.status !== 'espera' || d.host === my.id) return refuse('No hay ningún duelo para aceptar.')
+    if ((await isResting(d.host)) || (await isResting(d.guest))) { await saveDuel(d, { status: 'cancelada' }); refuse('Uno de los dos todavía descansa del último duelo.') }
     await saveDuel(d, { status: 'pelea' })
     return view(me, body)
   },
@@ -1019,10 +1036,22 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
       const value = worthOf(what, n)
       const today = ok(await db.from('gifts').select('value').eq('taker', other.id).gt('created_at', new Date(Date.now() - 86_400_000).toISOString()))!
       const left = giftCap(other.game.area) - today.reduce((sum: number, g: any) => sum + g.value, 0)
-      if (value > left) refuse(`${other.nick} hoy puede recibir hasta ${num(Math.max(0, left))} monedas más, contando el valor de los objetos.`)
+      // el lugar se aparta en la cuenta de quien recibe: así varios regalos a la vez no pasan el tope
+      const taker = await playerMe(other.id)
+      let room = left
+      const kept = await change(taker, game => {
+        const got = gotIn(game)
+        if (got.some(g => g.id === nonce)) return { game }
+        room = Math.min(left, giftCap(game.area) - got.reduce((sum, g) => sum + g.n, 0))
+        return value > room ? null : { game: { ...game, got: [...got, { id: nonce, at: Date.now(), n: value }] } }
+      })
+      if (!kept) refuse(`${other.nick} hoy puede recibir hasta ${num(Math.max(0, room))} monedas más, contando el valor de los objetos.`)
       const gift = { group_id: my.group_id, giver: my.id, taker: other.id, nonce, what, n, value }
       try {
-        if (!(await change(me, game => { const after = giveAway(game, what, n); return after && { game: after } }, gift))) refuse('No tenés eso para regalar.')
+        if (!(await change(me, game => { const after = giveAway(game, what, n); return after && { game: after } }, gift))) {
+          if (!ok(await db.from('gifts').select('id').eq('nonce', nonce).maybeSingle())) await change(taker, game => ({ game: { ...game, got: gotIn(game).filter(g => g.id !== nonce) } }))
+          refuse('No tenés eso para regalar.')
+        }
       } catch (err) {
         if ((err as { code?: string }).code !== '23505') throw err // el mismo pedido llegó dos veces a la vez: ya salió
       }
@@ -1033,6 +1062,8 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
     if ((await settle(me))?.fighting) refuse('Primero hay que terminar la pelea.')
+    // irse borra los duelos, y con ellos el descanso de los dos
+    if (await isResting(my.id)) refuse('Todavía estás descansando de un duelo. Probá más tarde.')
     await quitParty(my.id)
     ok(await db.from('players').delete().eq('id', my.id).select('id'))
     me.player = null

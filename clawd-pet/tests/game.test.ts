@@ -731,6 +731,17 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
 }
 const say = async ($: any, command: string, args = '') => (await $.command.run({ command, args } as never) as any).text as string
 
+test('una llave paga un solo dragón, aunque se gane en dos grupos a la vez', () => {
+  const g = at(1, { key: true, coins: 0 })
+  const past = { id: 4, dungeon: 0, won: true, life: 9, text: '' }
+  const first = cashParty(g, past, NOW, () => 0)!
+  expect([first.coins > 0, first.game.key, first.game.done.calabozo1]).toEqual([true, false, 1])
+  const second = cashParty(first.game, { ...past, id: 5 }, NOW, () => 0)!
+  expect([second.coins, second.game.party, second.game.coins, second.game.done.calabozo1]).toEqual([0, 5, first.game.coins, 1])
+  const duo = cashDuo(at(10, { key: true }), 7, true, NOW, () => 0)!
+  expect([duo.coins > 0, cashDuo(duo.game, 8, true, NOW, () => 0)!.coins]).toEqual([true, 0])
+})
+
 test('una consulta lenta que salió antes de la jugada no la deshace en la pantalla', async ($, on) => {
   const w = world(on, { game: at(2) })
   const s = server(on, w, at(2, { coins: 1000 }))
@@ -1299,7 +1310,7 @@ test('los juguetes se compran una vez, con todos sus colores, y se prueban antes
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 114
+  let build = 115
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })

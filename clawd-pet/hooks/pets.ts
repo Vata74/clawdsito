@@ -100,11 +100,12 @@ export const newPet = (pets: readonly Pet[], kind: PetKind, tier: number, skills
 export const special = (pets: readonly Pet[], kind: PetKind): Pet => newPet(pets, kind, 3, kind === 'conejito' ? { veloz: 1 } : {})
 
 export const tripMs = (p: Pet) => PET.trip - PET.step * (p.skills.veloz ?? 0) * (p.kind === 'conejito' ? 2 : 1)
-/** Salen todas las que están en casa. Alguna puede volver en el acto. */
-export function sendPets(pets: readonly Pet[], way: Way, now: number, shorter: number, random: () => number): Pet[] | null {
-  if (!pets.some(p => !p.back)) return null
+/** Salen todas las que están en casa, o solo la de `id`. Alguna puede volver en el acto. */
+export function sendPets(pets: readonly Pet[], way: Way, now: number, shorter: number, random: () => number, id = 0): Pet[] | null {
+  const stays = (p: Pet) => p.back > 0 || (id > 0 && p.id !== id)
+  if (pets.every(stays)) return null
   const all = has(pets, 'perrovacio') && random() < 0.1
-  return pets.map(p => (p.back ? p : { ...p, way, back: all || (p.skills.viajera && random() < 0.04 * p.skills.viajera) ? now : now + Math.round(tripMs(p) * (1 - shorter)) }))
+  return pets.map(p => (stays(p) ? p : { ...p, way, back: all || (p.skills.viajera && random() < 0.04 * p.skills.viajera) ? now : now + Math.round(tripMs(p) * (1 - shorter)) }))
 }
 export type Haul = { coins: number; items: Items; learned: { skill: Skill; n: number } | null }
 const FISH: readonly Item[] = ['pez', 'dorado']

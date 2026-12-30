@@ -43,7 +43,7 @@ page('mascotas', GRUPO, 'Mascotas', 'huella', 'bosque', () => anim('Waving', { c
     tip('Repartí los gestos: mejorá siempre lo que esté más bajo. Si llegás a 90% antes del quinto, dejala: cada gesto que sobra suma 10% de chance de que venga con una habilidad.'),
     h2('lugar', 'Cuántas entran'), p(`${PET.room}, y una más por cada viaje en el tiempo, hasta ${PET.most}. La ${a('onda', 'onda')} suma lugar aparte. Las especiales no ocupan.`),
     h2('paseos', 'Los paseos'),
-    p(`Cada paseo dura ${time(PET.trip)}. Le pedís una cosa y ${pc(PET.aim)} de las veces la hace; si no, hace otra.`),
+    p(`Cada paseo dura ${time(PET.trip)}. Las podés mandar todas juntas o, abriendo una con Ver, a cada una a lo suyo. Le pedís una cosa y ${pc(PET.aim)} de las veces la hace; si no, hace otra.`),
     table(['Pedido', 'Qué trae'], [['Cavar', '40 monedas por el área al cubo, y la mitad más por cada rango'], ['Buscar', 'Materiales de tu área, por un valor parecido'], ['Aprender', 'Sube una habilidad que ya tenga']]),
     p('En cualquiera de los tres puede volver además con una caja.'),
     h2('habilidades', 'Las habilidades'),

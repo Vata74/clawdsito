@@ -43,7 +43,7 @@ page('vida-y-ataque', GRUPO, 'Vida, ataque y nivel', 'corazon', 'desierto', () =
       `<b>Entrenar</b>: desde el área 2, unos 150 y 400 más por cada área que pasaste.`,
       `<b>Misiones</b>: 14% de lo que pide tu nivel. Son la forma más pareja de subir.`,
       `<b>Cultivar</b>: 20 por el área al cuadrado.`,
-      `<b>Que Claude te conteste</b>: 5 por el área al cuadrado, por cada respuesta.`,
+      `<b>Que Claude te conteste</b>: 5 por el área al cuadrado. Si la tarea es grande vale más: lo mismo otra vez por cada ${n(G.game.SAID.per)} tokens que Claude escriba, hasta ${G.game.SAID.most} veces. Por día suma como mucho ${G.game.SAID.day} de las chicas.`,
     ),
     h2('caer', 'Si Clawd cae'),
     p(`Pierde un nivel (nunca baja de 1), la experiencia que llevaba y lo de esa pelea. Se levanta con la vida llena. Con un ${a('caballo', 'caballo')} de rango ${G.horse.HORSE.saves} o más, el caballo lo saca: queda con 1 de vida y no pierde el nivel.`),

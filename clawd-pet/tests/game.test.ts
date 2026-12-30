@@ -1251,7 +1251,7 @@ test('los juguetes se compran una vez, con todos sus colores, y se prueban antes
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 106
+  let build = 107
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -2405,9 +2405,38 @@ test('mascotas y gremio en el menú', async ($, on) => {
   await bag.unmount()
 })
 
+test('cada respuesta de Claude vale por lo que escribió, con tope por día', () => {
+  const g = at(3, { level: 90, xp: 0 })
+  const gain = (game: Game, args: Record<string, unknown>, now = NOW) => play(game, 'respuesta', args, now)
+  const worth = (args: Record<string, unknown>) => gain(g, args)!.game.xp - g.xp
+  expect([worth({}), worth({ words: 0 }), worth({ words: 'mucho' }), worth({ words: -9 }), worth({ words: 1_500 })]).toEqual([45, 45, 45, 45, 45])
+  expect([worth({ words: 5_000 }), worth({ words: 20_000 }), worth({ words: 30_000 }), worth({ words: 1e9 })]).toEqual([113, 450, 675, 675])
+  // una grande cuenta aunque otra sesión haya terminado recién; una chica, no
+  const once = gain(g, {})!.game
+  expect(gain(once, { words: 20_000 }, NOW + 1_000)).toBeDefined()
+  expect(gain(once, { words: 100 }, NOW + 1_000)).toBe(null)
+  let day = g
+  let times = 0
+  for (let next = gain(day, { words: 1e6 }); next; next = gain(day, { words: 1e6 }, NOW + times)) { day = next.game; times++ }
+  expect([times, day.said.n]).toEqual([27, 400])
+  expect(gain(day, { words: 1e6 }, NOW + 24 * 3_600_000)).toBeDefined()
+  expect(asGame(JSON.parse(JSON.stringify(day))).said).toEqual(day.said)
+})
+
+test('cada mascota puede salir sola a lo suyo', () => {
+  const home = at(4, { pets: asPets([{ id: 1, kind: 'conejo', tier: 1, back: 0 }, { id: 2, kind: 'loro', tier: 1, back: 0 }, { id: 3, kind: 'gato', tier: 1, back: 0 }]) })
+  const one = play(home, 'pasear', { way: 'aprender', id: 2 }, NOW)!.game
+  expect(one.pets.map(p => p.back > 0)).toEqual([false, true, false])
+  expect(one.pets[1]!.way).toBe('aprender')
+  for (const id of [2, 9, -1, 0, 'x', 1.5, null]) expect(play(one, 'pasear', { way: 'cavar', id }, NOW)).toBe(null)
+  const all = play(one, 'pasear', { way: 'buscar' }, NOW)!.game
+  expect(all.pets.map(p => p.way)).toEqual(['buscar', 'aprender', 'buscar'])
+  expect(all.pets[1]!.back).toBe(one.pets[1]!.back)
+})
+
 test('las mascotas especiales van aparte de las que ocupan lugar', async ($, on) => {
   const w = world(on)
-  server(on, w, at(4, { pets: asPets([{ id: 1, kind: 'conejo', tier: 1, back: 0 }, { id: 2, kind: 'pinguino', tier: 3, back: 0 }, { id: 3, kind: 'loro', tier: 1, back: 0 }]) }))
+  const s = server(on, w, at(4, { pets: asPets([{ id: 1, kind: 'conejo', tier: 1, back: 0 }, { id: 2, kind: 'pinguino', tier: 3, back: 0 }, { id: 3, kind: 'loro', tier: 1, back: 0 }]) }))
   await boot($)
   await w.clock.advance(100)
   const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
@@ -2418,6 +2447,9 @@ test('las mascotas especiales van aparte de las que ocupan lugar', async ($, on)
   expect(places).toEqual([...places].sort((a, b) => a - b))
   expect(seen.lastIndexOf('Loro (rango 1)') < places[2]!).toBe(true)
   expect(seen).toContain('2 de 6')
+  await bag.press({ key: 'mascota-2' })
+  await bag.press({ key: 'pasear-2-buscar' })
+  expect(s.game.pets.map(p => p.way ?? '')).toEqual(['', 'buscar', ''])
   await bag.unmount()
 })
 

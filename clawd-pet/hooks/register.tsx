@@ -63,7 +63,7 @@ import { addTale, asTales, dayLabel, hourOf, TALES } from './diary.ts'
 import type { Bit, Tale } from './diary.ts'
 import { play } from './play.ts'
 import type { Done } from './play.ts'
-import { BUILD, RELEASED } from './version.ts'
+import { BUILD } from './version.ts'
 import { TRACKS } from './toy-tracks.ts'
 import { ANY_TOY, FIRST_TOY, ownsToy, toyOf, TOYS, toySvg } from './toys.ts'
 import { BOSS, calendarReady, choreAt, CHORES, choresOf, choresReady, daysLeft, JOIN, PRESENTS, seasonOf, starOf, TASKS, taskDone, TREE, treeArt, treeOf, XMAS_SHOP, xmasOf } from './xmas.ts'
@@ -1245,14 +1245,9 @@ let ball: Ball | null = null
 let ballDrawn = 0
 let laneRows = 3 // of the layer the ball is drawn in
 let throws = 0
-/** A version only its maker has: the server does not know its new things yet, so toys are tried here, unpaid. */
-const TESTING = BUILD > RELEASED
-const TRIED = 'prueba-juguetes'
-let tried: { toys: string[]; toy: string } | null = null
-const toyBox = () => (TESTING && account && tried ? tried : game)
 /** What a click drops now, as `voley:2`. */
 function toyNow(): string {
-  const { toys, toy } = toyBox()
+  const { toys, toy } = game
   if (toy !== ANY_TOY) return toy || FIRST_TOY
   const id = pick([FIRST_TOY, ...toys])
   return `${id}:${Math.floor(Math.random() * TOYS[id]!.looks.length)}`
@@ -2030,10 +2025,6 @@ async function savedGame($: Dollar): Promise<Game> {
 }
 async function loadGame($: Dollar) {
   game = await savedGame($)
-  if (TESTING && !tried) {
-    const { toys, toy } = asGame({ ...newGame(), ...((await $.store.get(TRIED).catch(() => null)) as object | null) })
-    tried = { toys, toy }
-  }
 }
 
 /** One request to the server; a string is what to tell when it could not be done. */
@@ -2099,15 +2090,7 @@ function earned($: Dollar, before: Game) {
 
 /** One play, by name (play.ts): the server makes it for an account, this computer without one. Null when it cannot be. */
 /** Buys or picks a toy. */
-async function pickToy($: Dollar, act: 'comprarJuguete' | 'juguete', id: string) {
-  if (!TESTING || !account) return trade($, act, { id })
-  const done = play({ ...game, ...tried, coins: 1e12, epic: 1e6 }, act, { id }, clockNow())
-  if (!done) return null
-  tried = { toys: done.game.toys, toy: done.game.toy }
-  await $.store.set(TRIED, tried).catch(() => {})
-  $.ui.invalidate('ui.render')
-  return done
-}
+const pickToy = ($: Dollar, act: 'comprarJuguete' | 'juguete', id: string) => trade($, act, { id })
 async function trade($: Dollar, act: string, args: Record<string, unknown> = {}): Promise<Done | null> {
   let out: Done | null = null
   playError = ''
@@ -3734,7 +3717,8 @@ async function command($: Dollar, raw: string): Promise<string> {
     return [
       `${nameOf()}  Nv.${game.level}, área ${game.area} (${num(game.xp)} de ${num(needOf(game.level))} de experiencia)`,
       `ánimo ${bar(pet.love)} ${Math.round(pet.love)}%`,
-      `tamaño ${sizeOf()} · ${hdOn() ? 'imágenes' : background ? 'oculto (sesión de fondo)' : 'bloques'} · sonido ${pet.sound ? 'sí' : 'no'}`,
+      ...(bandSurface === 'terminal' ? [`tamaño ${sizeOf()}, ${hdOn() ? 'dibujado con imágenes' : background ? 'oculto (sesión de fondo)' : 'dibujado con bloques'}`] : []),
+      pet.sound ? 'sonido prendido (/clawdsito sound off lo apaga)' : 'sonido apagado (/clawdsito sound on lo prende)',
       `tokens usados con Claude: ${millions(tokensTotal())}`,
       `movimientos: aprendió ${known} de ${total}${at ? ` · a los ${millions(at * TOKENS_PER_LEVEL)} de tokens: ${next.filter(([lv]) => lv === at).map(([, , name]) => name).join(', ')}` : ' · ¡todos!'}`,
     ].join('\n')
@@ -3979,7 +3963,7 @@ export const register: Register = on => {
     await save($)
     if (e.agentId === undefined && e.reason === 'answer') {
       // every answer Claude finishes is a little adventure too
-      const out = await trade($, 'respuesta')
+      const out = await trade($, 'respuesta', { words: e.usage?.output_tokens ?? 0 })
       if (out) leveled($, out.was)
     }
     return next(e)
@@ -4362,7 +4346,7 @@ export const register: Register = on => {
     if (bagTab !== 'taller' && bagTab !== 'mochila') amountOf = ''
     // with an amount being written, a scrolled menu waits: the app gives the field its focus back at every redraw, and that moves the scroll
     const writing = amountOf && `${bagDrops}|${amountOf}|${amountNo.n}|${pressed.n}|${bagTab}|${e.surface}|${e.props.bodyColumns}`
-    const sign = writing && bagRow > 0 ? writing : JSON.stringify([bagDrops, amountOf, e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, tried, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    const sign = writing && bagRow > 0 ? writing : JSON.stringify([bagDrops, amountOf, e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
     if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign && (writing || bagDrawn.until > now)) {
       if (e.surface === 'desktop' && !writing) drawWhenDue(bagDrawn.until)
       return bagDrawn.tree
@@ -5093,7 +5077,7 @@ export const register: Register = on => {
       </Box>
     )
     const toyPart = () => {
-      const box = toyBox()
+      const box = game
       const now = toyOf(box.toy) ?? toyOf(FIRST_TOY)!
       const any = box.toy === ANY_TOY
       const art = (id: string, size: number) => {
@@ -5110,7 +5094,7 @@ export const register: Register = on => {
         const mine = ownsToy(box, id)
         const used = !any && now.id === id
         const [n, coin] = it.epic ? [it.epic, 'epica' as const] : [it.coins ?? 0, 'moneda' as const]
-        const can = (TESTING && account !== '') || (it.epic ? game.epic : game.coins) >= n
+        const can = (it.epic ? game.epic : game.coins) >= n
         return stack2(
           row(art(used ? `${id}:${now.look}` : id, 28), it.label, <Box flexDirection="row" columnGap={1} alignItems="center">
             {button(`probar-${id}`, 'Probar', () => test(used ? `${id}:${now.look}` : id))}
@@ -5124,7 +5108,6 @@ export const register: Register = on => {
       const [balls, rest] = [Object.keys(TOYS).filter(id => TOYS[id]!.kind === 'pelota'), Object.keys(TOYS).filter(id => TOYS[id]!.kind !== 'pelota')]
       return stack2(
         dim('Sale al hacer clic al lado de Clawd. Se compra una vez, con todos sus colores.'),
-        TESTING && account !== '' && dim('Versión de prueba: todavía no se cobra.'),
         box.toys.length > 0 && card(row('dado', 'Al azar', any ? good('✓ En uso') : button('juguete-azar', 'Usar', () => pickToy($, 'juguete', ANY_TOY)), 'Uno distinto cada vez, de los tuyos')),
         title('Pelotas'), card(...balls.map(one)),
         title('Otros juguetes'), card(...rest.map(one)),
@@ -5530,6 +5513,7 @@ export const register: Register = on => {
         dungeon && seen >= game.area && stack2(dim('Para pasar'), card(row('dragon', dungeon.name, null, isSolo(seen - 1) ? `Un tablero, a solas. Nivel ${dungeon.level}, ${num(dungeon.attack)} de ataque y ${num(dungeon.defense)} de defensa` : `Nivel ${dungeon.level}, ${num(dungeon.attack)} de ataque y ${num(dungeon.defense)} de defensa`))),
       )
     }
+    const AWAY = { cavar: 'Cavando', buscar: 'Buscando', aprender: 'Aprendiendo' } as const
     const petPage = () => {
       const { stray } = game
       const pets = [...game.pets].sort((a, b) => scoreOf(b) - scoreOf(a))
@@ -5544,7 +5528,7 @@ export const register: Register = on => {
         const open = petOpen === p.id
         const mates = pets.filter(q => canFuse(p, q))
         const kin = [gift, p.best ? 'Perfecta' : p.up && 'Ascendida', ...marks(p)].filter(Boolean).join(', ')
-        const state = p.back > now ? dim(`Vuelve en ${clock(p.back - now)}`) : p.back ? good('Volvió') : null
+        const state = p.back > now ? dim(`${p.way ? AWAY[p.way] : 'De paseo'}, ${clock(p.back - now)}`) : p.back ? good('Volvió') : null
         return card(
           row(p.kind, `${label} (rango ${p.tier})`, line(state, button(`mascota-${p.id}`, open ? 'Cerrar' : 'Ver', () => { petOpen = open ? 0 : p.id; petLeaving = 0; redraw() })), kin || 'Sin habilidades'),
           open && stack(
@@ -5552,6 +5536,10 @@ export const register: Register = on => {
             p.best ? dim('Perfecta: a veces vuelve con varias mascotas') : p.up && dim(`Ascendida: ${Math.min(100, Math.round(100 * ASCEND.per * p.tier))}% de volver con otra mascota`),
             ...SKILL_NAMES.filter(id => p.skills[id]).map(id => dim(`${SKILLS[id].label} ${MARKS[p.skills[id]! - 1]}: ${SKILLS[id].about(p.skills[id]!)}`)),
             dim(`Puntaje ${num(scoreOf(p))}. Su paseo dura ${clockText(tripMs(p))}`),
+          ),
+          open && !p.back && stack2(
+            <Text size="footnote" weight="semibold">Mandar sola</Text>,
+            grid(3, trips.map(([way, picture, under]) => press(`pasear-${p.id}-${way}`, `Mandar sola: ${TRIPS[way].toLowerCase()}`, () => { petOpen = 0; return goPets($, 'pasear', { way, id: p.id }) }, tile(picture, TRIPS[way], under)))),
           ),
           open && mates.length > 0 && stack2(
             <Text size="footnote" weight="semibold">Fusionar con</Text>,
@@ -5577,7 +5565,7 @@ export const register: Register = on => {
         !stray && common.length === 0 && card(row('gato', 'Todavía no hay ninguna', null, game.area < 2 ? 'Aparecen al entrenar, desde el área 2' : 'Aparecen al contestar bien cuando entrena')),
         petsHome() && callCard(row('huella', 'Volvieron del paseo', button('recibir', 'Recibir', () => goPets($, 'recibir'), true))),
         homely.length > 0 && card(
-          row('huella', 'Mandar de paseo', null, `${homely.length === 1 ? 'Sale una' : `Salen ${homely.length}`}. Casi siempre traen lo que elijas`),
+          row('huella', homely.length === 1 ? 'Mandar de paseo' : `Mandar a las ${homely.length} de paseo`, null, homely.length === 1 ? 'Casi siempre trae lo que elijas' : 'Con Ver, mandás a cada una a lo suyo'),
           grid(3, trips.map(([way, picture, under]) => press(`pasear-${way}`, TRIPS[way], () => goPets($, 'pasear', { way }), tile(picture, TRIPS[way], under)))),
         ),
         ...common.map(one),

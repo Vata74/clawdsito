@@ -4,7 +4,7 @@
  */
 import {
   buyBoost, buyBox, buyKey, buyPotions, buySeed, collect, cook, craft, daily, dealsOf, enchant, enter, farm, FOOD, heal, JOBS, join, learn, open, openPresent, quiz, sell, spend, split, strike,
-  maxLife, buyRing, buyTickets, freeTicket, chored, claimChores, meetMerchant, takeOffer, timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, buyPass, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, turnXp, waitOf, weekly,
+  maxLife, buyRing, buyTickets, freeTicket, chored, claimChores, meetMerchant, takeOffer, timeTravel, travelXp, befriend, freePet, fusePets, meetStray, petContest, soothePet, walkPets, welcomePets, addItems, buyEpic, rested, breed, buyHorse, callEvent, feedHorse, buyPass, race, trainHorse, advance, cashQuest, dropQuest, questDone, takeQuest, buyXmas, calendar, cashTree, dressTree, festive, joinXmas, openXmas, swap, tally, train, trainXp, trip, hearClaude, waitOf, weekly,
 } from './game.ts'
 import { buyTable, cashSuns, cashTeam, megaBox, paddle, rideWave, sip, sunny, takeTurtle, throwParty } from './beach.ts'
 import { isColorSip, isSummer } from './summer.ts'
@@ -54,8 +54,6 @@ const isSlot = (slot: unknown): slot is Slot => slot === 'espada' || slot === 'a
 const isBox = (box: unknown): box is BoxId => ALL_BOXES.includes(box as BoxId)
 export const cleanName = (raw: unknown) => (typeof raw === 'string' ? [...raw.replace(/[<>\p{C}]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, 12).join('').trim() : '')
 const outing = (kind: 'cazar' | 'aventura'): Act => (game, { hard }, now, random) => (game.fight || game.waves || waitOf(game, kind, now) > 0 || (hard === true && !canHard(game, kind)) ? null : trip(game, kind, now, random, { hard: hard === true }))
-/** Entre una respuesta de Claude y otra que cuente. */
-const TURN_GAP = 20_000
 
 /** Lo otro que puede encontrar un trabajador pasado el nivel 100. */
 const ASIDE: Record<Job, [Item, number]> = { talar: ['pez', 8], pescar: ['banana', 3], recoger: ['rubi', 1], minar: ['super', 1] }
@@ -228,7 +226,7 @@ const ACTS: Record<string, Act> = {
   viajar: (game, { area }, now) => some(goTo(game, amount(area), now)),
   diario: (game, _, now) => some(daily(game, now)),
   semanal: (game, _, now) => some(weekly(game, now)),
-  respuesta: (game, _, now) => (Math.abs(now - game.heard) < TURN_GAP ? null : { game: { ...learn(game, turnXp(game)), heard: now } }),
+  respuesta: (game, { words }, now) => some(hearClaude(game, amount(words), now)),
   caballo: (game, _, __, random) => some(buyHorse(game, random)),
   entrenarCaballo: game => some(trainHorse(game)),
   fichaCaballo: game => some(buyPass(game)),
@@ -277,7 +275,8 @@ const ACTS: Record<string, Act> = {
   tareasNavidad: (game, _, now) => claimChores(game, now),
   mimar: (game, { how }, _, random) => (how === 'acariciar' || how === 'alimentar' ? some(soothePet(game, how, random)) : null),
   adoptar: (game, _, __, random) => befriend(game, random),
-  pasear: (game, { way }, now, random) => some(walkPets(game, now, isWay(way) ? way : 'cavar', random)),
+  // un pedido con un `id` que no sirve no manda a todas: no manda a ninguna
+  pasear: (game, { way, id }, now, random) => (id !== undefined && !amount(id) ? null : some(walkPets(game, now, isWay(way) ? way : 'cavar', random, amount(id)))),
   mascotaArbol: (game, _, now) => some(snowPet(game, now)),
   recibir: (game, _, now, random) => welcomePets(game, now, random),
   ascenderMascota: (game, { id }) => some(ascendPet(game, amount(id))),

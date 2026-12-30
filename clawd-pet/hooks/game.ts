@@ -61,14 +61,14 @@ export const JOB_NAMES = Object.keys(JOBS) as Job[]
 export const tierOf = (job: Job, area: number) => JOBS[job].tiers.filter(from => from <= area).length - 1
 
 export type Fight = { dungeon: number; hp: number; max: number; at: number; second: boolean; text: string }
-/** `area`: la última abierta; `here`: donde caza. `life` puede pasar el máximo por un refuerzo. `next`: cuándo se puede volver a cada cosa. `juice`: los jugos que tomó. `duo`, `party`, `dueled` y `gifted`: lo último ya cobrado. `heard`: la última respuesta de Claude que sumó. `dyed`: cuántas veces cambió de color. `hat` sin definir: el que tenía antes de que se guardara acá. */
+/** `area`: la última abierta; `here`: donde caza. `life` puede pasar el máximo por un refuerzo. `next`: cuándo se puede volver a cada cosa. `juice`: los jugos que tomó. `duo`, `party`, `dueled` y `gifted`: lo último ya cobrado. `heard`: la última respuesta de Claude que sumó; `said`: cuántas valieron las de hoy. `dyed`: cuántas veces cambió de color. `hat` sin definir: el que tenía antes de que se guardara acá. */
 /** Un regalo que llegó y todavía no se abrió. */
 export type Present = { id: number; giver: number; what: GiftKind; n: number }
 export type Game = {
   v: 2; coins: number; level: number; xp: number; life: number; area: number; here: number; potions: number; key: boolean
   items: Items; gear: Record<Slot, string>; enchant: Record<Slot, number>; next: Partial<Record<Wait, number>>
   done: Record<string, number>; juice: number; duo: number; party: number; dueled: number; gifted: number; fight: Fight | null
-  quiz: Quiz | null; heard: number; name: string; color: string; hat?: string; hats: string[]; dyed: number; boxes: Present[]; xmas: Xmas | null
+  quiz: Quiz | null; heard: number; said: { day: number; n: number }; name: string; color: string; hat?: string; hats: string[]; dyed: number; boxes: Present[]; xmas: Xmas | null
   quest: Quest | null; streak: number; event: number; horse: Horse | null
   /** La experiencia de cada oficio, las monedas épicas, los escalones de logros ya cobrados, el título puesto, hasta cuándo dura el mega refuerzo y la mano de veintiuno. */
   jobs: Record<string, number>; epic: number; won: Record<string, number>; title: string; mega: number; table: Table | null
@@ -116,7 +116,7 @@ export type Start = { life: number; attack: number; defense: number }
 export type Offer = { give: Item; n: number; get: Item; m: number; until: number }
 export const newGame = (): Game => ({
   v: 2, coins: 250, level: 1, xp: 0, life: 100, area: 1, here: 1, potions: 0, key: false, items: {}, gear: { espada: '', armadura: '' },
-  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0, horse: null,
+  enchant: { espada: 0, armadura: 0 }, next: {}, done: {}, juice: 0, duo: 0, party: 0, dueled: 0, gifted: 0, fight: null, quiz: null, heard: 0, said: { day: 0, n: 0 }, name: '', color: '', hats: [], dyed: 0, boxes: [], xmas: null, quest: null, streak: 0, event: 0, horse: null,
   jobs: {}, epic: 0, won: {}, title: '', mega: 0, table: null, pets: [], stray: null, guild: { week: 0, met: 0 }, cards: {}, parts: {}, travels: 0,
   rings: 0, lotto: asLotto(null), offer: null, bank: null, brews: {}, cool: 0, waves: null, eternal: null, galaxy: null, voids: 0, ascended: false, shared: 0, meet: 0,
   badge: '', backs: [], back: '', dances: [], dance: '', toys: [], toy: '', parties: [], feast: null, summer: null, fair: null, pins: [], mecha: false, rematch: null, odd: null, codes: [], brush: false, world: {}, passes: 0, berries: 0, wishes: 0, last: 0, comeback: null, spent: {}, deck: [], hand: null, rounds: 0, round: 0, flasks: ALCHEMY.flasks, marks: {}, deeds: null, swag: null, start: null, abyss: asAbyss(null), summit: null, board: null, meals: { life: 0, force: 0 },
@@ -148,7 +148,7 @@ export function asGame(raw: unknown): Game {
     next: counts(g.next), done: counts(g.done), juice: Math.min(JUICE.max, count(g.juice)), duo: count(g.duo), party: count(g.party), dueled: count(g.dueled), gifted: count(g.gifted),
     fight: f && count(f.hp) && dungeonOf(count(f.dungeon)) ? { dungeon: count(f.dungeon), hp: count(f.hp), max: Math.max(count(f.hp), count(f.max)), at: count(f.at), second: f.second === true, text: typeof f.text === 'string' ? f.text : '' } : null,
     quiz: g.quiz && typeof g.quiz.ask === 'string' && Array.isArray(g.quiz.options) && typeof g.quiz.answer === 'string' ? { ask: g.quiz.ask, ...(Array.isArray(g.quiz.show) ? { show: g.quiz.show.slice(0, 5).map(String) } : {}), ...(typeof g.quiz.words === 'string' ? { words: g.quiz.words } : {}), options: g.quiz.options.map(String), answer: g.quiz.answer } : null,
-    heard: count(g.heard), name: typeof g.name === 'string' ? [...g.name].slice(0, 12).join('') : '', color: isColor(g.color) ? g.color : '', hats: Array.isArray(g.hats) ? g.hats.filter(isHat) : [], dyed: count(g.dyed),
+    heard: count(g.heard), said: { day: count(g.said?.day), n: count(g.said?.n) }, name: typeof g.name === 'string' ? [...g.name].slice(0, 12).join('') : '', color: isColor(g.color) ? g.color : '', hats: Array.isArray(g.hats) ? g.hats.filter(isHat) : [], dyed: count(g.dyed),
     boxes: Array.isArray(g.boxes) ? g.boxes.filter((b: any) => count(b?.id) && count(b.n) && isGift(b.what)).map((b: any) => ({ id: count(b.id), giver: count(b.giver), what: b.what, n: count(b.n) })) : [],
     xmas: asXmas(g.xmas), quest: asQuest(g.quest), streak: count(g.streak), event: count(g.event), horse: asHorse(g.horse, pastTop({ jobs: counts(g.jobs) }, 'cajero')),
     jobs: counts(g.jobs), epic: count(g.epic), won: counts(g.won), title: titleText(g.title) ? g.title : '', mega: count(g.mega), table: asTable(g.table),
@@ -248,6 +248,16 @@ export function learn(game: Game, xp: number): Game {
 }
 /** Lo que deja cada respuesta de Claude. */
 export const turnXp = (game: Game) => 5 * game.area * game.area
+/** Lo que vale una respuesta según lo que Claude escribió: cada `per` tokens cuenta como una, hasta `most`. `day` es el tope entre todas las de un día, porque el servidor no puede comprobar que hayan pasado. `gap`: entre dos de las chicas. */
+export const SAID = { per: 2_000, most: 15, day: 400, gap: 20_000 } as const
+export function hearClaude(game: Game, words: number, now: number): Game | null {
+  const worth = Math.max(1, Math.min(SAID.most, words / SAID.per))
+  if (worth === 1 && Math.abs(now - game.heard) < SAID.gap) return null
+  const day = dayOf(now)
+  const before = game.said.day === day ? game.said.n : 0
+  const counts = Math.min(worth, SAID.day - before)
+  return counts > 0 ? { ...learn(game, Math.round(turnXp(game) * counts)), heard: now, said: { day, n: Math.ceil(before + counts) } } : null
+}
 
 // --- trabajar ---
 /** El que ascendió usa siempre las mejores herramientas. */
@@ -757,9 +767,9 @@ export function befriend(game: Game, random: () => number): { game: Game; won: b
   const skills = won && random() < skillChance(s.left) ? rollSkill(random) : {}
   return { won, kind: s.kind, skills, game: won ? tally({ ...game, stray: null, pets: [...game.pets, newPet(game.pets, s.kind, s.tier, skills)] }, 'mascota') : { ...game, stray: null } }
 }
-/** Salen todas las que están en casa. */
-export function walkPets(game: Game, now: number, way: Way, random: () => number): Game | null {
-  const pets = sendPets(game.pets, way, now, boostOf(game, 'trip', now), random)
+/** Salen todas las que están en casa, o solo la de `id`. */
+export function walkPets(game: Game, now: number, way: Way, random: () => number, id = 0): Game | null {
+  const pets = sendPets(game.pets, way, now, boostOf(game, 'trip', now), random, id)
   return pets && { ...game, pets }
 }
 type Lesson = { kind: PetKind; skill: Skill; n: number }

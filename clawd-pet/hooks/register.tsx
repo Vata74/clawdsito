@@ -4343,7 +4343,7 @@ export const register: Register = on => {
     bagTimer?.cancel()
     // elsewhere, while something counts down, a redraw a second only as long as the pane is on screen
     bagTimer = e.surface !== 'desktop' && (waits.length || crew?.events.length || crew?.party?.status === 'espera') && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
-    if (bagTab !== 'taller' && bagTab !== 'mochila') amountOf = ''
+    if (bagTab !== 'taller' && bagTab !== 'mochila' && !(bagTab === 'amigos' && giftFor && amountOf === 'regalo')) amountOf = ''
     // with an amount being written, a scrolled menu waits: the app gives the field its focus back at every redraw, and that moves the scroll
     const writing = amountOf && `${bagDrops}|${amountOf}|${amountNo.n}|${pressed.n}|${bagTab}|${e.surface}|${e.props.bodyColumns}`
     const sign = writing && bagRow > 0 ? writing : JSON.stringify([bagDrops, amountOf, e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
@@ -6733,14 +6733,15 @@ export const register: Register = on => {
         const picked = kinds.find(([what]) => what === gift?.what)
         const most = picked ? Math.min(picked[2], Math.floor(cap / worthOf(picked[0], 1))) : 0
         const n = gift ? Math.max(1, Math.min(most, gift.n)) : 0
-        const change = (next: number) => { gift = { what: picked![0], n: Math.max(picked![0] === 'monedas' ? 100 : 1, Math.min(most, next)) }; redraw() }
-        const close = () => { giftFor = 0; gift = null; redraw() }
+        const change = (next: number) => { amountOf = ''; gift = { what: picked![0], n: Math.max(picked![0] === 'monedas' ? 100 : 1, Math.min(most, next)) }; redraw() }
+        const writing = amountOf === 'regalo'
+        const close = () => { giftFor = 0; gift = null; amountOf = ''; redraw() }
         return card(
           <Box flexDirection="row" justifyContent="space-between" alignItems="center">
             <Box flexDirection="row" columnGap={1} alignItems="center">{face(p.hat, p.color, 30)}<Text weight="semibold">{`Regalar a ${p.nick}`}</Text></Box>
             {closer('regalar-cerrar', close)}
           </Box>,
-          kinds.length ? grid(3, kinds.map(([what, name, have]) => press(`dar-${what}`, `${name} (${num(have)})`, () => { gift = { what, n: what === 'monedas' ? 100 : 1 }; redraw() }, tile(what === 'monedas' ? 'moneda' : what, num(have), name, picked?.[0] === what)))) : dim(`No tenés nada que ${p.nick} pueda recibir.`),
+          kinds.length ? grid(3, kinds.map(([what, name, have]) => press(`dar-${what}`, `${name} (${num(have)})`, () => { amountOf = ''; gift = { what, n: what === 'monedas' ? 100 : 1 }; redraw() }, tile(what === 'monedas' ? 'moneda' : what, num(have), name, picked?.[0] === what)))) : dim(`No tenés nada que ${p.nick} pueda recibir.`),
           picked && (
             <Box flexDirection="row" justifyContent="space-between" alignItems="center">
               <Box flexDirection="row" columnGap={1} alignItems="center">
@@ -6748,10 +6749,19 @@ export const register: Register = on => {
                 <Text weight="bold" tabular>{num(n)}</Text>
                 {button('dar-mas', '+', () => change(n + giftStep(picked[0], n)))}
                 {button('dar-todo', 'Todo', () => change(most))}
+                {button('dar-elegir', writing ? 'Cerrar' : 'Elegir', () => { amountOf = writing ? '' : 'regalo'; amountNo.text = ''; redraw() })}
               </Box>
               {picked[0] !== 'monedas' && dim(`Vale ${num(worthOf(picked[0], n))}`)}
             </Box>
           ),
+          picked && writing && <Input key={amountNo.n ? `dar-n~${amountNo.n}` : 'dar-n'} label="Cantidad: " placeholder={`Hasta ${num(most)}`} submitLabel="listo" onSubmit={(value: string) => {
+            const wanted = Number(value.replace(/[^\d]/g, ''))
+            const least = picked[0] === 'monedas' ? 100 : 1
+            if (wanted >= least && wanted <= most) return change(wanted)
+            amountNo = { n: amountNo.n + 1, text: wanted > most ? `Se puede hasta ${num(most)}` : `Desde ${num(least)}` }
+            redraw()
+          }} />,
+          picked && writing && amountNo.text && warn(amountNo.text),
           picked && line(button('dar-si', `Regalar ${giftText(picked[0], n)}`, async () => { const text = await goGift($, p.id, picked[0], n); close(); tell($, text) }, true)),
           kinds.length > 0 && dim(`Puede recibir ${num(cap)} monedas por día`),
         )
@@ -6775,7 +6785,7 @@ export const register: Register = on => {
         const deeds = [
           !crew!.duel && (rest ? tile('pelea', 'Duelo', `En ${clock(rest)}`) : press(`duelo-${p.id}`, 'Duelo', async () => { duelOver = null; const error = await readCrew($, 'duelo', { other: p.id }); if (!error) { friendOn = 0; redraw() } }, tile('pelea', 'Duelo', 'Desafiar'))),
           !crew!.dice && press(`dados-${p.id}`, 'Dados', () => { diceFor = diceFor === p.id ? 0 : p.id; redraw() }, tile('dado', 'Dados', 'Apostar', diceFor === p.id)),
-          press(`regalar-${p.id}`, 'Regalar', () => { giftFor = p.id; gift = null; redraw() }, tile('regalo', 'Regalar', 'Elegir qué')),
+          press(`regalar-${p.id}`, 'Regalar', () => { giftFor = p.id; gift = null; amountOf = ''; redraw() }, tile('regalo', 'Regalar', 'Elegir qué')),
           canInvite(p) && press(`invitar-${p.id}`, 'Invitar al grupo', async () => { const error = await invite(p); if (!error) { friendOn = 0; redraw() } }, tile('dragon', 'Invitar', crew!.party ? 'A tu grupo' : 'Al dragón')),
           p.wed === 'si' ? press(`casados-${p.id}`, 'Tu pareja', () => { wedFor = p.id; redraw() }, tile('anillo', 'Tu pareja', 'Cazan juntos', true))
             : p.wed === 'pedido' ? press(`casados-${p.id}`, 'Pedido de casamiento', () => { wedFor = p.id; redraw() }, tile('anillo', 'Casamiento', 'Sin respuesta'))
@@ -6789,7 +6799,7 @@ export const register: Register = on => {
         return (
           <Box flexDirection="column" rowGap={1}>
             <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-              {press('volver-amigos', 'Volver a Amigos', () => { friendOn = giftFor = dropFor = 0; gift = null; redraw() }, <Box flexDirection="row" columnGap={1} alignItems="center" paddingX="xs" paddingY="xs">{e.surface === 'desktop' && mark('M8 1.5L3.5 6L8 10.5')}<Text size="footnote">Amigos</Text></Box>)}
+              {press('volver-amigos', 'Volver a Amigos', () => { friendOn = giftFor = dropFor = 0; gift = null; amountOf = ''; redraw() }, <Box flexDirection="row" columnGap={1} alignItems="center" paddingX="xs" paddingY="xs">{e.surface === 'desktop' && mark('M8 1.5L3.5 6L8 10.5')}<Text size="footnote">Amigos</Text></Box>)}
               {status(p)}
             </Box>
             {giftFor !== p.id && crew!.duel && duelCard()}

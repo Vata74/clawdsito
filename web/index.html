@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Clawdsito</title>
+<meta name="description" content="El juego de Clawd, para seguir tu partida desde el celu.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#151b33">
+<meta name="color-scheme" content="dark">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/clawd.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icono-180.png">
+<link rel="stylesheet" href="/estilo.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body data-pantalla="cargando">
+<main id="puerta">
+  <div class="escena"><span class="bailando" role="img" aria-label="Clawd bailando"></span></div>
+  <section id="empezar">
+    <h1>Clawdsito</h1>
+    <p>Tu misma partida, ahora desde el celu.</p>
+    <button id="entrar" class="button fuerte grande" type="button">Entrar con Google</button>
+    <p class="nota">Google solo confirma que sos vos: no nos dice tu nombre ni tu email.</p>
+  </section>
+  <section id="codigo" hidden>
+    <h1>Tu código</h1>
+    <p id="letras" aria-live="polite"></p>
+    <p>Abrí la página de Google, pegalo ahí y volvé.</p>
+    <button id="abrir" class="button fuerte grande" type="button">Copiar y abrir Google</button>
+    <button id="cancelar" class="button" type="button">Cancelar</button>
+    <p class="nota">Escribilo solo si lo pediste vos recién, en esta página.</p>
+  </section>
+  <p id="error" role="alert"></p>
+</main>
+<div id="juego">
+  <div id="franja"></div>
+  <div id="panel"></div>
+  <footer><button id="salir" class="button" type="button">Cerrar sesión</button></footer>
+</div>
+<div id="avisos" aria-live="polite"><div id="noticias"></div></div>
+<noscript>Para jugar hace falta JavaScript.</noscript>
+</body>
+</html>

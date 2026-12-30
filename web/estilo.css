@@ -1,0 +1,70 @@
+:root {
+  --fondo: #151b33; --hoja: #1c2446; --text: #e8ebf5; --tenue: #a4aecb; --promptBorder: #303a63; --userMessageBackgroundHover: #28325c;
+  --success: #7fd1a8; --error: #ff8f78; --warning: #f0c25a; --subtle: #a4aecb; --inactive: #a4aecb; --clawd: #d97757;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--fondo); -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100dvh; color: var(--text); font: 400 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--clawd); outline-offset: 2px; }
+body:not([data-pantalla='entrar']) #puerta, body:not([data-pantalla='jugar']) #juego { display: none; }
+
+/* lo que dibuja el plugin */
+.box { min-width: 0; min-height: 0; flex-shrink: 1; }
+.text { overflow-wrap: break-word; white-space: pre-wrap; }
+.corta { display: block; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.text .corta, .corta .text { white-space: inherit; }
+.svg { display: block; flex-shrink: 0; max-width: 100%; object-fit: contain; user-select: none; -webkit-user-select: none; }
+.link { color: #9cc7f0; text-underline-offset: .18em; }
+.client { position: relative; min-width: 0; }
+.pieza-reloj { display: block; }
+.pieza-touch { cursor: pointer; }
+.pieza-mezcla { touch-action: none; min-height: 108px; }
+.pieza-mezcla > .box > .box { height: 34px !important; }
+.button { min-height: 36px; padding: 6px 13px; border: 1px solid var(--promptBorder); border-radius: 9px; background: var(--hoja); font-size: 14px; font-weight: 500; line-height: 1.25; cursor: pointer; touch-action: manipulation; }
+.button:active { background: var(--userMessageBackgroundHover); }
+.button:disabled { opacity: .6; cursor: default; }
+.fuerte { background: var(--clawd); border-color: var(--clawd); color: #21110b; font-weight: 600; }
+.fuerte:active { background: #c4674a; }
+.liso { display: block; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: inherit; text-align: inherit; }
+
+.liso:active { background: none; }
+.liso:active > .box { background-color: var(--userMessageBackgroundHover) !important; }
+.input { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.input label { flex: 1 1 11rem; display: grid; gap: 4px; font-size: 13px; color: var(--tenue); }
+.input input { width: 100%; min-height: 40px; padding: 6px 11px; border: 1px solid var(--promptBorder); border-radius: 9px; background: #10152a; color: var(--text); font-size: 16px; }
+.input .button { min-height: 40px; }
+@media (hover: hover) {
+  .button:not(.liso):not(.fuerte):hover { background: var(--userMessageBackgroundHover); }
+  .fuerte:hover { background: #e58968; }
+  .liso:hover > .box { background-color: var(--userMessageBackgroundHover) !important; }
+}
+
+/* el juego */
+#juego { max-width: 34rem; margin: 0 auto; padding: 0 max(4px, env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left)); }
+#franja { position: sticky; top: 0; z-index: 5; padding-top: calc(8px + env(safe-area-inset-top)); background: var(--fondo); border-bottom: 1px solid var(--promptBorder); overflow: hidden; }
+#franja > .box { padding: 0 8px; }
+#franja > .box:last-child { padding: 0; }
+#franja .corta { flex: 1 1 auto; min-width: 0; font-size: 13px; }
+#franja .corta + .box { flex: none; }
+#panel { padding-top: 14px; }
+footer { display: flex; justify-content: center; padding: 28px 8px 0; }
+#avisos { position: fixed; z-index: 9; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); display: grid; gap: 8px; justify-items: center; pointer-events: none; }
+#noticias { display: contents; }
+#avisos p, #noticias .text { margin: 0; max-width: 30rem; padding: 10px 14px; border: 1px solid var(--promptBorder); border-radius: 10px; background: var(--hoja); font-size: 14px; color: var(--text) !important; }
+
+/* la entrada */
+#puerta { min-height: 100dvh; display: flex; flex-direction: column; }
+.escena { height: 44dvh; min-height: 220px; background: #151b33 url(/noche.svg) center bottom / cover no-repeat; image-rendering: pixelated; display: flex; justify-content: center; align-items: flex-end; }
+#puerta section { width: 100%; max-width: 25rem; margin: 0 auto; padding: 26px 24px 0; display: grid; gap: 14px; }
+#puerta h1 { margin: 0; font-size: 28px; line-height: 1.15; font-weight: 700; text-wrap: balance; }
+#puerta p { margin: 0; }
+#puerta .nota { font-size: 13px; color: var(--tenue); }
+.grande { min-height: 50px; font-size: 16px; }
+#letras { font-size: 34px; font-weight: 700; letter-spacing: .06em; color: var(--clawd); user-select: all; -webkit-user-select: all; }
+#error { max-width: 25rem; margin: 14px auto 0 !important; padding: 0 24px 24px; width: 100%; color: var(--error); }
+.bailando { width: 192px; height: 160px; margin-bottom: 10px; background: url(/bailando.png) 0 0 / 7680px 160px no-repeat; animation: bailar 3.33s steps(40) infinite; }
+@keyframes bailar { to { background-position-x: -7680px; } }
+@media (prefers-reduced-motion: reduce) { .bailando { animation: none; } }

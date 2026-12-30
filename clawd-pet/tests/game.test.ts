@@ -1251,7 +1251,7 @@ test('los juguetes se compran una vez, con todos sus colores, y se prueban antes
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 107
+  let build = 108
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1431,6 +1431,17 @@ test('regalos: salen una sola vez aunque se corte, no salen si no se puede, y se
   await bag.press({ key: 'dar-todo' })
   await bag.press({ key: 'dar-menos' })
   expect(JSON.stringify(await bag.drawn())).toMatch(/Regalar 2\.750 monedas/)
+  // la cantidad también se escribe: nada sale hasta confirmar
+  await bag.press({ key: 'dar-tronco' })
+  await bag.press({ key: 'dar-elegir' })
+  await bag.input({ key: 'dar-n', text: '99' })
+  expect(await bag.find({ type: 'Text', text: /^Se puede hasta 11$/ })).toBeDefined()
+  await bag.input({ key: 'dar-n~1', text: '7' })
+  expect(await bag.find({ type: 'Input' })).toBeUndefined()
+  expect(w.game().items.tronco).toBe(11)
+  await bag.press({ key: 'dar-si' })
+  expect(w.game().items.tronco).toBe(4)
+  await bag.press({ key: 'regalar-2' })
   await bag.press({ key: 'regalar-cerrar' })
   expect(w.game().coins).toBe(3750)
   await bag.unmount()

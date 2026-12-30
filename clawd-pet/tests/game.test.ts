@@ -1167,7 +1167,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 97
+  let build = 98
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -3133,6 +3133,7 @@ test('casarse, cazar en pareja y las pantallas nuevas', async ($, on) => {
 
 test('el taller compara el total de verdad, y convierte y cambia la cantidad que se escriba', async ($, on) => {
   const w = world(on)
+  on('ui.scroll', async () => ({}))
   const s = server(on, w, at(3, { level: 10, gear: { espada: 'pez', armadura: 'lobo' }, enchant: { espada: 8, armadura: 0 }, items: { epico: 101, tronco: 152, manzana: 7 } }))
   await boot($)
   await w.clock.advance(100)
@@ -3145,14 +3146,27 @@ test('el taller compara el total de verdad, y convierte y cambia la cantidad que
   await saw(/^Con encantamiento: ahora 44, la nueva arranca en 53$/)
   await saw(/^30 de defensa$/)
   await saw(/^Pasa de 30 a 36 de defensa$/)
-  const some = async (key: string, text: string) => { await bag.press({ key: `${key}-elegir` }); await bag.input({ key: `${key}-n`, text }) }
+  const some = async (key: string, text: string) => { await bag.press({ key: `${key}-elegir` }); const field = (await bag.findAll({ type: 'Input' })).find((i: any) => i.key.split('~')[0] === `${key}-n`); expect(field.props.autoFocus).toBeUndefined(); await bag.input({ key: field.key, text }) }
   await some('desarmar-epico', '11')
   expect([s.game.items.epico, s.game.items.tronco]).toEqual([90, 372])
   await some('cambiar-tronco-manzana', '43')
   expect([s.game.items.tronco, s.game.items.manzana]).toEqual([243, 50])
   // de más no hace nada, y el campo sigue abierto
   await some('desarmar-epico', '500')
-  expect([s.game.items.epico, !!(await bag.find({ type: 'Input', key: 'desarmar-epico-n' }))]).toEqual([90, true])
+  expect(s.game.items.epico).toBe(90)
+  await saw(/^Alcanza para 90$/)
+  // scrolleado y escribiendo, nada redibuja el menú
+  await ($ as any).ui.scroll({ component: 'Pane', requestId: BAG.requestId, offset: 6, by: 6, bodyRows: 30, contentRows: 80, origin: { kind: 'person' } })
+  await bag.press({ key: 'ver-taller' })
+  const before = JSON.stringify(await bag.drawn())
+  for (let i = 0; i < 10; i++) await w.clock.advance(30_000)
+  expect(JSON.stringify(await bag.drawn()) === before).toBe(true)
+  // y al volver a dibujarse, ningún botón conserva la clave: el foco del clic derecho no vuelve
+  const keys = async () => (await bag.findAll({ type: 'Button' })).map((b: any) => b.key)
+  const old = await keys()
+  await bag.press({ key: 'desarmar-epico-elegir' })
+  const fresh = await keys()
+  expect(fresh.filter((k: string) => old.includes(k))).toEqual([])
   await bag.unmount()
 })
 

@@ -1954,6 +1954,7 @@ let bagTimer: Timer | undefined
  * it is, only what matters redraws it: not Clawd's next move (out of sight up there), nor a clock's next second.
  */
 let bagRow = 0
+let bagDraws = 0
 let bagDrawn: { sign: string; tree: RenderElement; until: number } | null = null // `until`: when the first thing it counts down to is due
 const RESTLESS = new Set(['xp', 'ago', 'left', 'duelWait', 'doing', 'next', 'heard', 'giant'])
 /** Of the friends, what is worth redrawing a scrolled menu for: who they are and what waits, not how they are doing. */
@@ -2430,6 +2431,7 @@ let crewSeenAt = 0 // when the friends' tab was last drawn
 let crewMovedAt = 0 // when the shared fight last changed
 let naming = false // the menu's name field is open
 let amountOf = '' // what the menu is asking an amount for: one field open at a time
+let amountNo = { n: 0, text: '' } // the last one it could not take, and why
 const TWIN_PX = 86
 const [TWIN_COLUMNS, TWIN_ROWS] = [10.24, 4.3] // the same, in the panel's cells
 let lookPart: 'color' | 'sombreros' | 'fondo' | 'animacion' | 'insignia' | 'nombre' = 'color'
@@ -4277,15 +4279,21 @@ export const register: Register = on => {
     bagTimer?.cancel()
     // elsewhere, while something counts down, a redraw a second only as long as the pane is on screen
     bagTimer = e.surface !== 'desktop' && (waits.length || crew?.events.length || crew?.party?.status === 'espera') && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
-    const sign = JSON.stringify([e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
-    if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign && bagDrawn.until > now) {
-      if (e.surface === 'desktop') drawWhenDue(bagDrawn.until)
+    if (bagTab !== 'taller' && bagTab !== 'mochila') amountOf = ''
+    // with an amount being written, a scrolled menu waits: the app gives the field its focus back at every redraw, and that moves the scroll
+    const writing = amountOf && `${amountOf}|${amountNo.n}|${pressed.n}|${bagTab}|${e.surface}|${e.props.bodyColumns}`
+    const sign = writing && bagRow > 0 ? writing : JSON.stringify([amountOf, e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign && (writing || bagDrawn.until > now)) {
+      if (e.surface === 'desktop' && !writing) drawWhenDue(bagDrawn.until)
       return bagDrawn.tree
     }
     const { Box, Text, Button, Input, Link, Progress } = $.ui.resolve(e)
     // The app gives the pressed button its focus back at every redraw, and that breaks the wheel. Under
     // another key it is not found, so the focus goes to the panel itself, as when its scroll bar is held.
-    const liveKey = (key: string) => (e.surface !== 'terminal' && pressedAs[key] ? `${key}~${pressedAs[key]}` : key)
+    // A right click focuses a button without pressing it, and tells no one: so while the menu is scrolled every
+    // button takes another key at each drawing.
+    bagDraws++
+    const liveKey = (key: string) => (e.surface === 'terminal' ? key : bagRow > 0 ? `${key}~d${bagDraws}` : pressedAs[key] ? `${key}~${pressedAs[key]}` : key)
     const touch = (key: string, onPress: () => unknown) => async () => {
       pressed = { key, n: pressed.n + 1 }
       pressedAs[key] = pressed.n
@@ -4411,15 +4419,19 @@ export const register: Register = on => {
       const top = row(id, name, line(
         most > 0 && button(key, most > 1 ? '×1' : one, () => trade($, act, { ...args, n: 1 })),
         most > 1 && button(`${key}-todo`, all, () => trade($, act, { ...args, n: most })),
-        most > 1 && button(`${key}-elegir`, open ? 'Cerrar' : 'Elegir', () => { amountOf = open ? '' : key; redraw() }),
+        most > 1 && button(`${key}-elegir`, open ? 'Cerrar' : 'Elegir', () => { amountOf = open ? '' : key; amountNo.text = ''; redraw() }),
       ), under)
-      return !open ? top : stack2(top, <Input key={`${key}-n`} label="Cantidad: " placeholder={`De 1 a ${num(most)}`} submitLabel={one} autoFocus onSubmit={async (value: string) => {
+      // no `autoFocus`: a field that takes the focus by itself moves the scroll
+      return !open ? top : stack2(top, <Input key={amountNo.n ? `${key}-n~${amountNo.n}` : `${key}-n`} label="Cantidad: " placeholder={`De 1 a ${num(most)}`} submitLabel={one} onSubmit={async (value: string) => {
         const n = Number(value.replace(/[^\d]/g, ''))
-        if (n < 1 || n > most) return tell($, n > most ? `Alcanza para ${num(most)}.` : 'Escribí cuántas veces.')
+        if (n < 1 || n > most) {
+          amountNo = { n: amountNo.n + 1, text: n > most ? `Alcanza para ${num(most)}` : 'Escribí un número' }
+          return redraw()
+        }
         amountOf = ''
         await trade($, act, { ...args, n })
         redraw()
-      }} />)
+      }} />, amountNo.text && warn(amountNo.text))
     }
     /** A card that is pressed whole. Only the desktop app draws one: elsewhere, a button with its name. */
     const press = (key: string, label: string, onPress: () => unknown, card: unknown) => e.surface === 'desktop'
@@ -4966,7 +4978,7 @@ export const register: Register = on => {
     const namePart = () => card(
       <Text>{`Se llama ${nameOf()}.`}</Text>,
       line(button('nombre', naming ? 'Cancelar' : 'Cambiar el nombre', () => { naming = !naming; $.ui.invalidate('ui.render') })),
-      naming && <Input key="nombre-nuevo" label="Nombre: " placeholder="Bruno" submitLabel="guardar" autoFocus onSubmit={async (value: string) => { naming = false; await rename($, value); $.ui.invalidate('ui.render') }} />,
+      naming && <Input key="nombre-nuevo" label="Nombre: " placeholder="Bruno" submitLabel="guardar" autoFocus={bagRow === 0 || undefined} onSubmit={async (value: string) => { naming = false; await rename($, value); $.ui.invalidate('ui.render') }} />,
     )
     const backPart = () => card(
       row(face(hatOn() ?? '', colorOn(), 36), 'Sin fondo', game.back ? button('fondo-nada', 'Usar', () => trade($, 'fondo', { id: '' })) : good('✓ En uso')),

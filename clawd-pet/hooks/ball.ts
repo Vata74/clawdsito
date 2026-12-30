@@ -215,3 +215,42 @@ function fireworks(x: number, way: number, from: number, to: number): Spot[] {
     return { x: 0, h: 0, bits }
   })
 }
+
+/** One stretch of going after a toy: wait until a moment (ms from now), or go to a column. */
+export type Leg = { until: number } | { to: number; fast: boolean }
+const LATE = Math.round(240 / BALL_STEP) // it takes Clawd this long to see what the toy does
+const LOSES = 4 // cells it lets the toy get away before going after it again
+/**
+ * How Clawd goes after a toy on its way: always to where it sees it, never to where it will land, which it cannot know.
+ * So it overruns when the toy turns back, and stops under one that hangs in the air. `gone`: how much of the way the toy
+ * has done, in steps. `beside`: where Clawd stands to have a toy at hand. `turn`: what it takes to look the other way.
+ */
+export function pursue(path: readonly Spot[], gone: number, me: { x: number; facing: number; walk: number; run: number; turn: number }, beside: (toy: number, x: number) => number): Leg[] {
+  const legs: Leg[] = []
+  const last = path.length - 1
+  let { x, facing } = me
+  let going: { way: number; fast: boolean } | null = null
+  let busy = 0
+  for (let i = 0; ; i++) {
+    const at = Math.max(0, gone + i - LATE)
+    const goal = beside(path[Math.min(at, last)]!.x, x)
+    const off = goal - x
+    if (i < busy || gone + i < LATE) continue
+    if (going) {
+      x += going.way * Math.min((going.fast ? me.run : me.walk) * BALL_STEP, Math.max(0, off * going.way))
+      const left = (goal - x) * going.way
+      if (left > 0.01 && (going.fast || left <= 2 * LOSES)) continue
+      legs.push({ to: x, fast: going.fast })
+      going = null
+    }
+    const far = goal - x
+    if (at >= last) return Math.abs(far) > 0.01 ? [...legs, { to: goal, fast: Math.abs(far) > 2 * LOSES }] : legs
+    if (Math.abs(far) <= LOSES) continue
+    const way = Math.sign(far)
+    const pace = Math.abs(path[Math.min(at, last)]!.x - path[Math.max(0, Math.min(at, last) - 5)]!.x) / (5 * BALL_STEP)
+    going = { way, fast: Math.abs(far) > 2 * LOSES || pace > me.walk }
+    legs.push({ until: i * BALL_STEP })
+    if (way !== facing) busy = i + Math.ceil(me.turn / BALL_STEP)
+    facing = way
+  }
+}

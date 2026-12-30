@@ -13,7 +13,7 @@ import { ABYSS, CANDY, isAbyssal, leastIn, dungeonOf, mostIn } from './dragons.t
 import { bonusEvery, canGive, DEEP, depthOf, type Gift, GIFTS, isUnsealed, JUMP, needsOf, VOID_WORTH, VOIDS } from './abyss.ts'
 import { answersOf, type BoardMove, catWay, dogWay, isSolo, movesOf, PET_RULES, petPhase, RIDDLES, RULES as SOLO_RULES, SOLO, STEPS } from './boards.ts'
 import { boardSvg, boardText, goalOfBoard } from './boardart.ts'
-import { BALL_STEP, flight, type Throw } from './ball.ts'
+import { pursue, BALL_STEP, flight, type Throw, type Spot } from './ball.ts'
 import { FOOD_NAMES, type FoodId, FOODS } from './kitchen.ts'
 import { ALL_BOXES, type BoxId } from './world.ts'
 import { canCook } from './game.ts'
@@ -1243,7 +1243,8 @@ function stepDone(now: number): boolean {
 }
 
 // --- the ball: a click on the lane drops one, and Clawd runs after it and kicks it a few times ---
-type Ball = Throw & { from: number; to: number; rest: number; still: number; kicks: number; over: number }
+/** `path`, all of its way, since `since`: Clawd is told of it only as it goes. */
+type Ball = Throw & { path: Spot[]; since: number; from: number; to: number; rest: number; still: number; kicks: number; over: number }
 let ball: Ball | null = null
 let ballDrawn = 0
 let laneRows = 3 // of the layer the ball is drawn in
@@ -1275,18 +1276,23 @@ function launch(now: number, how: Omit<Throw, 'n'>, kicks: number) {
   if (!lane || lane[1] - lane[0] < 4) return
   const thrown = { ...how, n: ++throws }
   const path = flight(thrown, ...lane)
-  ball = { ...thrown, from: lane[0], to: lane[1], rest: path.at(-1)!.x, still: now + path.length * BALL_STEP, kicks, over: how.out ? now + (path.length + 3) * BALL_STEP : 0 }
+  ball = { ...thrown, path, since: now, from: lane[0], to: lane[1], rest: path.at(-1)!.x, still: now + path.length * BALL_STEP, kicks, over: how.out ? now + (path.length + 3) * BALL_STEP : 0 }
 }
-/** To the ball's side, wait for it to lie still, and kick it. */
+/** After the ball as it goes, to its side once it lies still, and kick it. */
 function chase(now: number): Step[] {
-  const { rest, still } = ball!
+  const { path, since, still, rest } = ball!
   const [left, right] = bodySpan()
   // where its hands get to it: every move begins with the toy at the same place
   const { move } = toyInPlay()
   const [mid, reach] = [(left + right) / 2, ((TRACKS[move]![0]![0]! - 20) * (right - left)) / 24]
-  const beside = [rest - mid - reach, rest - mid + reach].filter(to => to >= minX && to <= maxX())
-  const to = beside.sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0] ?? Math.max(minX, Math.min(maxX(), rest - right))
-  return [{ clip: or('run', 'walk'), to, speed: walkSpeed(knows('run') ? 0.9 : 0.6) }, hold('stand', Math.max(0, still - now), now), { clip: `Toy_${move}`, hits: true }]
+  const beside = (toy: number, at: number) =>
+    [toy - mid - reach, toy - mid + reach].filter(to => to >= minX && to <= maxX()).sort((a, b) => Math.abs(a - at) - Math.abs(b - at))[0] ?? Math.max(minX, Math.min(maxX(), toy - right))
+  const [slow, quick] = [walkSpeed(0.3), walkSpeed(knows('run') ? 0.9 : 0.6)]
+  // the ones that are many pieces have no place of their own: there it goes where they were let go
+  const seen = path.map(s => (s.bits ? { ...s, x: rest } : s))
+  const legs = pursue(seen, Math.floor((now - since) / BALL_STEP), { x, facing, walk: slow / TICK_MS, run: quick / TICK_MS, turn: clipMs('glance') }, beside)
+  const after = legs.map((leg): Step => ('until' in leg ? hold('stand', leg.until, now) : { clip: leg.fast ? or('run', 'walk') : 'walk', to: leg.to, speed: leg.fast ? quick : slow }))
+  return [...after, hold('stand', Math.max(0, still - now), now), { clip: `Toy_${move}`, hits: true }]
 }
 function kickBall(now: number) {
   if (!ball || ball.over) return

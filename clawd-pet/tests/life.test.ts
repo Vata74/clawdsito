@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { flight } from '../hooks/ball.ts'
+import { BALL_STEP, pursue, flight } from '../hooks/ball.ts'
 import { FIRST_TOY, TOYS } from '../hooks/toys.ts'
 import { GAME_SPRITES } from '../hooks/game-sprites.ts'
 import { TRACKS } from '../hooks/toy-tracks.ts'
@@ -544,6 +544,38 @@ test('cada juguete: cae, se queda en el carril y al final se va', () => {
       if (kind === 'pelota' || kind === 'avion') expect([toy, side.at(-1)!.x < 0 || side.at(-1)!.x > 114]).toEqual([toy, true])
     }
   }
+})
+
+test('Clawd corre detrás del juguete, hacia donde lo ve: nunca va antes al lugar donde va a caer', () => {
+  const beside = (toy: number, x: number) => [toy - 5, toy - 1].filter(to => to >= 0 && to <= 80).sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0] ?? Math.max(0, Math.min(80, toy - 5))
+  const me = { x: 15, facing: 1, walk: 0.3 / 83, run: 0.9 / 83, turn: 430 }
+  for (const [toy, { kind }] of Object.entries(TOYS)) for (const how of [{ x: 60, h: 1, vx: 1.5, vy: 0 }, { x: 20, h: 0, vx: 14, vy: 3.4 }, { x: 75, h: 0, vx: 14, vy: 3.4 }, { x: 70, h: 0, vx: -20, vy: 3 }]) {
+    const path = flight({ n: 1, toy, look: 0, ...how }, 0, 86)
+    const legs = pursue(path, 0, me, beside)
+    let [x, t, facing] = [me.x, 0, me.facing]
+    for (const leg of legs) {
+      if ('until' in leg) { t = Math.max(t, leg.until); continue }
+      const way = Math.sign(leg.to - x)
+      if (way && way !== facing) { t += me.turn; facing = way }
+      const from = x
+      while (Math.abs(leg.to - x) > 0.01) {
+        x += way * Math.min(Math.abs(leg.to - x), (leg.fast ? me.run : me.walk) * BALL_STEP)
+        t += BALL_STEP
+        // a donde llegó, el juguete ya había estado (o al lado, que es donde se para)
+        const seen = path.slice(0, Math.max(1, Math.ceil(t / BALL_STEP) + 1)).map(s => s.x)
+        expect([toy, kind, way > 0 ? x <= Math.max(from, ...seen) + 0.5 : x >= Math.min(from, ...seen) - 6]).toEqual([toy, kind, true])
+      }
+    }
+    expect(Math.abs(x - beside(path.at(-1)!.x, x))).toBeLessThan(0.02)
+    expect(t).toBeLessThan(path.length * BALL_STEP + 6000)
+    expect(legs.length).toBeLessThan(12)
+  }
+  // recién suelto, primero lo ve; si el juguete vuelve, sigue de largo y después se da vuelta
+  const back = [...Array.from({ length: 30 }, (_, i) => ({ x: 20 + i, h: 0 })), ...Array.from({ length: 60 }, (_, i) => ({ x: 49 - i * 0.7, h: 0 }))]
+  const legs = pursue(back, 0, me, beside)
+  expect('until' in legs[0]! && legs[0].until).toBeGreaterThanOrEqual(200)
+  const stops = legs.flatMap(l => ('to' in l ? [l.to] : []))
+  expect(Math.max(...stops)).toBeGreaterThan(stops.at(-1)! + 5)
 })
 
 test('con cada juguete Clawd hace un movimiento propio, con el juguete en la mano, y después lo suelta', () => {

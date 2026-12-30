@@ -63,6 +63,7 @@ import type { Bit, Tale } from './diary.ts'
 import { play } from './play.ts'
 import type { Done } from './play.ts'
 import { BUILD, RELEASED } from './version.ts'
+import { TRACKS } from './toy-tracks.ts'
 import { ANY_TOY, FIRST_TOY, ownsToy, toyOf, TOYS, toySvg } from './toys.ts'
 import { BOSS, calendarReady, choreAt, CHORES, choresOf, choresReady, daysLeft, JOIN, PRESENTS, seasonOf, starOf, TASKS, taskDone, TREE, treeArt, treeOf, XMAS_SHOP, xmasOf } from './xmas.ts'
 import type { Found } from './xmas.ts'
@@ -1237,6 +1238,7 @@ function stepDone(now: number): boolean {
 type Ball = Throw & { from: number; to: number; rest: number; still: number; kicks: number; over: number }
 let ball: Ball | null = null
 let ballDrawn = 0
+let laneRows = 3 // of the layer the ball is drawn in
 let throws = 0
 /** A version only its maker has: the server does not know its new things yet, so toys are tried here, unpaid. */
 const TESTING = BUILD > RELEASED
@@ -1276,9 +1278,12 @@ function launch(now: number, how: Omit<Throw, 'n'>, kicks: number) {
 function chase(now: number): Step[] {
   const { rest, still } = ball!
   const [left, right] = bodySpan()
-  const beside = [rest - right - 0.6, rest - left + 0.6].filter(to => to >= minX && to <= maxX())
+  // where its hands get to it: every move begins with the toy at the same place
+  const { move } = toyInPlay()
+  const [mid, reach] = [(left + right) / 2, ((TRACKS[move]![0]![0]! - 20) * (right - left)) / 24]
+  const beside = [rest - mid - reach, rest - mid + reach].filter(to => to >= minX && to <= maxX())
   const to = beside.sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0] ?? Math.max(minX, Math.min(maxX(), rest - right))
-  return [{ clip: or('run', 'walk'), to, speed: walkSpeed(knows('run') ? 0.9 : 0.6) }, hold('stand', Math.max(0, still - now), now), { clip: 'startHop', hits: true }]
+  return [{ clip: or('run', 'walk'), to, speed: walkSpeed(knows('run') ? 0.9 : 0.6) }, hold('stand', Math.max(0, still - now), now), { clip: `Toy_${move}`, hits: true }]
 }
 function kickBall(now: number) {
   if (!ball || ball.over) return
@@ -1286,18 +1291,19 @@ function kickBall(now: number) {
   const way = ball.rest >= x + (left + right) / 2 ? 1 : -1
   facing = way
   const { kind, kicks, moves } = toyInPlay()
-  const it = { x: ball.rest, h: 0, toy: ball.toy, look: ball.look }
+  const held = { x: Math.round(x) + (left + right) / 2, k: (way * (right - left)) / 24, px: hudRows.length > 0 || !desktop ? DESKTOP_HUD_SCALE : DESKTOP_SCALE, tall: laneRows * 20 }
+  const it = { x: ball.rest, h: 0, toy: ball.toy, look: ball.look, held }
   const last = ball.kicks + 1 >= kicks
   const near = (way > 0 ? ball.to - ball.rest : ball.rest - ball.from) <= NEAR_END
   if (kind === 'laser') launch(now, { ...it, vx: way * (14 + 14 * Math.random()), vy: 0, ...(last ? { out: 'air' as const } : {}) }, ball.kicks + 1)
-  else if (last && kind !== 'globo' && kind !== 'galletita' && (near || !moves.air)) launch(now, { ...it, vx: way * AWAY, vy: 3.6 * moves.lift, out: 'side' }, kicks)
+  else if (last && (kind === 'pelota' || kind === 'avion') && (near || !moves.air)) launch(now, { ...it, vx: way * AWAY, vy: 3.6 * moves.lift, out: 'side' }, kicks)
   else launch(now, { ...it, vx: way * (7 + 9 * Math.random()) * moves.power, vy: (2.6 + 1.2 * Math.random()) * moves.lift, ...(last ? { out: 'air' as const } : {}) }, ball.kicks + 1)
   if (ball.out) plan = [once(fresh([['excitedPick', 2], ['danceOnce', 2], ['Jumping', 1]]))]
 }
 /** What the layer that draws the ball is told. */
 function ballProps(pixels: boolean) {
   ballDrawn = ball?.n ?? 0
-  return { pixels, ...(ball ? { ball: { n: ball.n, x: ball.x, h: ball.h, vx: ball.vx, vy: ball.vy, ...(ball.toy ? { toy: ball.toy, look: ball.look } : {}), ...(ball.out ? { out: ball.out } : {}) }, from: ball.from, to: ball.to } : {}) }
+  return { pixels, ...(ball ? { ball: { n: ball.n, x: ball.x, h: ball.h, vx: ball.vx, vy: ball.vy, ...(ball.toy ? { toy: ball.toy, look: ball.look } : {}), ...(ball.held ? { held: ball.held } : {}), ...(ball.out ? { out: ball.out } : {}) }, from: ball.from, to: ball.to } : {}) }
 }
 /** Drops the ball, or the toy picked, at a column of the lane; false where there is no room for one. */
 function throwBall($: Dollar, at: number, what = toyNow()): boolean {
@@ -1306,20 +1312,10 @@ function throwBall($: Dollar, at: number, what = toyNow()): boolean {
   if (!lane || at < lane[0] - 1 || lane[1] - lane[0] < 4) return false
   lastActive = now
   settle(now) // awake first: a change of mood starts Clawd's plans over
-  const { id, look, toy } = toyOf(what) ?? toyOf(FIRST_TOY)!
-  const alone = toy.kicks === 0 // bubbles and fireworks end by themselves
-  launch(now, { x: Math.max(lane[0], Math.min(lane[1], at)), h: alone ? 0 : 1, vx: 4 * (Math.random() - 0.5), vy: 0, ...(id === FIRST_TOY && !look ? {} : { toy: id, look }), ...(alone ? { out: 'air' as const } : {}) }, 0)
+  const { id, look } = toyOf(what) ?? toyOf(FIRST_TOY)!
+  launch(now, { x: Math.max(lane[0], Math.min(lane[1], at)), h: 1, vx: 4 * (Math.random() - 0.5), vy: 0, ...(id === FIRST_TOY && !look ? {} : { toy: id, look }) }, 0)
   if (!ball) return false
-  if (alone) {
-    if (!pet.still) {
-      const [left, right] = bodySpan()
-      const under = Math.max(minX, Math.min(maxX(), ball.x - (left + right) / 2))
-      step = { clip: 'stand', until: 0 }
-      plan = toy.kind === 'burbujas'
-        ? [{ clip: or('run', 'walk'), to: under, speed: walkSpeed(knows('run') ? 0.9 : 0.6) }, once('startHop'), once('startHop'), once('startHop')]
-        : [once('startHop'), once(or('confettiCine', 'startHop'))]
-    }
-  } else if (pet.still) ball.over = ball.still + BALL_LEFT_MS
+  if (pet.still) ball.over = ball.still + BALL_LEFT_MS
   else { plan = []; step = { clip: 'stand', until: 0 } }
   addLove(1)
   $.ui.invalidate('ui.render')
@@ -1344,7 +1340,7 @@ function settle(now: number): boolean {
   if (mood !== shownMood && WORK_MOODS.has(mood) && WORK_MOODS.has(shownMood)) {
     // one tool to the next: Clawd carries on with what it is doing, the next move fits the new job
     shownMood = mood
-  } else if (mood !== shownMood) {
+  } else if (mood !== shownMood && !(step.hits && !stepDone(now))) { // with a toy in its hands, it finishes first
     // leaving the desk, Clawd gets up first
     const atDesk = step.clip === 'laptop' || step.clip === 'desktop'
     plan = atDesk ? [once(`${step.clip}Out`)] : []
@@ -4157,7 +4153,7 @@ export const register: Register = on => {
             <Svg key={`pet-${playing}-${playingAt}`} source={anew(svg(playing, facing < 0), playingAt)} alt={`${nameOf()}: ${caption}`} width={Math.round(wideOf(playing) * scale)} height={Math.round(SVG_ROWS * scale)} />
           </Box>
           <Box position="absolute" top={0} bottom={0} left={0} alignItems="flex-end">
-            <Client key="touch" module="./touch.tsx" width={rangeRight + petCells} height={laneTall > 40 ? 3 : 2} props={ballProps(true)} />
+            <Client key="touch" module="./touch.tsx" width={rangeRight + petCells} height={laneRows = laneTall > 40 ? 3 : 2} props={ballProps(true)} />
           </Box>
         </Box>
       )

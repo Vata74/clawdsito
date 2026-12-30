@@ -51,7 +51,7 @@ const Touch: ClientModule<any, Play> = (props: Props, surface) => {
   const wide = Math.max(toy.side, cols * CELL)
   const tall = Math.max(2, rows) * LINE
   const before = play!.path[play!.at - 1] ?? spot
-  const back = toy.kind === 'avion' && (spot.x < before.x || (spot.x === before.x && ball.vx < 0))
+  const back = toy.kind === 'avion' && (spot.back ?? (spot.x < before.x || (spot.x === before.x && ball.vx < 0)))
   const whole = toy.arts[spot.art ?? 0]!
   const last = whole.length - 1
   // a ball rolls: a quarter turn every so many cells

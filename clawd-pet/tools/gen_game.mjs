@@ -7,6 +7,8 @@ import zlib from 'node:zlib'
 import { stripTypeScriptTypes } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
+import { toyMoves } from './toy_moves.mjs'
+
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const CW = 48, CH = 40, AX = 20, AY = 40, PIC_PX = 32
 const load = async f => import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(fs.readFileSync(`${ROOT}/hooks/${f}`, 'utf8'), { mode: 'transform' })).toString('base64'))
@@ -1024,6 +1026,10 @@ CLIPS.Lost = { fps: 12, frames: lost(), blocks: true }
 const WHERE = { tronco: GROUND.stump, epico: GROUND.stump, super: GROUND.stump, mega: GROUND.stump, hiper: GROUND.stump, ultra: GROUND.stump, pez: GROUND.pond, dorado: GROUND.pond, pezepico: GROUND.pond, rubi: GROUND.rocks }
 for (const [name, drawing] of Object.entries({ ...THINGS, moneda: ICONS.moneda })) CLIPS[`Loot_${name}`] = { fps: 12, frames: loot(name, drawing, WHERE[name] ?? (() => {})), blocks: true }
 
+// lo que hace Clawd con cada juguete: aparte, para que ningún módulo pase de 1 MB
+const TOYS = toyMoves({ blank, dot, rect, C, CW, CH })
+for (const [name, { frames }] of Object.entries(TOYS)) CLIPS[`Toy_${name}`] = { fps: 12, frames, blocks: true }
+
 // --- salida ---
 const crcTable = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0 })
 const crc = b => { let c = ~0; for (const v of b) c = crcTable[(c ^ v) & 255] ^ (c >>> 8); return ~c >>> 0 }
@@ -1073,7 +1079,7 @@ function runs(from, to, enc) {
 const sprites = {}, heads = {}, seen = {}
 // las animaciones de antes que ya no existen, o que ahora van en bloques
 for (const dir of ['frames', ...Object.keys(HATS).map(k => `frames-hat/${k}`)]) for (const name of fs.readdirSync(`${ROOT}/${dir}`))
-  if (/^((Hunt|Fight|Guard|Win|Loot|Duo|Foe)_|Lost$)/.test(name)) fs.rmSync(`${ROOT}/${dir}/${name}`, { recursive: true, force: true })
+  if (/^((Hunt|Fight|Guard|Win|Loot|Duo|Foe|Toy)_|Lost$)/.test(name)) fs.rmSync(`${ROOT}/${dir}/${name}`, { recursive: true, force: true })
 for (const [name, { fps, frames, blocks }] of Object.entries(CLIPS)) {
   const flat = frames.map(f => f.g.flat())
   const palette = [...new Set(flat.flat().filter(Boolean))]
@@ -1123,11 +1129,22 @@ Object.assign(ICONS, {
   logros225: { art: ['g...g...g', 'gg.ggg.gg', 'gggggggGG', 'grggbgglG', 'gggggggGG', 'wGGGGGGGG'], key: { g: 'spark', w: 'sparkLight', G: 'goldDark', r: 'red', b: 'water', l: 'leafLight' } },
   logros275: { art: ['..wwwwwww..', '.wbwwwwwbB.', 'wbbbwwwbbbB', 'bwwwwwwwbBB', '.bbwwwbbBB.', '..bbwwbBB..', '...bbbBB...', '....bBB....', '.....B.....'], key: { w: 'gemLight', b: 'waterLight', B: 'water' } },
 })
+const only = (all, toys) => Object.fromEntries(Object.entries(all).filter(([name]) => name.startsWith('Toy_') === toys))
+fs.writeFileSync(`${ROOT}/hooks/toy-sprites.ts`, `// Generado por tools/gen_game.mjs: lo que hace Clawd con cada pelota y juguete. No editar a mano.
+import type { Sprite } from './sprites'
+export const TOY_SPRITES: Record<string, Sprite> = ${JSON.stringify(only(sprites, true))}
+export const TOY_HEADS: Record<string, ([number, number] | null)[]> = ${JSON.stringify(only(heads, true))}
+`)
+fs.writeFileSync(`${ROOT}/hooks/toy-tracks.ts`, `// Generado por tools/gen_game.mjs. No editar a mano.
+/** Por dónde va el juguete mientras Clawd lo tiene: su centro en el lienzo de Clawd (48 por 40, mirando a la derecha) en cada cuadro, y cuál de sus dibujos. Después lo suelta. */
+export const TRACKS: Record<string, readonly (readonly number[] | null)[]> = ${JSON.stringify(Object.fromEntries(Object.entries(TOYS).map(([name, t]) => [name, t.at])))}
+`)
 fs.writeFileSync(`${ROOT}/hooks/game-sprites.ts`, `// Generado por tools/gen_game.mjs: las animaciones propias del juego. No editar a mano.
 import type { Sprite } from './sprites'
+import { TOY_HEADS, TOY_SPRITES } from './toy-sprites.ts'
 type Kin = { of: string; palette: string[] }
-const DRAWN: Record<string, Sprite | Kin> = ${JSON.stringify(sprites)}
-export const GAME_HEADS: Record<string, ([number, number] | null)[]> = ${JSON.stringify(heads)}
+const DRAWN: Record<string, Sprite | Kin> = { ...TOY_SPRITES, ...${JSON.stringify(only(sprites, false))} }
+export const GAME_HEADS: Record<string, ([number, number] | null)[]> = { ...TOY_HEADS, ...${JSON.stringify(only(heads, false))} }
 /** La cabeza del rival en cada cuadro de los duelos, como en GAME_HEADS. */
 export const RIVAL_HEADS: Record<string, ([number, number] | null)[]> = ${JSON.stringify(Object.fromEntries(['Fight', 'Guard', 'Win'].map(kind => [`${kind}_rival`, CLIPS[`${kind}_rival`].frames.map(f => f.foe)])))}
 /** Lo que hace el monstruo cuando se caza en pareja, cuadro por cuadro: cuánto se corre, y 1 si recibe el golpe o 2 y más si ya es polvo. */

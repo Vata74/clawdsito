@@ -1,24 +1,56 @@
+import { TRACKS } from './toy-tracks.ts'
 import { FIRST_TOY, TOYS, type Moves } from './toys.ts'
 
 /** The little ball, or other toy, Clawd chases along its lane: where it goes once thrown or kicked. Shared by the hooks module and the layer that draws it. */
 export const BALL_STEP = 40
 /** `x` in cells, `h` its height in parts of the lane, speeds per second; `n` tells one throw from the next; `out`, how it leaves for good: by the lane's end, or losing its air where it stops, up and away. */
-export type Throw = { n: number; x: number; h: number; vx: number; vy: number; out?: 'side' | 'air'; toy?: string; look?: number }
+export type Throw = { n: number; x: number; h: number; vx: number; vy: number; out?: 'side' | 'air'; toy?: string; look?: number; held?: Held }
+/** Clawd has it first, as its move goes: `x`, the column of the middle of Clawd's canvas; `k`, cells for each pixel of it, less than 0 when it faces left; `px`, how big one is on screen; `tall`, the lane's height there. */
+export type Held = { x: number; k: number; px: number; tall: number }
 /** `size`: what is left of it as it loses its air, 1 when whole. `art`: which of its drawings. `bits`: the pieces of one that is many, instead of itself. */
-export type Spot = { x: number; h: number; size?: number; art?: number; bits?: Bit[] }
+/** `back`: it looks to the left, where the way it goes does not say so. */
+export type Spot = { x: number; h: number; size?: number; art?: number; back?: boolean; bits?: Bit[] }
 /** `tone`: which colour of its look, for a spark; without one, the whole drawing. `size` in parts of the toy's side. */
 export type Bit = { x: number; h: number; size: number; tone?: string }
 /** Every spot of a throw, one each BALL_STEP, until it lies still or has left. `from` and `to` are the lane's ends. */
 export const BALL_OUT = 2 // cells past the lane's end where nothing of it shows any more
 export function flight(thrown: Throw, from: number, to: number): Spot[] {
   const toy = TOYS[thrown.toy ?? FIRST_TOY] ?? TOYS[FIRST_TOY]!
+  const { held } = thrown
+  const many = toy.kind === 'burbujas' || toy.kind === 'fuegos'
+  if (many && !thrown.out) return roll(thrown, from, to, toy.moves).map(s => ({ ...s, art: 1 }))
+  const place = (at: readonly number[]) => (held
+    ? { x: held.x + (at[0]! - 20) * held.k, h: ((40 - at[1]!) * held.px - toy.side / 2) / (held.tall - toy.side) }
+    : { x: thrown.x + (at[0]! - 36) * 0.16, h: (34 - at[1]!) / 38 })
+  if (!held) {
+    if (many) return toy.kind === 'burbujas' ? bubbles(place, from, to) : fireworks(place([37, 40]).x, 1, from, to)
+    return letGo(thrown, from, to)
+  }
+  const track = TRACKS[toy.move]!
+  const slip = thrown.x - place(track[0]!).x // where it lay is not always right by the hand
+  const steps = Math.ceil((track.length * 1000) / FPS / BALL_STEP)
+  const before: Spot[] = Array.from({ length: steps }, (_, i) => {
+    const n = Math.min(track.length - 1, Math.floor((i * BALL_STEP * FPS) / 1000))
+    const at = track[n]
+    if (!at) return { ...place(track[0]!), h: 0, bits: [] }
+    const { x, h } = place(at)
+    return { x: x + slip * Math.max(0, 1 - n / 4), h: Math.max(0, h), back: held.k < 0, ...(many ? { art: 1 } : at[2] ? { art: at[2] } : {}) }
+  })
+  if (toy.kind === 'galletita') return before
+  if (toy.kind === 'burbujas') return [...before, ...bubbles(place, from, to)]
+  if (toy.kind === 'fuegos') return [...before, ...fireworks(before.at(-1)!.x, Math.sign(held.k), from, to)]
+  const { x, h } = before.at(-1)!
+  // let go from up high, it needs less of a push
+  return [...before, ...letGo({ ...thrown, x: between(x, from, to), h, vy: thrown.vy * (1 - 0.8 * Math.min(1, h)) }, from, to)]
+}
+const FPS = 12 // of Clawd's moves
+function letGo(thrown: Throw, from: number, to: number): Spot[] {
+  const toy = TOYS[thrown.toy ?? FIRST_TOY] ?? TOYS[FIRST_TOY]!
   switch (toy.kind) {
     case 'globo': return float(thrown, from, to)
-    case 'avion': return glide(thrown, from, to)
-    case 'galletita': return thrown.out ? eaten(thrown) : roll(thrown, from, to, toy.moves)
+    case 'avion': return nosed(glide(thrown, from, to))
+    case 'galletita': return thrown.out ? crumbled(thrown) : roll(thrown, from, to, toy.moves)
     case 'laser': return dart(thrown, from, to)
-    case 'burbujas': return bubbles(thrown, from, to)
-    case 'fuegos': return fireworks(thrown, from, to)
     default: return roll(thrown, from, to, toy.moves)
   }
 }
@@ -30,6 +62,7 @@ function roll({ x, h, vx, vy, out: way }: Throw, from: number, to: number, moves
     return [...path, ...Array.from({ length: 8 }, () => ({ x: rest, h: low })), ...deflate(rest, low, Math.sign(vx) || 1, from, to)]
   }
   const leaves = way === 'side'
+  const roof = Math.max(1, h)
   const t = BALL_STEP / 1000
   const out: Spot[] = []
   for (let i = 0; i < (leaves ? 400 : 150); i++) {
@@ -37,7 +70,7 @@ function roll({ x, h, vx, vy, out: way }: Throw, from: number, to: number, moves
     h += vy * t
     x += vx * t
     if (h <= 0) { h = 0; vy = vy < -0.9 ? -moves.bounce * vy : 0; if (!leaves) vx *= moves.drag }
-    if (h > 1) { h = 1; vy = 0 }
+    if (h > roof) { h = roof; vy = 0 }
     if (leaves) {
       out.push({ x, h })
       if (x < from - BALL_OUT || x > to + BALL_OUT) break
@@ -79,9 +112,10 @@ function float({ x, h, vx, vy, out: way }: Throw, from: number, to: number): Spo
     return out
   }
   let speed = vy
+  const roof = Math.max(1, h)
   for (let i = 0; i < 150; i++) {
     speed += (-0.42 - speed) * 0.09
-    h = Math.min(1, h + speed * t)
+    h = Math.min(roof, h + speed * t)
     vx *= 0.965
     x += vx * t
     if (x < from || x > to) { x = between(x, from, to); vx = -vx }
@@ -108,15 +142,18 @@ function glide({ x, h, vx, vy, out: way }: Throw, from: number, to: number): Spo
   for (let i = 0; i <= n; i++) {
     const p = i / n
     const high = thrown ? (p < 0.25 ? h + (0.92 - h) * Math.sin((p / 0.25) * (Math.PI / 2)) : 0.92 * (1 - ((p - 0.25) / 0.75) ** 1.3)) : h * (1 - p ** 1.2)
-    out.push({ x: mirrored(x + far * (1 - (1 - p) ** 1.6), from, to), h: i === n ? 0 : between(high + 0.12 * Math.sin(p * 5 * Math.PI) * (1 - p), 0, 1) })
+    out.push({ x: mirrored(x + far * (1 - (1 - p) ** 1.6), from, to), h: i === n ? 0 : between(high + 0.12 * Math.sin(p * 5 * Math.PI) * (1 - p), 0, Math.max(1, h)) })
   }
   return out
 }
-/** Three bites, and nothing left. */
-function eaten({ x, h }: Throw): Spot[] {
-  const of = (count: number, art: number): Spot[] => Array.from({ length: count }, () => ({ x, h, art }))
-  return [...of(secs(0.35), 0), ...of(secs(0.45), 1), ...of(secs(0.45), 2)]
-}
+/** The plane points where it goes: its second drawing climbs, the third comes down. */
+const nosed = (path: Spot[]) => path.map((s, i) => {
+  const [a, b] = [path[Math.max(0, i - 2)]!, path[Math.min(path.length - 1, i + 2)]!]
+  const slope = (b.h - a.h) * 60 / Math.max(0.5, Math.abs(b.x - a.x) * 8)
+  return i > path.length - 4 ? s : { ...s, art: slope > 0.3 ? 1 : slope < -0.3 ? 2 : 0 }
+})
+/** Nobody came for it: it goes little by little. */
+const crumbled = ({ x, h }: Throw): Spot[] => [0, 1, 2].flatMap(art => Array.from({ length: secs(0.4) }, () => ({ x, h, art })))
 /** A dot of light: it darts off along the floor, trembles, and waits; at the end it goes out. */
 function dart({ x, h, vx, out: way }: Throw, from: number, to: number): Spot[] {
   const out: Spot[] = []
@@ -129,25 +166,34 @@ function dart({ x, h, vx, out: way }: Throw, from: number, to: number): Spot[] {
   for (let i = 1; i <= secs(0.7); i++) out.push({ x: between(end + 0.5 * Math.sin(i * 1.7) * (1 - i / secs(0.7)), from, to), h: 0, ...(way ? { size: Math.max(0.1, (i % 4 < 2 ? 1 : 0.6) * (1 - i / secs(0.7))) } : {}) })
   return out
 }
-/** Seven bubbles, one after the other, up and swaying until each one bursts. */
-function bubbles({ x }: Throw, from: number, to: number): Spot[] {
-  const sizes = [0.8, 0.5, 1, 0.65, 0.9, 0.45, 0.75]
-  return Array.from({ length: secs(4.2) }, (_, i) => {
+type Place = (at: readonly number[]) => { x: number; h: number }
+/** Bubbles out of the ring Clawd blows through. Three go where it will burst them, at the frame its hand gets there (tools/toy_moves.mjs); the rest, up and away. Times in frames since the first. */
+const BURST = [{ from: 1, to: 16, at: [38, 14] }, { from: 4, to: 21, at: [28, 7] }, { from: 7, to: 27, at: [43, 25] }]
+const LOOSE = [[0, 0.5, 34, 20], [2.5, 0.75, 52, 27], [4.5, 0.4, 16, 34], [6, 0.65, 66, 17], [8.5, 0.5, 42, 35], [10.5, 0.8, 58, 30]] as const
+function bubbles(place: Place, from: number, to: number): Spot[] {
+  const ring = [38, 29]
+  return Array.from({ length: secs(3.6) }, (_, i) => {
+    const now = (i * BALL_STEP * FPS) / 1000
     const bits: Bit[] = []
-    sizes.forEach((size, k) => {
-      const age = (i * BALL_STEP) / 1000 - k * 0.3
-      const life = 1.7 + 0.25 * ((k * 3) % 4)
-      if (age < 0 || age > life) return
-      // bursting, it swells for a moment
-      bits.push({ x: between(x + (((k * 5) % 7) - 3) * (0.8 + 0.6 * age) + 0.5 * Math.sin(3 * age + k), from, to), h: 0.05 + age * (0.34 + 0.05 * (k % 3)), size: size * Math.min(1, 0.4 + 2 * age) * (life - age < 0.08 ? 1.35 : 1) })
-    })
-    return { x, h: 0, bits }
+    const add = (at: number[], size: number) => { const { x, h } = place(at); bits.push({ x: between(x, from, to), h, size }) }
+    for (const b of BURST) {
+      const p = (now - b.from) / (b.to - b.from)
+      if (p < 0 || p > 1) continue
+      const ease = 1 - (1 - p) ** 2
+      add([ring[0]! + (b.at[0]! - ring[0]!) * ease + 5 * Math.sin(p * Math.PI), ring[1]! + (b.at[1]! - ring[1]!) * p + 1.2 * Math.sin(p * 9)], 0.35 + 0.6 * Math.min(1, p * 4))
+    }
+    for (const [start, size, reach, up] of LOOSE) {
+      const age = (now - start) / 26
+      if (age < 0 || age > 1) continue
+      add([ring[0]! + reach * (1 - (1 - age) ** 2) + 1.5 * Math.sin(8 * age + start), ring[1]! - up * age ** 1.15], size * Math.min(1, 0.4 + 6 * age) * (age > 0.96 ? 1.35 : 1))
+    }
+    return { x: 0, h: 0, bits }
   })
 }
-/** Three rockets that go up from the floor and burst in sparks, each a little after the other. */
-function fireworks({ x }: Throw, from: number, to: number): Spot[] {
-  const rockets = [{ at: 0, x: 0, top: 0.72 }, { at: 0.55, x: -9, top: 0.55 }, { at: 1, x: 8, top: 0.66 }]
-  return Array.from({ length: secs(2.9) }, (_, i) => {
+/** Three rockets: the one Clawd lit and two more ahead of it. Each goes up from the floor and bursts in sparks, a little after the other. */
+function fireworks(x: number, way: number, from: number, to: number): Spot[] {
+  const rockets = [{ at: 0, x: 0, top: 0.72 }, { at: 0.6, x: 12 * way, top: 0.56 }, { at: 1.15, x: 5 * way, top: 0.7 }]
+  return Array.from({ length: secs(3) }, (_, i) => {
     const bits: Bit[] = []
     rockets.forEach((r, k) => {
       const age = (i * BALL_STEP) / 1000 - r.at
@@ -166,6 +212,6 @@ function fireworks({ x }: Throw, from: number, to: number): Spot[] {
         bits.push({ x: mid + 4.4 * reach * Math.cos(turn), h: r.top + 0.52 * reach * Math.sin(turn) - 0.3 * p * p, size: 0.24 * (1 - 0.75 * p), tone: 'abcw'[(s + k) % 4]! })
       }
     })
-    return { x, h: 0, bits }
+    return { x: 0, h: 0, bits }
   })
 }

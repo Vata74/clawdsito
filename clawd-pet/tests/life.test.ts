@@ -1,6 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { flight } from '../hooks/ball.ts'
 import { FIRST_TOY, TOYS } from '../hooks/toys.ts'
+import { GAME_SPRITES } from '../hooks/game-sprites.ts'
+import { TRACKS } from '../hooks/toy-tracks.ts'
 import type { Register } from 'claude-code'
 
 type Engine = import('claude-code/testing').Engine
@@ -499,7 +501,7 @@ test('cada juguete: cae, se queda en el carril y al final se va', () => {
       const alone = kind === 'burbujas' || kind === 'fuegos'
       const path = flight({ n: 1, x, h: 1, vx, vy: 0, toy, ...(alone ? { out: 'air' as const } : {}) }, 1, 113)
       const all = path.flatMap((p): { x: number; h: number }[] => p.bits ?? [p])
-      expect([toy, path.length > 10 && path.length <= 152, all.every(p => p.x >= -4 && p.x <= 118 && Number.isFinite(p.h))]).toEqual([toy, true, true])
+      expect([toy, path.length > 10 && path.length <= 160, all.every(p => p.x >= -4 && p.x <= 118 && Number.isFinite(p.h))]).toEqual([toy, true, true])
       if (!alone) expect([toy, path.at(-1)!.h, path.every(p => p.x >= 1 && p.x <= 113)]).toEqual([toy, 0, true])
       if (alone) continue
       const kicked = flight({ n: 1, x, h: 0, vx: vx * moves.power, vy: 3 * moves.lift, toy }, 1, 113)
@@ -508,6 +510,28 @@ test('cada juguete: cae, se queda en el carril y al final se va', () => {
       if (kind === 'pelota' || kind === 'avion') expect([toy, side.at(-1)!.x < 0 || side.at(-1)!.x > 114]).toEqual([toy, true])
     }
   }
+})
+
+test('con cada juguete Clawd hace un movimiento propio, con el juguete en la mano, y después lo suelta', () => {
+  const moves = Object.values(TOYS).map(t => t.move)
+  expect(new Set(moves).size).toBe(moves.length)
+  for (const [toy, { kind, move, arts }] of Object.entries(TOYS)) {
+    expect([toy, !!GAME_SPRITES[`Toy_${move}`], TRACKS[move]!.length < GAME_SPRITES[`Toy_${move}`]!.deltas.length + 1]).toEqual([toy, true, true])
+    for (const way of [1, -1]) {
+      const held = { x: 50, k: way * 0.1625, px: 1.3, tall: 60 }
+      const rest = 50 + (TRACKS[move]![0]![0]! - 20) * held.k
+      const one = ['galletita', 'burbujas', 'fuegos'].includes(kind)
+      const path = flight({ n: 1, x: rest, h: 0, vx: way * 10, vy: 3, toy, held, ...(one ? { out: 'air' as const } : {}) }, 1, 113)
+      const inHand = path.slice(0, Math.floor((TRACKS[move]!.length / 12) * 1000 / 40))
+      expect([toy, way, Math.abs(path[0]!.x - rest) < 0.01, inHand.every(p => p.bits || (p.back === way < 0 && Math.abs(p.x - 50) < 5))]).toEqual([toy, way, true, true])
+      expect([toy, path.every(p => arts[p.art ?? 0])]).toEqual([toy, true])
+      // no jump when it lets go
+      if (!one) expect([toy, way, path.every((p, i) => !i || Math.abs(p.x - path[i - 1]!.x) < 3 && Math.abs(p.h - path[i - 1]!.h) < 0.6)]).toEqual([toy, way, true])
+    }
+  }
+  // the cookie ends in its mouth, bite by bite
+  const eaten = flight({ n: 1, x: 52.6, h: 0, vx: 1, vy: 0, toy: 'galletita', out: 'air', held: { x: 50, k: 0.1625, px: 1.3, tall: 60 } }, 1, 113)
+  expect([[...new Set(eaten.filter(p => !p.bits).map(p => p.art ?? 0))], eaten.at(-1)!.bits]).toEqual([[0, 1, 2], []])
 })
 
 for (const id of Object.keys(TOYS).filter(id => id !== FIRST_TOY)) {

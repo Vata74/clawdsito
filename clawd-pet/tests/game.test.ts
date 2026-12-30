@@ -1210,14 +1210,17 @@ test('las insignias se distinguen y dicen cuál son, y la wiki se abre en la pá
   expect(await bag.find({ type: 'Text', text: /^Onda 100: llegar a 100 de onda$/ })).toBeDefined()
   await bag.press({ key: 'ver-taller' })
   await bag.press({ key: 'ver-wiki' })
-  expect(w.programs.ran.at(-1)).toEqual(['setsid', '-f', 'xdg-open', 'https://clawdsito-wiki.netlify.app/taller.html'])
-  expect(((await $.command.run({ command: 'wiki' } as never)) as any).text).toContain('https://clawdsito-wiki.netlify.app')
+  // se abre al primer intento, sin probar los de otros sistemas ni avisar que falló
+  const tries = w.programs.ran.filter((argv: string[]) => argv.at(-1)!.startsWith('https://clawdsito-wiki'))
+  expect([tries.length, tries[0]!.at(-1)]).toEqual([1, 'https://clawdsito-wiki.netlify.app/taller.html'])
+  expect(await bag.find({ type: 'Link' })).toBeUndefined()
+  expect(((await $.command.run({ command: 'wiki' } as never)) as any).text).toMatch(/^Se abrió la wiki/)
   await bag.unmount()
 })
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 100
+  let build = 101
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })

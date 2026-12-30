@@ -3403,15 +3403,16 @@ async function updateSelf($: Dollar) {
 
 /** Opens a page in this computer's browser. Where it cannot, whoever asks shows the link. */
 async function openPage($: Dollar, url: string): Promise<boolean> {
-  for (const argv of [['setsid', '-f', 'xdg-open', url], ['open', url], ['cmd', '/c', 'start', '', url]]) {
+  // on Linux the browser would keep this program's output open, and the call would wait for it until it gave up
+  for (const argv of [['sh', '-c', 'command -v xdg-open >/dev/null && setsid -f xdg-open "$1" >/dev/null 2>&1', 'sh', url], ['open', url], ['cmd', '/c', 'start', '', url]]) {
     const done = await $.process.run(argv, { timeoutMs: 4000 }).catch(() => null)
-    if (done?.exitCode === 0) return
+    if (done?.exitCode === 0) return true
   }
+  return false
 }
-let wikiFailed = false
 async function openWiki($: Dollar) {
-  wikiFailed = !(await openPage($, wikiOf(bagTab)))
-  if (wikiFailed) $.ui.invalidate('ui.render')
+  const url = wikiOf(bagTab)
+  if (!(await openPage($, url))) $.ui.toast(`La wiki está en ${url}`)
 }
 async function startLogin($: Dollar): Promise<string> {
   await loadGame($)
@@ -4313,7 +4314,7 @@ export const register: Register = on => {
     if (bagTab !== 'taller' && bagTab !== 'mochila') amountOf = ''
     // with an amount being written, a scrolled menu waits: the app gives the field its focus back at every redraw, and that moves the scroll
     const writing = amountOf && `${bagDrops}|${amountOf}|${amountNo.n}|${pressed.n}|${bagTab}|${e.surface}|${e.props.bodyColumns}`
-    const sign = writing && bagRow > 0 ? writing : JSON.stringify([bagDrops, amountOf, e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, wikiFailed, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    const sign = writing && bagRow > 0 ? writing : JSON.stringify([bagDrops, amountOf, e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
     if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign && (writing || bagDrawn.until > now)) {
       if (e.surface === 'desktop' && !writing) drawWhenDue(bagDrawn.until)
       return bagDrawn.tree
@@ -6795,7 +6796,6 @@ export const register: Register = on => {
                 {button('ver-look', 'Personalizar', () => { bagTab = 'look'; $.ui.invalidate('ui.render') }, bagTab === 'look')}
                 {e.surface === 'desktop' ? button('ver-wiki', 'Wiki', () => { void openWiki($) }) : <Link href={wikiOf(bagTab)} label="Wiki" />}
               </Box>
-              {wikiFailed && <Link href={wikiOf(bagTab)} label="No se abrió el navegador. Abrila acá" />}
             </Box>
           </Box>
           <Box flexDirection="row" columnGap={1} alignItems="center">

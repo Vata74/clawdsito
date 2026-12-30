@@ -5537,6 +5537,7 @@ export const register: Register = on => {
       const contestIn = waitOf(game, 'torneo', now)
       const marks = (p: Critter) => SKILL_NAMES.filter(id => p.skills[id]).map(id => `${SKILLS[id].label} ${MARKS[p.skills[id]! - 1]}`)
       const homely = pets.filter(p => !p.back)
+      const common = pets.filter(p => !isSpecial(p.kind)) // the ones that take up room
       const trips: [Way, string, string][] = [['cavar', 'moneda', 'Monedas'], ['buscar', 'caja1', 'Cosas'], ['aprender', 'tomo', 'Habilidades']]
       const one = (p: Critter) => {
         const { label, gift, gives } = infoOf(p.kind)
@@ -5564,7 +5565,7 @@ export const register: Register = on => {
         )
       }
       return stack2(
-        title('Mascotas', `${game.pets.filter(p => !isSpecial(p.kind)).length} de ${roomOf(game)}`),
+        title('Mascotas', `${common.length} de ${roomOf(game)}`),
         stray && callCard(
           row(stray.kind, `Apareció ${PETS[stray.kind].one}`, null, `Rango ${stray.tier}. ${stray.left > 0 ? `Quedan ${stray.left} ${stray.left === 1 ? 'mimo' : 'mimos'}` : 'Ya no quedan mimos'}`),
           meter('Cariño', stray.love, 100, `${stray.love}/100`, '#e0484d'),
@@ -5573,22 +5574,23 @@ export const register: Register = on => {
           full ? dim('No hay lugar: fusioná dos o soltá una.') : line(button('adoptar', `Adoptar (${Math.round(100 * befriendChance(stray))}%)`, () => goPets($, 'adoptar'), true)),
           !full && dim(`${Math.round(100 * skillChance(stray.left))}% de que venga con una habilidad: cuantos menos mimos, mejor.`),
         ),
-        !stray && pets.length === 0 && card(row('gato', 'Todavía no hay ninguna', null, game.area < 2 ? 'Aparecen al entrenar, desde el área 2' : 'Aparecen al contestar bien cuando entrena')),
+        !stray && common.length === 0 && card(row('gato', 'Todavía no hay ninguna', null, game.area < 2 ? 'Aparecen al entrenar, desde el área 2' : 'Aparecen al contestar bien cuando entrena')),
         petsHome() && callCard(row('huella', 'Volvieron del paseo', button('recibir', 'Recibir', () => goPets($, 'recibir'), true))),
         homely.length > 0 && card(
           row('huella', 'Mandar de paseo', null, `${homely.length === 1 ? 'Sale una' : `Salen ${homely.length}`}. Casi siempre traen lo que elijas`),
           grid(3, trips.map(([way, picture, under]) => press(`pasear-${way}`, TRIPS[way], () => goPets($, 'pasear', { way }), tile(picture, TRIPS[way], under)))),
         ),
-        ...pets.map(one),
+        ...common.map(one),
+        title('Especiales', `${SPECIALS.filter(kind => pets.some(p => p.kind === kind)).length} de ${SPECIALS.length}`),
+        ...pets.filter(p => isSpecial(p.kind)).map(one),
+        card(
+          row('conejito', 'De las fiestas y otros lados', button('especiales', specialsOpen ? 'Cerrar' : 'Ver', () => { specialsOpen = !specialsOpen; redraw() }), 'Cada una sabe algo que las demás no. No ocupan lugar'),
+          ...(specialsOpen ? SPECIALS.map(kind => row(kind, PETS[kind].label, pets.some(p => p.kind === kind) ? good('✓') : null, stack(dim(`${infoOf(kind).gift}: ${infoOf(kind).gives}`), dim(infoOf(kind).from!)))) : []),
+        ),
         pets.length > 0 && title('Torneo', 'Cada 12 horas'),
         pets.length > 0 && card(
           row('copa', 'Competir', contestIn > 0 ? dim(`En ${clock(contestIn)}`) : button('torneo', 'Competir', () => goContest($), true), 'Va la de mejor puntaje, contra las de tus amigos'),
           ...(contested ?? []).map((c, i) => row('', `${i + 1}º ${c.mine ? 'Tu mascota' : c.name}`, dim(`Fuerza ${String(c.tier).replace('.', ',')}`))),
-        ),
-        title('Especiales', `${SPECIALS.filter(kind => pets.some(p => p.kind === kind)).length} de ${SPECIALS.length}`),
-        card(
-          row('conejito', 'De las fiestas y otros lados', button('especiales', specialsOpen ? 'Cerrar' : 'Ver', () => { specialsOpen = !specialsOpen; redraw() }), 'Cada una sabe algo que las demás no. No ocupan lugar'),
-          ...(specialsOpen ? SPECIALS.map(kind => row(kind, PETS[kind].label, pets.some(p => p.kind === kind) ? good('✓') : null, stack(dim(`${infoOf(kind).gift}: ${infoOf(kind).gives}`), dim(infoOf(kind).from!)))) : []),
         ),
       )
     }

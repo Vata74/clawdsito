@@ -1251,7 +1251,7 @@ test('los juguetes se compran una vez, con todos sus colores, y se prueban antes
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 105
+  let build = 106
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -2402,6 +2402,22 @@ test('mascotas y gremio en el menú', async ($, on) => {
   await bag.press({ key: 'gremio-irse' })
   await bag.press({ key: 'gremio-irse-si' })
   expect(await bag.find({ key: 'fundar' })).toBeDefined()
+  await bag.unmount()
+})
+
+test('las mascotas especiales van aparte de las que ocupan lugar', async ($, on) => {
+  const w = world(on)
+  server(on, w, at(4, { pets: asPets([{ id: 1, kind: 'conejo', tier: 1, back: 0 }, { id: 2, kind: 'pinguino', tier: 3, back: 0 }, { id: 3, kind: 'loro', tier: 1, back: 0 }]) }))
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await bag.press({ key: 'ver-mascotas' })
+  const seen = (await bag.findAll({ type: 'Text' })).map(t => t.text)
+  const places = ['Mascotas', 'Conejo (rango 1)', 'Especiales', 'Pingüino (rango 3)', 'Torneo'].map(t => seen.lastIndexOf(t))
+  expect(places.every(n => n >= 0)).toBe(true)
+  expect(places).toEqual([...places].sort((a, b) => a - b))
+  expect(seen.lastIndexOf('Loro (rango 1)') < places[2]!).toBe(true)
+  expect(seen).toContain('2 de 6')
   await bag.unmount()
 })
 

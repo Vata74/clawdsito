@@ -529,6 +529,15 @@ test('con cada juguete Clawd hace un movimiento propio, con el juguete en la man
       if (!one) expect([toy, way, path.every((p, i) => !i || Math.abs(p.x - path[i - 1]!.x) < 3 && Math.abs(p.h - path[i - 1]!.h) < 0.6)]).toEqual([toy, way, true])
     }
   }
+  // nothing Clawd holds is cut by the edges of its canvas
+  for (const [name, s] of Object.entries(GAME_SPRITES).filter(([name]) => name.startsWith('Toy_'))) {
+    const painted = [...s.base].flatMap((c, i) => (c === '.' ? [] : [i])).concat(s.deltas.flatMap(d => (d ? d.split(',') : []).flatMap(tok => {
+      const [one, run] = tok.split('*') as [string, string?]
+      const at = parseInt(one.slice(0, -1), 36)
+      return one.endsWith('.') ? [] : Array.from({ length: run ? parseInt(run, 36) : 1 }, (_, k) => at + k)
+    })))
+    expect([name, painted.some(i => i < s.w || i % s.w === 0 || i % s.w === s.w - 1)]).toEqual([name, false])
+  }
   // the cookie ends in its mouth, bite by bite
   const eaten = flight({ n: 1, x: 52.6, h: 0, vx: 1, vy: 0, toy: 'galletita', out: 'air', held: { x: 50, k: 0.1625, px: 1.3, tall: 60 } }, 1, 113)
   expect([[...new Set(eaten.filter(p => !p.bits).map(p => p.art ?? 0))], eaten.at(-1)!.bits]).toEqual([[0, 1, 2], []])

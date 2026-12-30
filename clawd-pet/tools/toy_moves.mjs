@@ -3,6 +3,7 @@
 // lo suelta en el primero que no lo dice. El juguete no se dibuja acá: lo pinta touch.tsx, con el color elegido.
 export function toyMoves({ blank, dot, rect, C, CW, CH }) {
   const R = Math.round
+  const ARM = 3 // de ancho; las patas, 2
   /** Un brazo o una pata: cuadrados de lado `w` de un punto al otro. */
   const limb = (g, [x0, y0], [x1, y1], w, c) => {
     const n = Math.max(1, R(Math.hypot(x1 - x0, y1 - y0)))
@@ -15,12 +16,12 @@ export function toyMoves({ blank, dot, rect, C, CW, CH }) {
     const g = blank(), x = 12 + lean, y = top - up, low = 36 - up
     if (back) {
       const over = back[1] < y, from = over ? [Math.max(x + 3, Math.min(x + 9, back[0])), y + 3] : [back[0] < x + 8 ? x + 2 : x + 13, y + 7]
-      limb(g, from, short(from, back, over ? 10 : 6), 4, C.shade)
+      limb(g, from, short(from, back, over ? 10 : 6), ARM, C.shade)
     }
     const feet = [12, 16, 20, 24]
     feet.forEach((fx, i) => {
-      if (i === 0 && heel) return limb(g, [14 + lean, low - 1], short([14 + lean, low - 1], heel, 6), 3, C.shade)
-      if (i === 3 && kick) return limb(g, [25 + lean, low - 1], short([25 + lean, low - 1], kick, 9), 3, C.skin)
+      if (i === 0 && heel) return limb(g, [14 + lean, low - 1], short([14 + lean, low - 1], heel, 6), 2, C.shade)
+      if (i === 3 && kick) return limb(g, [25 + lean, low - 1], short([25 + lean, low - 1], kick, 9), 2, C.skin)
       const tuck = up > 3 ? 1 : 0
       rect(g, Math.max(x + [0, 4, 8, 12][i], Math.min(x + [2, 6, 10, 14][i], fx + 1 + (up ? lean : 0))) + (wide ? [-2, -1, 1, 2][i] : 0), low - 1, 2, 5 - tuck, i === 0 ? C.shade : C.skin)
     })
@@ -28,9 +29,9 @@ export function toyMoves({ blank, dot, rect, C, CW, CH }) {
     rect(g, x, y, 3, low - y, C.shade)
     if (arm) {
       const over = arm[1] < y + 1, from = over ? [Math.max(x + 5, Math.min(x + 14, arm[0])), y + 2] : [x + 15, Math.max(y + 5, Math.min(low - 3, arm[1]))]
-      limb(g, from, short(from, arm, over ? 13 : 9), 4, C.skin)
-      if (over) rect(g, R(from[0]) - 2, y - 1, 4, 1, C.shade)
-      else rect(g, x + 16, R(from[1]) - 2, 1, 4, C.shade)
+      limb(g, from, short(from, arm, over ? 13 : 9), ARM, C.skin)
+      if (over) rect(g, R(from[0] - ARM / 2), y - 1, ARM, 1, C.shade)
+      else rect(g, x + 16, R(from[1] - ARM / 2), 1, ARM, C.shade)
     }
     for (const ex of [6, 14]) shut ? rect(g, x + ex - 1, y + 4, 3, 1, C.eye) : rect(g, x + ex, y + (high ? 1 : 2), 2, 2, C.eye)
     if (chew) rect(g, x + 13, y + 7, 3, chew === 'open' ? 3 : 1, C.eye)
@@ -86,9 +87,9 @@ export function toyMoves({ blank, dot, rect, C, CW, CH }) {
       [{ top: 23, up: 7, arm: [32, 20], lean: 3 }], [{ top: 24, up: 3, arm: [30, 28], lean: 2 }], [{ top: 27, arm: [30, 34], lean: 1, wide: true }], [{ top: 26, lean: 1 }], ...rest]),
     // tenis: la pica, lleva la raqueta atrás y le pega de lleno
     raqueta: play([
-      [{ arm: [31, 29] }, [38, 34], racket(31, 29, 60)], [{ arm: [32, 31] }, [38, 34], racket(32, 31, 15)], [{ top: 25, arm: [32, 33] }, [39, 34], racket(32, 33, -5)], [{ arm: [32, 28] }, [40, 26], racket(32, 28, 20)], [{ arm: [31, 25] }, [41, 19], racket(31, 25, 50)], [{ lean: -1, arm: [27, 22], high: true }, [41, 14], racket(27, 21, 90)], [{ lean: -2, arm: [18, 20], high: true }, [41, 11], racket(17, 20, 130)], [{ lean: -3, top: 25, arm: [12, 21], high: true }, [41, 11], racket(10, 21, 150), 2], [{ lean: -3, top: 25, arm: [12, 21] }, [41, 14], racket(10, 21, 152)], [{ lean: -3, top: 25, arm: [12, 22] }, [41, 18], racket(10, 22, 150)],
-      [{ lean: 0, arm: [24, 18] }, [41, 23], racket(24, 17, 95)], [{ lean: 2, arm: [32, 24], shut: true }, [42, 25], racket(32, 24, 25)], [{ lean: 3, arm: [33, 27], shut: true }, [44, 26], both(racket(33, 27, 0), star(43, 26))],
-      [{ lean: 3, arm: [32, 29] }, , racket(32, 29, -25)], [{ lean: 3, arm: [29, 28], top: 25 }, , racket(29, 27, 50), 2], [{ lean: 1, arm: [30, 27] }, , racket(30, 26, 70)], [{ arm: [30, 28] }, , racket(30, 28, 75), 3]]),
+      [{ arm: [31, 29] }, [38, 34], racket(31, 29, 60)], [{ arm: [30, 31] }, [38, 34], racket(30, 31, 15)], [{ top: 25, arm: [30, 33] }, [39, 34], racket(30, 33, -5)], [{ arm: [30, 28] }, [40, 26], racket(30, 28, 20)], [{ arm: [31, 25] }, [41, 19], racket(31, 25, 50)], [{ lean: -1, arm: [27, 22], high: true }, [41, 14], racket(27, 21, 90)], [{ lean: -2, arm: [21, 18], high: true }, [41, 11], racket(21, 18, 108)], [{ lean: -3, top: 25, arm: [16, 19], high: true }, [41, 11], racket(16, 19, 128), 2], [{ lean: -3, top: 25, arm: [16, 19] }, [41, 14], racket(16, 19, 132)], [{ lean: -3, top: 25, arm: [16, 19] }, [41, 18], racket(16, 19, 128)],
+      [{ lean: 0, arm: [24, 18] }, [41, 23], racket(24, 17, 95)], [{ lean: 1, arm: [30, 24], shut: true }, [42, 25], racket(30, 24, 25)], [{ lean: 1, arm: [30, 27], shut: true }, [43, 26], both(racket(30, 27, 0), star(42, 26))],
+      [{ lean: 2, arm: [30, 29] }, , racket(30, 29, -25)], [{ lean: 3, arm: [29, 28], top: 25 }, , racket(29, 27, 50), 2], [{ lean: 1, arm: [30, 27] }, , racket(30, 26, 70)], [{ arm: [30, 28] }, , racket(30, 28, 75), 3]]),
     // playa: la alza con los dos brazos, se hamaca y la lanza
     lanzar: play([
       [{ top: 27, lean: 1, arm: [32, 34] }, [36, 32]], [{ top: 26, lean: 1, arm: [32, 31], back: [28, 34] }, [35, 28]], [{ arm: [32, 24], back: [27, 27] }, [33, 19]], [{ top: 23, arm: [27, 18], back: [16, 18], high: true }, [24, 11]], [{ top: 23, arm: [26, 17], back: [14, 17], high: true }, [20, 9], , 2],
@@ -148,7 +149,7 @@ export function toyMoves({ blank, dot, rect, C, CW, CH }) {
       [{ top: 25 }, [37, 33]], [{ top: 27, lean: 1, arm: [31, 34] }, [37, 33], glint(34, 33)], ...[0, 1, 2, 3, 4].map(i => [{ top: 28, lean: 2, arm: [33, 36] }, [37, 33], i % 2 ? star(37, 38, false) : glint(36, 38)]),
       [{ top: 26, lean: -1 }, [37, 33], glint(37, 38)], [{ top: 25, lean: -4, up: 2 }, [37, 33], star(37, 38, false)], [{ top: 27, lean: -5, arm: [24, 24], back: [6, 24], shut: true }, [37, 33], glint(37, 38), 3], [{ top: 28, lean: -5, arm: [24, 25], back: [6, 25], shut: true }, [37, 33], star(37, 38), 3],
       [{ top: 27, lean: -5, high: true, arm: [24, 25] }, , , 3], [{ top: 25, lean: -4, high: true }, , , 3],
-      ...Array.from({ length: 24 }, (_, i) => { const t = i % 6, up = [0, 3, 5, 5, 3, 0][t]; return [{ lean: -4, top: t === 0 || t === 5 ? 26 : 23, up, arm: [24, 19 - up], back: [2, 19 - up], high: true, shut: i % 12 > 8 }] }), [{ lean: -2 }], [{}]]),
+      ...Array.from({ length: 24 }, (_, i) => { const t = i % 6, up = [0, 3, 5, 5, 3, 0][t]; return [{ lean: -4, top: t === 0 || t === 5 ? 26 : 23, up, arm: [25, 21 - up], back: [6, 21 - up], high: true, shut: i % 12 > 8 }] }), [{ lean: -2 }], [{}]]),
   }
   return MOVES
 }

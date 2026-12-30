@@ -121,6 +121,7 @@ const TIRED_MS = 3 * 60_000 // and past this Clawd starts to flag
 const ASK_MS = 60_000 // how long Clawd keeps waving for an answer nobody gave
 const CROWDED = 90 // context window percent where Clawd gets nervous (token-weather's "Compact soon")
 const DESKTOP_CELL_PX = 8 // a desktop cell is about this wide, to size Clawd's picture in cells
+const DESKTOP_COLUMN = 8.4 // and this is what one takes on screen, for what moves by the pixel
 const DESKTOP_RANGE = 40 // in the terminal Clawd strolls this many cells past its caption, no further
 const LANE_RANGE = 110 // and this many on the desktop, where the lane takes all the free room
 // --- the canvas every frame is placed on: Clawd's 24x16 body with its feet at (AX, AY) ---
@@ -764,6 +765,7 @@ type Clip = { sp: string; start: number; end: number; fps: number; loop: boolean
 function clipOf(name: string): Clip {
   if (name === 'stand') return { sp: 'Swaying', start: 0, end: 0, fps: 1, loop: true }
   const last = (sp: string) => anim(sp).frames.length - 1
+  if (name === 'walk') return { sp: 'Walking', start: 5, end: 24, fps: 19, loop: true } // whole strides alone: the sprite starts and ends standing
   if (name === 'glance') return { sp: 'Turning', start: 5, end: 10, fps: 14, loop: false } // eyes to the way it is facing
   if (name === 'breakSpin') return { sp: 'BreakDancing', start: 14, end: 80, fps: 14, loop: false } // the steps, the handstand, the spin and the jump
   if (name === 'laptop') return { sp: 'Laptop', start: 2, end: 33, fps: 12, loop: true }
@@ -977,7 +979,7 @@ let playingAt = 0
 let lastPaint = ''
 // the phone and VS Code: Clawd stands still in the line, redrawn when its clip or caption changes
 let compact: { clip: string; caption: string } | null = null
-let desktop: { at: number; caption: string } | null = null
+let desktop: { at: string; caption: string } | null = null
 let band: { requestId: string; cols: number; rows: number; maxRows: number; x: number; hop: number; laneLeft: number; image: boolean } | null = null
 let renderSize: number | null = null
 const drawingSize = () => renderSize ?? sizeOf()
@@ -1057,6 +1059,7 @@ const walkSpeed = (k: number) => k * Math.max(1, sizeOf() / 9)
  */
 function keepInRange() {
   const into = (n: number) => Math.max(minX, Math.min(maxX(), n))
+  if (into(x) !== x) glide = null
   x = into(x)
   if (step.to !== undefined) step = { ...step, to: into(step.to) }
   plan = plan.map(p => (p.to === undefined ? p : { ...p, to: into(p.to) }))
@@ -1178,7 +1181,7 @@ function nextSteps(mood: Mood, now: number): Step[] {
   if (working && turnStartedAt && now - turnStartedAt > TIRED_MS && Math.random() < 0.3)
     return [once(fresh([['disappointed', 2], ['meditate', 1], ['sway', 2], ['Dizzy', 1]]))]
   const stepOff = (): Step[] => {
-    const w = Math.random() < 0.7 ? walk(near, 'walk', 0.4) : null
+    const w = Math.random() < 0.7 ? walk(near) : null
     return w ? [w] : []
   }
   switch (mood) {
@@ -1234,7 +1237,7 @@ function nextSteps(mood: Mood, now: number): Step[] {
 }
 
 function stepDone(now: number): boolean {
-  if (step.to !== undefined) return Math.abs(step.to - x) < 0.5
+  if (step.to !== undefined) return Math.abs(step.to - x) < (glide ? 0.01 : 0.5)
   if (step.until !== undefined) return now >= step.until
   return now - stepAt >= clipMs(step.clip)
 }
@@ -1291,7 +1294,7 @@ function kickBall(now: number) {
   const way = ball.rest >= x + (left + right) / 2 ? 1 : -1
   facing = way
   const { kind, kicks, moves } = toyInPlay()
-  const held = { x: Math.round(x) + (left + right) / 2, k: (way * (right - left)) / 24, px: hudRows.length > 0 || !desktop ? DESKTOP_HUD_SCALE : DESKTOP_SCALE, tall: laneRows * 20 }
+  const held = { x: (desktop ? x : Math.round(x)) + (left + right) / 2, k: (way * (right - left)) / 24, px: hudRows.length > 0 || !desktop ? DESKTOP_HUD_SCALE : DESKTOP_SCALE, tall: laneRows * 20 }
   const it = { x: ball.rest, h: 0, toy: ball.toy, look: ball.look, held }
   const last = ball.kicks + 1 >= kicks
   const near = (way > 0 ? ball.to - ball.rest : ball.rest - ball.from) <= NEAR_END
@@ -1323,8 +1326,26 @@ function throwBall($: Dollar, at: number, what = toyNow()): boolean {
   return true
 }
 
+/** On the desktop a stroll is one drawing that slides by itself: this is the one under way, `per` its cells each millisecond. */
+let glide: { n: number; clip: string; from: number; to: number; per: number; at: number } | null = null
+let glides = 0
+const glideMs = ({ from, to, per }: NonNullable<typeof glide>) => Math.abs(to - from) / per
+/** Where Clawd stands on screen, for the desktop to know when to draw again: a stroll under way needs no redraw. */
+const spotNow = () => (glide && glide.clip === playing ? `glide-${glide.n}` : x.toFixed(2))
+/** A clip that slides from one column to another, a pixel at a time so its own pixels never shimmer. `scale` is the lane's. */
+function sliding(source: string, g: NonNullable<typeof glide>, scale: number): { source: string; width: number } {
+  const [wide, tall] = [Math.round(CW * scale), Math.round(SVG_ROWS * scale)]
+  const unit = tall / SVG_ROWS
+  const far = Math.round(Math.abs(g.to - g.from) * DESKTOP_COLUMN)
+  const spots = Array.from({ length: far + 1 }, (_, i) => +((g.to > g.from ? i : far - i) / unit).toFixed(1))
+  const move = `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="${spots.join(';')}" dur="${Math.round(glideMs(g))}ms" fill="freeze"/>`
+  const width = wide + far
+  return { width, source: source.replace(/width="\d+" height="\d+" viewBox="0 (\S+) \d+ (\d+)"([^>]*)>/, (_, top, rows, rest) => `width="${width}" height="${tall}" viewBox="0 ${top} ${+(width / unit).toFixed(2)} ${rows}"${rest}><g transform="translate(${spots[0]})">${move}`).replace(/<\/svg>$/, '</g></svg>') }
+}
+
 /** Advances Clawd by one tick; true when the clip on screen changed. */
 function settle(now: number): boolean {
+  if (glide) x = glide.from + Math.sign(glide.to - glide.from) * Math.min(glide.per * Math.max(0, now - glide.at), Math.abs(glide.to - glide.from))
   if (shot && now >= shot.until) shot = shot.next ? { clip: shot.next, until: now + clipMs(shot.next), job: shot.job } : null
   if (ball?.over && now >= ball.over) {
     // it never just vanishes: one nobody kicked loses its air by itself
@@ -1366,10 +1387,19 @@ function settle(now: number): boolean {
     const dir = Math.sign(step.to - x)
     if (dir) facing = dir
     // speeds are columns per TICK_MS; the time since the last step decides how far
-    const dt = lastMove ? Math.min(250, now - lastMove) : TICK_MS
-    x += dir * Math.min(((step.speed ?? walkSpeed(0.3)) * dt) / TICK_MS, Math.abs(step.to - x))
+    const per = (step.speed ?? walkSpeed(0.3)) / TICK_MS
+    if (desktop) {
+      if (!glide || glide.to !== step.to || glide.clip !== step.clip || glide.per !== per) glide = dir ? { n: ++glides, clip: step.clip, from: x, to: step.to, per, at: now } : null
+    } else {
+      glide = null
+      const dt = lastMove ? Math.min(250, now - lastMove) : TICK_MS
+      x += dir * Math.min(per * dt, Math.abs(step.to - x))
+    }
     lastMove = now
-  } else lastMove = 0
+  } else {
+    lastMove = 0
+    glide = null
+  }
   const want = shot?.clip ?? step.clip
   if (want === playing) return false
   playing = want
@@ -1794,7 +1824,7 @@ function waitMs(now: number): number | null {
   if (band === null && desktop === null && compact === null) return 500
   if (shownMood === 'sleep' && !shot) return now - lastActive > DEEP_SLEEP_MS ? 5000 : SLEEP_FRAME_MS
   const c = clipOf(playing)
-  if (step.to !== undefined && !shot) return TICK_MS
+  if (step.to !== undefined && !shot) return glide ? Math.max(1, Math.min(TICK_MS, Math.ceil(glide.at + glideMs(glide) - now))) : TICK_MS
   if (c.end === c.start && !shot) {
     const left = step.until !== undefined ? step.until - now : 500
     return Math.max(TICK_MS, Math.min(1000, left))
@@ -1871,7 +1901,7 @@ function tick($: Dollar) {
     $.ui.invalidate('ui.render')
     return
   }
-  if (desktop && (changed || Math.round(x) !== desktop.at || captionText() !== desktop.caption)) {
+  if (desktop && (changed || spotNow() !== desktop.at || captionText() !== desktop.caption)) {
     $.ui.invalidate('ui.render')
     return
   }
@@ -3653,7 +3683,7 @@ async function command($: Dollar, raw: string): Promise<string> {
   }
   if (verb === 'come') {
     pet.still = false
-    plan = [{ clip: 'walk', to: offCaption(Math.round((minX + maxX()) / 2)), speed: walkSpeed(0.4) }, once('wave'), hold('stand', 6000, clockNow())]
+    plan = [{ clip: 'walk', to: offCaption(Math.round((minX + maxX()) / 2)), speed: walkSpeed(0.3) }, once('wave'), hold('stand', 6000, clockNow())]
     step = { clip: 'stand', until: 0 }
     say($, '¡voy!')
     return `${nameOf()} está viniendo.`
@@ -4127,7 +4157,8 @@ export const register: Register = on => {
       minX = 0
       rangeRight = Math.max(0, Math.min(LANE_RANGE, total - textCells(readout) - petCells - 2 - MENU_CELLS))
       keepInRange()
-      desktop = { at: Math.round(x), caption: captionText() }
+      desktop = { at: spotNow(), caption: captionText() }
+      const slide = glide && glide.clip === playing ? sliding(svg(playing, facing < 0), glide, scale) : null
       const [laneWide, laneTall] = [Math.round((rangeRight + petCells) * 8.4), hudRows.length > 0 ? Math.round(LANE_PX * 1.7) : LANE_PX]
       // the lane where Clawd strolls: beside the one text row, or beside the whole block with hud-pane's rows
       const lane = (
@@ -4139,8 +4170,8 @@ export const register: Register = on => {
             </Box>
           )}
           {/* the frame stands on the lane's bottom and rises above it: spilling below would give the card something to scroll */}
-          <Box position="absolute" top={0} bottom={0} left={Math.round(x)} alignItems="flex-end" justifyContent="center" overflow="visible">
-            <Svg key={`pet-${playing}-${playingAt}`} source={anew(svg(playing, facing < 0), playingAt)} alt={`${nameOf()}: ${caption}`} width={Math.round(wideOf(playing) * scale)} height={Math.round(SVG_ROWS * scale)} />
+          <Box position="absolute" top={0} bottom={0} left={slide ? Math.min(glide!.from, glide!.to) : x} alignItems="flex-end" justifyContent="center" overflow="visible">
+            <Svg key={`pet-${playing}-${slide ? `glide-${glide!.n}` : playingAt}`} source={slide ? anew(slide.source, `glide-${glide!.n}`) : anew(svg(playing, facing < 0), playingAt)} alt={`${nameOf()}: ${caption}`} width={slide ? slide.width : Math.round(wideOf(playing) * scale)} height={Math.round(SVG_ROWS * scale)} />
           </Box>
           <Box position="absolute" top={0} bottom={0} left={0} alignItems="flex-end">
             <Client key="touch" module="./touch.tsx" width={rangeRight + petCells} height={laneRows = laneTall > 40 ? 3 : 2} props={ballProps(true)} />

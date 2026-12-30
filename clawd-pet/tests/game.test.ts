@@ -1012,7 +1012,9 @@ test('el Clawd del menú hace lo mismo que el de arriba', async ($, on) => {
     await w.clock.advance(1500)
     const { source } = await clip(band)
     seen.add(source)
-    expect((await bag.findAll({ type: 'Svg' })).some((x: any) => x.props.source === source)).toBe(true)
+    // paseando, el de arriba además se desliza: los pasos son los mismos
+    const moves = (drawn: string) => drawn.replace(/^<svg[^>]*>/, '').replace(/^<g transform="[^"]*"><animateTransform[^>]*\/>(.*)<\/g>(?=<\/svg>$)/s, '$1')
+    expect((await bag.findAll({ type: 'Svg' })).some((x: any) => moves(x.props.source) === moves(source))).toBe(true)
   }
   expect(seen.size).toBeGreaterThan(2)
   await bag.unmount()
@@ -1251,7 +1253,7 @@ test('los juguetes se compran una vez, con todos sus colores, y se prueban antes
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 110
+  let build = 111
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })

@@ -104,6 +104,38 @@ test('the range follows the width, and a walk cut short by a resize does not get
   await ui.unmount()
 })
 
+test('on the desktop a stroll is one drawing that slides by itself, and what comes next stands where it ended', async ($, on) => {
+  const { clock } = world(on)
+  await boot($)
+  const ui = await $.ui.mount(band(200, 'desktop'))
+  const seen: { left: number; width: number; source: string }[] = []
+  const look = async () => {
+    const boxes = await ui.findAll({ type: 'Box' })
+    const left = Number(boxes.find(b => b.props.position === 'absolute' && b.props.overflow === 'visible')?.props.left)
+    const pic = (await ui.findAll({ type: 'Svg' })).find(s => String(s.props.alt).includes(':'))!
+    const now = { left, width: Number(pic.props.width), source: String(pic.props.source) }
+    if (now.source !== seen.at(-1)?.source) seen.push(now)
+    else expect(now.left).toBe(seen.at(-1)!.left)
+  }
+  await pet($, 'run')
+  for (let i = 0; i < 400; i++) { await clock.advance(100); await look() }
+  const still = Math.min(...seen.map(s => s.width))
+  const slides = seen.flatMap((s, i) => (s.source.includes('animateTransform') ? [{ ...s, next: seen[i + 1], before: seen[i - 1] }] : []))
+  expect(slides.length).toBeGreaterThan(0)
+  for (const { left, width, source, next, before } of slides) {
+    expect(source.length).toBeLessThan(131_072)
+    const spots = source.match(/calcMode="discrete" values="([-\d.;]+)" dur/)!.pop()!.split(';').map(Number)
+    const steps = spots.slice(1).map((v, i) => Math.abs(v - spots[i]!))
+    expect(Math.max(...steps)).toBeLessThan(1.3) // a pixel at a time
+    const unit = Number(source.match(/height="(\d+)"/)![1]) / 48
+    const end = left + (spots.at(-1)! * unit) / 8.4
+    if (next) expect(Math.abs(next.left + (next.source.includes('animateTransform') && !/values="0;/.test(next.source.split('animateTransform')[1]!) ? (next.width - still) / 8.4 : 0) - end)).toBeLessThan(0.2)
+    if (before && !before.source.includes('animateTransform')) expect(Math.abs(before.left - left - (spots[0]! * unit) / 8.4)).toBeLessThan(0.2)
+    expect(width).toBeGreaterThan(still)
+  }
+  await ui.unmount()
+})
+
 test('on the desktop Clawd strolls a lane beside the menu: at most LANE_RANGE cells, less when the window is narrow', async ($, on) => {
   const { clock } = world(on)
   await boot($)

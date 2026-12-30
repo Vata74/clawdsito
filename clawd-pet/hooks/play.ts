@@ -10,6 +10,7 @@ import { buyTable, cashSuns, cashTeam, megaBox, paddle, rideWave, sip, sunny, ta
 import { isColorSip, isSummer } from './summer.ts'
 import { ANY_TOY, ownsToy, toyOf } from './toys.ts'
 import { buyBack, buyDance, buyToy, buyFeast, isBeachParty, isProvoked, partying, provoke, resolveOdd } from './game.ts'
+import { BELT_ODDS } from './xmas.ts'
 import { ownsBadge, pinRoom } from './flair.ts'
 import { answerBat, askGod, blowHorn, boo, buyUp, cashFoe, cashTasks, dressHorse, eatSquare, flirt, handleBunny, lucky, nap, openToken, pullReel, readScroll, rideBroom, shareLove, takeFairPet, throwAll } from './fairground.ts'
 import { horseBoost } from './horse.ts'
@@ -421,7 +422,7 @@ function chancesOf(before: Game, done: Done, act: string, args: Record<string, u
     if (upTo('par')) out.push(['mazo', 0, 0.1])
     out.push(['mazo', 3, 0.05])
   }
-  if (act === 'abrirNavidad') out.push(['cinturon', 1, 1 - (1 - [0.005, 0.02, 0.1, 0.5][Number(args.tier)]!) ** Math.min(50, amount(args.n), before.xmas?.gifts[Number(args.tier)] ?? 0)])
+  if (act === 'abrirNavidad') out.push(['cinturon', 1, 1 - (1 - BELT_ODDS[Number(args.tier)]!) ** Math.min(50, amount(args.n), before.xmas?.gifts[Number(args.tier)] ?? 0)])
   return out
 }
 const relicked = (before: Game, done: Done | null, act: string, args: Record<string, unknown>, now: number, random: () => number): Done | null =>

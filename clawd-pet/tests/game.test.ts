@@ -1251,7 +1251,7 @@ test('los juguetes se compran una vez, con todos sus colores, y se prueban antes
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 108
+  let build = 109
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -1860,30 +1860,33 @@ test('el Dragón de Caramelo: se gana seguido si todos se cuidan, y si cae uno p
   expect(mostIn(CANDY)).toBe(3)
 })
 
-test('el Dragón de Caramelo: la llave cuesta copos, se gasta solo al ganar y no toca la espera ni el área', () => {
+test('el Dragón de Caramelo: la llave cuesta un regalo dorado, se gasta solo al ganar y no toca la espera ni el área', () => {
   const now = Date.UTC(2026, 11, 28, 15)
-  const poor = at(3, { key: true, xmas: asXmas({ season: 2026, copos: 50 }) })
+  const poor = at(3, { key: true, xmas: asXmas({ season: 2026, copos: 50, gifts: [0, 0, 0, 2] }) })
   expect(candyReady(poor, now)).toBe(false)
-  const ready = play(poor, 'comprarNavidad', { id: 'llave' }, now)!.game
-  expect([ready.xmas!.copos, ready.xmas!.key, candyReady(ready, now), candyReady(ready, now + 30 * 86_400_000)]).toEqual([10, true, true, false])
-  expect(play({ ...ready, xmas: { ...ready.xmas!, copos: 90 } }, 'comprarNavidad', { id: 'llave' }, now)).toBe(null)
+  const ready = play(poor, 'comprarNavidad', { id: 'llaveDorada' }, now)!.game
+  // las versiones viejas piden la de 40 copos: ya no hay
+  expect([play(poor, 'comprarNavidad', { id: 'llave' }, now), play({ ...poor, xmas: { ...poor.xmas!, gifts: [9, 9, 9, 0] } }, 'comprarNavidad', { id: 'llaveDorada' }, now)]).toEqual([null, null])
+  expect([ready.xmas!.gifts[3], ready.xmas!.key, candyReady(ready, now), candyReady(ready, now + 30 * 86_400_000)]).toEqual([1, true, true, false])
+  expect(play(ready, 'comprarNavidad', { id: 'llaveDorada' }, now)).toBe(null)
   const lost = cashParty(ready, { id: 5, dungeon: CANDY, won: false, life: 0, text: '' }, now)!.game
   expect([lost.life, lost.xmas!.key, lost.key, lost.area, waitOf(lost, 'calabozo', now)]).toEqual([1, true, true, 3, 0])
-  const won = cashParty(ready, { id: 5, dungeon: CANDY, won: true, life: 40, text: '' }, now)!
-  expect([won.coins, won.game.life, won.game.area, won.game.xmas!.key, won.game.xmas!.copos, won.game.xmas!.gifts[3], waitOf(won.game, 'calabozo', now)]).toEqual([27_000, 40, 3, false, 70, 1, 0])
+  const won = cashParty(ready, { id: 5, dungeon: CANDY, won: true, life: 40, text: '' }, now, () => 0.5)!
+  expect([won.coins, won.game.life, won.game.area, won.game.xmas!.key, won.game.xmas!.copos, won.game.xmas!.gifts, waitOf(won.game, 'calabozo', now)]).toEqual([27_000 + 200 * 40 * 9, 40, 3, false, 50 + 60 + 60, [0, 0, 2, 1], 0])
   expect(cashParty(won.game, { id: 5, dungeon: CANDY, won: true, life: 40, text: '' }, now)).toBe(null)
 })
 
 test('el Dragón de Caramelo en el menú: comprar la llave, armar el grupo e invitar', async ($, on) => {
   const w = world(on, { now: Date.UTC(2026, 11, 28, 15) })
-  const s = server(on, w, at(3, { xmas: asXmas({ season: 2026, copos: 50 }) }))
+  const s = server(on, w, at(3, { xmas: asXmas({ season: 2026, copos: 50, gifts: [0, 0, 5, 0] }) }))
   s.now = () => w.clock.now()
   await boot($)
   await w.clock.advance(100)
   const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
   await bag.press({ key: 'ver-navidad' })
+  await bag.press({ key: 'armar-llave-caramelo' })
   await bag.press({ key: 'llave-caramelo' })
-  expect(w.game().xmas).toMatchObject({ key: true, copos: 10 })
+  expect(w.game().xmas).toMatchObject({ key: true, copos: 40, gifts: [0, 0, 0, 0] })
   await bag.press({ key: 'grupo-caramelo' })
   expect(s.asked.findLast(a => a.op === 'invitar')).toMatchObject({ dungeon: CANDY })
   expect(await bag.find({ type: 'Text', text: /^Dragón de Caramelo$/ })).toBeDefined()
@@ -1896,7 +1899,7 @@ test('el Dragón de Caramelo en el menú: comprar la llave, armar el grupo e inv
 
 test('la llave que falta se compra desde el grupo y desde la invitación', async ($, on) => {
   const w = world(on, { now: Date.UTC(2026, 11, 28, 15) })
-  const s = server(on, w, at(1, { coins: 5000, level: 5, xmas: asXmas({ season: 2026, copos: 50 }) }))
+  const s = server(on, w, at(1, { coins: 5000, level: 5, xmas: asXmas({ season: 2026, copos: 50, gifts: [0, 0, 0, 1] }) }))
   s.now = () => w.clock.now()
   s.beto = { ...s.beto, area: 1 }
   await boot($)
@@ -2863,12 +2866,39 @@ test('Dragón de Caramelo: solo se puede, con la mitad del premio, y sin perder 
   const me = { id: 1, nick: 'Vale', attack: 80, defense: 70, life: 300, max: 300, gone: false }
   const p = newParty(CANDY, [me], 0)
   expect([p.turn, p.hp, leastIn(CANDY), leastIn(3)]).toEqual([1, Math.round(3.4 * 80), 1, 2])
-  const base = play(at(3), 'comprarNavidad', { id: 'llave' }, xmas)?.game ?? { ...at(3), xmas: { ...play(at(3), 'calendario', {}, xmas)!.game.xmas!, key: true } }
+  const base = { ...at(3), xmas: { ...play(at(3), 'calendario', {}, xmas)!.game.xmas!, key: true } }
   const past = { id: 9, dungeon: CANDY, won: true, life: 50, text: '' }
-  const [solo, group] = [true, false].map(alone => cashParty(base, { ...past, solo: alone }, xmas)!)
-  expect([solo!.coins, group!.coins]).toEqual([500 * 27, 1000 * 27])
-  expect([solo!.game.xmas!.copos - base.xmas!.copos, solo!.game.xmas!.gifts[2]! - base.xmas!.gifts[2]!, solo!.game.xmas!.key]).toEqual([30, 1, false])
+  const [solo, group] = [true, false].map(alone => cashParty(base, { ...past, solo: alone }, xmas, () => 0.5)!)
+  expect([solo!.coins, group!.coins]).toEqual([500 * 27 + 72_000, 1000 * 27 + 72_000])
+  expect([solo!.game.xmas!.copos - base.xmas!.copos, solo!.game.xmas!.gifts[2]! - base.xmas!.gifts[2]!, solo!.game.xmas!.key, solo!.game.items.caja3]).toEqual([90, 1, false, 1])
   expect(cashParty(base, { ...past, won: false, solo: true }, xmas)!.game.xmas!.key).toBe(true)
+})
+
+test('Dragón de Caramelo: siempre rinde más que abrir el dorado, y nunca se paga la llave siguiente', () => {
+  const now = Date.UTC(2026, 11, 30, 15)
+  let seed = 11
+  const random = () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647
+  const N = 700
+  for (const belt of [false, true]) for (const area of [1, 10]) for (const solo of [true, false]) {
+    const base = at(area, { coins: 0, parts: belt ? { 'cinturon-0': 1, 'cinturon-1': 1 } as never : {}, xmas: asXmas({ season: 2026, gifts: [0, 0, 0, 1] }), next: { cazar: now + 3_600_000 } as never })
+    const keyed = play(base, 'comprarNavidad', { id: 'llaveDorada' }, now)!.game
+    const sum = { gold: [0, 0], dragon: [0, 0], keys: 0, luck: 0, second: 0 }
+    for (let i = 1; i <= N; i++) {
+      const opened = play(base, 'abrirNavidad', { tier: 3, n: 1 }, now, random)!.game
+      sum.gold[0]! += opened.coins; sum.gold[1]! += opened.xmas!.copos
+      const won = cashParty(keyed, { id: i, dungeon: CANDY, won: true, life: 9, text: '', solo }, now, random)!.game
+      sum.dragon[0]! += won.coins; sum.dragon[1]! += won.xmas!.copos
+      expect([won.xmas!.gifts[2], won.xmas!.gifts[3], won.items.caja3]).toEqual([solo ? 1 : 2, 0, 1])
+      sum.keys += Number(won.xmas!.key)
+      sum.luck += Number(belt ? won.next.cazar! < now + 3_600_000 : !!won.parts['cinturon-0'])
+      sum.second += Number(!!won.parts['cinturon-1'])
+      expect(won.xmas!.candy!.sooner).toBe(belt && won.next.cazar! < now + 3_600_000)
+    }
+    expect(sum.dragon[0]! > sum.gold[0]! && sum.dragon[1]! > sum.gold[1]!).toBe(true)
+    expect(Math.abs(sum.keys / N - 0.1)).toBeLessThan(0.04)
+    expect(Math.abs(sum.luck / N - (solo ? 0.3 : 0.5))).toBeLessThan(0.06)
+    if (!belt) expect(Math.abs(sum.second / N - 0.5)).toBeLessThan(0.06)
+  }
 })
 
 test('un sombrero de logro también puede venir regalado', () => {

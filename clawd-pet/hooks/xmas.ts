@@ -11,6 +11,8 @@ export type Xmas = {
   days: number; day: number; tree: { adornos: number; troncos: number }; prize: boolean; key: boolean
   /** El último Santevil cobrado. */
   boss: number; chores: Chores
+  /** Lo que dejó el último Dragón de Caramelo vencido, para contarlo. */
+  candy: { id: number; copos: number; gifts: number; key: boolean; sooner: boolean } | null
   /** Las mascotas que ya dejó esta Navidad. */
   pets: string[]
 }
@@ -37,8 +39,9 @@ export const TASKS = [
   { what: 'days', n: 3, text: 'Abrir 3 días del calendario' },
   { what: 'arbol', n: 60, text: 'Llegar al 60% del árbol' },
 ] as const
+/** La llave de caramelo cuesta un regalo dorado, como en Epic RPG: así pelear no se paga solo. */
+export const CANDY_KEY = { id: 'llaveDorada', tier: 3 } as const
 export const XMAS_SHOP = [
-  { id: 'llave', label: 'Llave de caramelo', copos: 40 },
   { id: 'adornos', label: '5 adornos', copos: 30 }, { id: 'pocion', label: 'Poción', copos: 10 },
   { id: 'raro', label: 'Regalo raro', copos: 60 }, { id: 'caja2', label: 'Caja muy rara', copos: 150 }, { id: 'reno', label: 'Cuernos de reno', copos: 500 },
   { id: 'muneco', label: 'Bola de nieve épica', copos: 400 },
@@ -94,13 +97,14 @@ export const beatBoss = (x: Xmas, id: number, share: number): { xmas: Xmas; copo
   const copos = 30 + Math.round(40 * Math.min(1, share))
   return { copos, xmas: { ...x, boss: id, copos: x.copos + copos, gifts: oneMore(x.gifts, 2) } }
 }
-const fresh = (season: number): Xmas => ({ season, copos: 0, gifts: [0, 0, 0, 0], adornos: 0, opened: 0, joined: 0, babas: 0, days: 0, day: 0, tree: { adornos: 0, troncos: 0 }, prize: false, key: false, boss: 0, chores: asChores(null), pets: [] })
+const fresh = (season: number): Xmas => ({ season, copos: 0, gifts: [0, 0, 0, 0], adornos: 0, opened: 0, joined: 0, babas: 0, days: 0, day: 0, tree: { adornos: 0, troncos: 0 }, prize: false, key: false, candy: null, boss: 0, chores: asChores(null), pets: [] })
 export function asXmas(raw: any): Xmas | null {
   if (!raw || typeof raw !== 'object' || !count(raw.season)) return null
   return {
     season: count(raw.season), copos: count(raw.copos), gifts: PRESENTS.map((_, i) => count(raw.gifts?.[i])), adornos: count(raw.adornos),
     opened: count(raw.opened), joined: count(raw.joined), babas: count(raw.babas), days: count(raw.days), day: count(raw.day),
     tree: { adornos: Math.min(TREE.adornos, count(raw.tree?.adornos)), troncos: Math.min(TREE.troncos, count(raw.tree?.troncos)) }, prize: raw.prize === true, key: raw.key === true,
+    candy: count(raw.candy?.id) ? { id: count(raw.candy.id), copos: count(raw.candy.copos), gifts: count(raw.candy.gifts), key: raw.candy.key === true, sooner: raw.candy.sooner === true } : null,
     boss: count(raw.boss), chores: asChores(raw.chores), pets: (Array.isArray(raw.pets) ? raw.pets : []).filter((id: unknown) => typeof id === 'string').slice(0, 9),
   }
 }
@@ -153,8 +157,11 @@ export function openDay(x: Xmas, now: number): { xmas: Xmas; copos: number; gift
   return { copos, gift, xmas: { ...x, day: dayOf(now), days, copos: x.copos + copos, gifts: oneMore(x.gifts, gift) } }
 }
 /** Lo que deja el Dragón de Caramelo: la llave se gasta solo si le ganan. */
-/** Yendo solo deja la mitad de copos y un regalo épico en vez del dorado. */
-export const beatCandy = (x: Xmas, solo = false): Xmas => ({ ...x, key: false, copos: x.copos + (solo ? 30 : 60), gifts: oneMore(x.gifts, solo ? 2 : 3) })
+/** La chance de que un regalo traiga la segunda pieza del cinturón, según cuál. */
+export const BELT_ODDS = [0.005, 0.02, 0.1, 0.5] as const
+/** Lo que deja además de lo que trae un dorado. Nunca devuelve un dorado: con eso saldría otra llave y no terminaría más. `key`: a veces, otra llave. */
+export const CANDY_PRIZE = { solo: { copos: 30, gifts: 1, part: 0.3 }, group: { copos: 60, gifts: 2, part: 0.5 }, key: 0.1 } as const
+export const beatCandy = (x: Xmas, solo = false): Xmas => { const it = CANDY_PRIZE[solo ? 'solo' : 'group']; return { ...x, key: false, copos: x.copos + it.copos, gifts: oneMore(x.gifts, 2, it.gifts) } }
 /** Pone en el árbol todo lo que entre. */
 export function dress(x: Xmas, logs: number): { xmas: Xmas; adornos: number; troncos: number } | null {
   const adornos = Math.min(x.adornos, TREE.adornos - x.tree.adornos)

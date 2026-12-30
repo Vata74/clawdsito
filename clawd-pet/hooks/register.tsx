@@ -66,7 +66,7 @@ import type { Done } from './play.ts'
 import { BUILD } from './version.ts'
 import { TRACKS } from './toy-tracks.ts'
 import { ANY_TOY, FIRST_TOY, ownsToy, toyOf, TOYS, toySvg } from './toys.ts'
-import { BOSS, calendarReady, choreAt, CHORES, choresOf, choresReady, daysLeft, JOIN, PRESENTS, seasonOf, starOf, TASKS, taskDone, TREE, treeArt, treeOf, XMAS_SHOP, xmasOf } from './xmas.ts'
+import { BOSS, CANDY_KEY, CANDY_PRIZE, calendarReady, choreAt, CHORES, choresOf, choresReady, daysLeft, JOIN, PRESENTS, seasonOf, starOf, TASKS, taskDone, TREE, treeArt, treeOf, XMAS_SHOP, xmasOf } from './xmas.ts'
 import type { Found } from './xmas.ts'
 import { agoText, asCrew, CREW_URL, ranking, type TableName, tableOf, TABLES } from './crew.ts'
 import type { Crew, PartyView } from './crew.ts'
@@ -2587,9 +2587,10 @@ function partyMoved($: Dollar, before: Crew | null, seenBefore: Seen) {
     const { coins } = past
     const { name } = dungeonOf(past.dungeon)!
     const candy = past.dungeon === CANDY
-    void jot($, 'dragon', `${past.solo ? 'Solo' : 'En grupo'}, ${past.won ? 'venció a' : 'cayó contra'} ${name}`, past.won ? [coinsBit(coins), candy && [past.solo ? '+30 copos' : '+60 copos', 'xp'], candy && [past.solo ? '+1 regalo épico' : '+1 regalo dorado', 'cosa']] : [['Quedó con 1 de vida', 'vida']], '', `grupo-${past.id}`)
+    const got = candy && game.xmas?.candy?.id === past.id ? game.xmas.candy : null
+    void jot($, 'dragon', `${past.solo ? 'Solo' : 'En grupo'}, ${past.won ? 'venció a' : 'cayó contra'} ${name}`, past.won ? [coinsBit(coins), got && [`+${num(got.copos)} copos`, 'xp'], got && [got.gifts > 1 ? `+${got.gifts} regalos épicos` : '+1 regalo épico', 'cosa'], got && ['+1 caja épica', 'cosa'], got?.key && ['+1 llave de caramelo', 'cosa']] : [['Quedó con 1 de vida', 'vida']], '', `grupo-${past.id}`)
     act($, past.won ? `Win_dragon${past.dungeon + 1}` : 'Dizzy', past.won ? or('confettiCine', 'startHop') : undefined, past.solo ? 'peleando…' : 'peleando en grupo…', () => say($, past.won ? `¡vencimos a ${name}!` : past.solo ? 'uf, me ganó' : 'uf, nos ganó', past.won ? '#77c3ab' : '#e06c5a', 6000))
-    tell($, past.won ? `¡${past.solo ? `${nameOf()} venció` : 'Vencieron'} a ${name}! +${num(coins)} monedas${candy ? past.solo ? ', 30 copos y un regalo épico' : ', 60 copos y un regalo dorado' : isAbyssal(past.dungeon) ? ', un salto épico, una esencia y energía oscura' : `. Se abrió el área ${game.area}`}.` : `${name} ${past.solo ? 'le' : 'les'} ganó. ${past.text} ${nameOf()} quedó con 1 de vida${candy ? ', pero la llave le queda' : isAbyssal(past.dungeon) ? '' : ' y perdió la llave'}.`)
+    tell($, past.won ? `¡${past.solo ? `${nameOf()} venció` : 'Vencieron'} a ${name}! +${num(coins)} monedas${candy ? got ? `, ${num(got.copos)} copos, una caja épica y ${got.gifts > 1 ? `${got.gifts} regalos épicos` : 'un regalo épico'}${got.key ? '. Además, otra llave de caramelo' : ''}${got.sooner ? '. Las esperas se adelantaron' : ''}` : '' : isAbyssal(past.dungeon) ? ', un salto épico, una esencia y energía oscura' : `. Se abrió el área ${game.area}`}.` : `${name} ${past.solo ? 'le' : 'les'} ganó. ${past.text} ${nameOf()} quedó con 1 de vida${candy ? ', pero la llave le queda' : isAbyssal(past.dungeon) ? '' : ' y perdió la llave'}.`)
   }
 }
 
@@ -4778,7 +4779,13 @@ export const register: Register = on => {
     /** The key this player lacks for a dragon, bought right here. `where` keeps its button apart from the others on the page. */
     const keyRow = (candy: boolean, where: string) => {
       const x = xmasOf(game, now)
-      if (candy) return x && !x.key && row('llave', 'Te falta la llave', x.copos >= 40 ? button(`llave-${where}`, '40 copos', () => xmasPlay('comprarNavidad', { id: 'llave' }, 'Llave de caramelo', () => [['−40 copos', 'vida']], 'llave'), true) : null, x.copos >= 40 ? `Tenés ${num(x.copos)} copos` : `Sale 40 copos, te faltan ${40 - x.copos}`)
+      if (candy) {
+        if (!x || x.key) return null
+        const [gold, epic, price] = [x.gifts[CANDY_KEY.tier]!, x.gifts[2]!, JOIN.copos[2]]
+        if (gold) return row('llave', 'Falta la llave de caramelo', button(`llave-${where}`, 'Hacerla', () => xmasPlay('comprarNavidad', { id: CANDY_KEY.id }, 'Llave de caramelo', () => [['−1 regalo dorado', 'vida']], 'llave'), true), `Usa 1 regalo dorado (tenés ${num(gold)})`)
+        const can = epic >= JOIN.n && x.copos >= price
+        return row('llave', 'Falta la llave de caramelo', can ? button(`armar-llave-${where}`, `Juntar ${JOIN.n} épicos`, () => xmasPlay('armarNavidad', { tier: 2 }, 'Armó un regalo mejor', () => [['+1 regalo dorado', 'cosa']], 'regalo3')) : null, `Usa 1 regalo dorado, que sale de ${JOIN.n} épicos y ${price} copos`)
+      }
       const short = keyOf(game) - game.coins
       return !hasKey(game, now) && row('llave', 'Te falta la llave', short > 0 ? null : pay(`llave-${where}`, keyOf(game), () => trade($, 'llave')), short > 0 ? `Sale ${num(keyOf(game))} monedas, te faltan ${num(short)}` : `Tenés ${num(game.coins)} monedas`)
     }
@@ -6496,10 +6503,10 @@ export const register: Register = on => {
           )}
           {santevil()}
           {chores()}
-          {title('Dragón de Caramelo', 'De a 2 o de a 3')}
+          {title('Dragón de Caramelo', 'Solo o hasta de a 3')}
           {crew?.party ? (crew.party.dungeon === CANDY ? partyCard(crew.party) : dim('Primero hay que terminar con el otro grupo.')) : card(
-            row('caramelo', 'Ganan si nadie cae', x.key && crew ? button('grupo-caramelo', 'Armar grupo', () => readCrew($, 'invitar', { dungeon: CANDY }).then(error => { if (!error) openFriends() }), true) : null, `${num(1000 * game.area ** 3)} monedas, 60 copos y un regalo dorado`),
-            !x.key && row('llave', 'Hace falta una llave de caramelo', x.copos >= 40 ? button('llave-caramelo', '40 copos', () => xmasPlay('comprarNavidad', { id: 'llave' }, 'Llave de caramelo', () => [['−40 copos', 'vida']], 'llave')) : dim('40 copos')),
+            row('caramelo', 'Ganan si nadie cae', x.key && crew ? button('grupo-caramelo', 'Armar grupo', () => readCrew($, 'invitar', { dungeon: CANDY }).then(error => { if (!error) openFriends() }), true) : null, `Lo que trae un regalo dorado y, además, ${num(1000 * game.area ** 3)} monedas, ${CANDY_PRIZE.group.copos} copos y ${CANDY_PRIZE.group.gifts} regalos épicos. Solo, la mitad`),
+            keyRow(true, 'caramelo'),
             !crew && line(button('ir-amigos', 'Ver amigos', openFriends)),
           )}
           {title('Regalos', 'Juntando 5 se arma uno mejor')}
@@ -6516,8 +6523,8 @@ export const register: Register = on => {
           {card(...TASKS.map((t, i) => row('estrella', t.text, taskDone(x, i) >= t.n ? good('✓ Lista') : dim(`${taskDone(x, i)}/${t.n}`))))}
           {title('Tienda de copos', `Tenés ${num(x.copos)}`)}
           {card(...XMAS_SHOP.map(it => {
-            const picture = { llave: 'llave', adornos: 'adorno', pocion: 'pocion', raro: 'regalo1', caja2: 'caja2', reno: 'reno', muneco: 'muneco' }[it.id]
-            const mine = it.id === 'reno' ? ownsHat(game, 'reno') : it.id === 'muneco' ? x.pets.includes('muneco') : it.id === 'llave' && x.key
+            const picture = { adornos: 'adorno', pocion: 'pocion', raro: 'regalo1', caja2: 'caja2', reno: 'reno', muneco: 'muneco' }[it.id]
+            const mine = it.id === 'reno' ? ownsHat(game, 'reno') : it.id === 'muneco' ? x.pets.includes('muneco') : false
             return row(it.id === 'reno' ? face('reno', colorOn(), 24) ?? 'reno' : picture, it.label, mine ? good(it.id === 'reno' ? '✓ Ya los tenés' : '✓ Ya la tenés') : x.copos < it.copos ? dim(`${it.copos} copos`) : button(`copos-${it.id}`, `${it.copos} copos`, () => xmasPlay('comprarNavidad', { id: it.id }, it.label, () => [[`−${it.copos} copos`, 'xp']], it.id === 'reno' ? 'copo' : picture)), it.id === 'reno' ? 'Un sombrero, queda para siempre' : it.id === 'muneco' ? 'Trae un muñeco de nieve de mascota' : undefined)
           }))}
           {dim('Los regalos y los copos se pierden cuando termina. Los sombreros quedan.')}

@@ -170,7 +170,7 @@ test('las tablas cierran: todo objeto se consigue, tiene ícono y dibujo, y todo
   for (const item of ITEMS) expect([item, !!ICONS[item], !!GAME_SPRITES[`Loot_${item}`]]).toEqual([item, true, true])
   expect(AREAS.length).toBe(15)
   for (const area of AREAS) {
-    for (const { id } of area.hunt) expect([id, !!GAME_SPRITES[`Hunt_${id}`]]).toEqual([id, true])
+    for (const { id } of area.hunt) expect([id, !!GAME_SPRITES[`Hunt_${id}`], !!GAME_SPRITES[`Foe_${id}`]]).toEqual([id, true, true])
     for (const { id } of area.adventure) expect([id, !!GAME_SPRITES[`Win_${id}`]]).toEqual([id, true])
   }
   DUNGEONS.forEach((_, i) => { for (const kind of ['Fight', 'Guard', 'Win']) expect(!!GAME_SPRITES[`${kind}_dragon${i + 1}`]).toBe(true) })
@@ -1167,7 +1167,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 95
+  let build = 96
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -3093,8 +3093,18 @@ test('casarse, cazar en pareja y las pantallas nuevas', async ($, on) => {
   await w.clock.advance(140_000)
   expect(w.toasts.some(t => /Beto dijo que sí/.test(t.text))).toBe(true)
   await say($, 'jugar')
+  // arriba del texto se ven los dos, cada uno con lo suyo, sin salirse del carril; en el menú, en el mismo lugar de siempre
+  s.beto = { ...s.beto, color: '#3fc655', hat: 'cowboy' } as any
+  await w.clock.advance(140_000)
+  const above = await panel($, { ...BAND, surface: 'desktop' } as never) as any
   await bag.press({ key: 'cazar-juntos' })
   expect(s.asked.some(b => b.act === 'cazarJuntos')).toBe(true)
+  await w.clock.advance(300)
+  const drawn = async (where: any) => (await where.findAll({ type: 'Svg' })).map((n: any) => n.props.source as string).filter((t: string) => /viewBox="0 -?\d+ 80 \d+"/.test(t))
+  const [[over], [inside]] = [await drawn(above), await drawn(bag)]
+  for (const scene of [over, inside]) expect([/#3fc655/.test(scene), /begin="83ms"|begin="167ms"/.test(scene), scene.length < 125_000]).toEqual([true, true, true])
+  expect(/viewBox="0 -40 80 80"/.test(inside)).toBe(true)
+  await above.unmount()
   await say($, 'banco')
   await bag.press({ key: 'abrir-banco' })
   await bag.press({ key: 'guardar-mitad' })

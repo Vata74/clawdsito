@@ -876,6 +876,42 @@ function beaten() {
   return out
 }
 
+// --- cazar en pareja: uno a cada lado del monstruo. Cada capa va aparte y el mod las junta (`duet` en register.tsx) ---
+const DUO_IDLE = 24 // cuadros del monstruo suelto; después vienen los cinco de su polvo
+/** Los tiempos de la escena, ganen o pierdan. `foe` es [dx, dy, 0 | 1 si recibe el golpe | 2 y más: el polvo]. */
+function duo(lose) {
+  const me = [], mate = [], foe = []
+  const rest = t => { const down = Math.floor(t / 4) % 2; return { top: 24 + down, hy: 27 + down } }
+  const add = (f, mine, theirs) => {
+    const t = foe.length, layer = ({ back = 0, trail: cut, burst: at, turn, ...pose } = {}, wait) => {
+      const own = blank(), plain = !Object.keys(pose).length
+      const f = turn ? official('Turning', turn) : { g: own, head: hero(own, back, plain ? rest(t + wait) : pose) }
+      if (cut) { const line = blank(); trail(line); line.forEach((row, y) => row.forEach((c, x) => { if (c && !f.g[y][x]) f.g[y][x] = c })) }
+      if (at) burst(f.g, ...at)
+      return f
+    }
+    foe.push(f); me.push(layer(mine, 2)); mate.push(layer({ back: t < 7 ? 34 - 5 * t : 0, ...theirs }, 0))
+  }
+  for (let i = 0; i < 5; i++) add([[15, 11, 7, 3, 0][i], -[0, 3, 0, 3, 0][i], 0], { turn: i + 2 })
+  // `to`: 1 si va contra uno, -1 si va contra la pareja, que está espejada
+  const attack = to => { for (let i = 0; i < 6; i++) {
+    const bump = i === 2 || i === 3, hurt = { back: bump ? 2 : i === 4 ? 1 : 0, ...(bump && { lean: -1, shut: true }), ...(i === 2 && { burst: [27, 29] }) }
+    add([[1, -3, -6, -5, -2, 0][i] * to, -[0, 3, 1, 0, 2, 0][i], 0], to === 1 ? hurt : {}, to === 1 ? {} : hurt)
+  } }
+  attack(1)
+  SLASH.forEach((k, i) => { const hit = i - 4; add([hit >= 0 && hit < 3 ? (hit === 2 ? -1 : -2) : 0, 0, hit === 0 ? 1 : 0], {}, { ...swingPose(k), ...(hit === 0 && { trail: true, burst: [38, 28] }) }) })
+  if (lose) { attack(1); attack(-1); return { me, mate, foe } }
+  SLASH.forEach((k, i) => { const hit = i - 4, both = { ...swingPose(k), trail: hit === 0 }; add([0, 0, hit > 1 ? hit : hit >= 0 ? 1 : 0], { ...both, ...(hit === 0 && { burst: [38, 28] }) }, both) })
+  for (let t = 2; t < 5; t++) add([0, 0, 2 + t], {})
+  return { me, mate, foe }
+}
+/** El monstruo solo, corrido 16 a la izquierda para que entre su polvo. */
+function alone(name) {
+  const draw = monster(name), at = [24, 34 - (MONSTERS[name].up ?? 0)]
+  return Array.from({ length: DUO_IDLE + 5 }, (_, i) => { const g = blank(); if (i < DUO_IDLE) foe(g, draw, i, { dx: -16 }); else puff(g, ...at, i - DUO_IDLE); return { g } })
+}
+const DUO = { win: duo(false), lose: duo(true) }
+
 /** Mareado después de perder: se bambolea con los ojos en cruz y dos signos de pregunta arriba. */
 function lost() {
   const mark = (g, x, y, c) => art(g, x, y, ['.www.', 'ww.ww', '...ww', '..ww.', '.....', '..ww.'], { w: c })
@@ -982,6 +1018,8 @@ DEEPS.forEach((look, i) => { for (const kind of ['Fight', 'Guard', 'Win']) CLIPS
 // el mecha de la revancha
 for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_dragon27`] = { fps: 12, frames: round(O('golem', ['coalLight', 'coal', 'coalDark', 'red', 'plum']), kind), blocks: true }
 for (const kind of ['Fight', 'Guard', 'Win']) CLIPS[`${kind}_rival`] = { fps: 12, frames: kind === 'Fight' ? beaten() : round(rival, kind), blocks: true }
+for (const [end, parts] of Object.entries(DUO)) for (const who of ['me', 'mate']) CLIPS[`Duo_${who}_${end}`] = { fps: 12, frames: parts[who], blocks: true }
+for (const name of Object.keys(MONSTERS)) CLIPS[`Foe_${name}`] = { fps: 12, frames: alone(name), blocks: true }
 CLIPS.Lost = { fps: 12, frames: lost(), blocks: true }
 const WHERE = { tronco: GROUND.stump, epico: GROUND.stump, super: GROUND.stump, mega: GROUND.stump, hiper: GROUND.stump, ultra: GROUND.stump, pez: GROUND.pond, dorado: GROUND.pond, pezepico: GROUND.pond, rubi: GROUND.rocks }
 for (const [name, drawing] of Object.entries({ ...THINGS, moneda: ICONS.moneda })) CLIPS[`Loot_${name}`] = { fps: 12, frames: loot(name, drawing, WHERE[name] ?? (() => {})), blocks: true }
@@ -1035,7 +1073,7 @@ function runs(from, to, enc) {
 const sprites = {}, heads = {}, seen = {}
 // las animaciones de antes que ya no existen, o que ahora van en bloques
 for (const dir of ['frames', ...Object.keys(HATS).map(k => `frames-hat/${k}`)]) for (const name of fs.readdirSync(`${ROOT}/${dir}`))
-  if (/^((Hunt|Fight|Guard|Win|Loot)_|Lost$)/.test(name)) fs.rmSync(`${ROOT}/${dir}/${name}`, { recursive: true, force: true })
+  if (/^((Hunt|Fight|Guard|Win|Loot|Duo|Foe)_|Lost$)/.test(name)) fs.rmSync(`${ROOT}/${dir}/${name}`, { recursive: true, force: true })
 for (const [name, { fps, frames, blocks }] of Object.entries(CLIPS)) {
   const flat = frames.map(f => f.g.flat())
   const palette = [...new Set(flat.flat().filter(Boolean))]
@@ -1073,6 +1111,9 @@ const DRAWN: Record<string, Sprite | Kin> = ${JSON.stringify(sprites)}
 export const GAME_HEADS: Record<string, ([number, number] | null)[]> = ${JSON.stringify(heads)}
 /** La cabeza del rival en cada cuadro de los duelos, como en GAME_HEADS. */
 export const RIVAL_HEADS: Record<string, ([number, number] | null)[]> = ${JSON.stringify(Object.fromEntries(['Fight', 'Guard', 'Win'].map(kind => [`${kind}_rival`, CLIPS[`${kind}_rival`].frames.map(f => f.foe)])))}
+/** Lo que hace el monstruo cuando se caza en pareja, cuadro por cuadro: cuánto se corre, y 1 si recibe el golpe o 2 y más si ya es polvo. */
+export const DUO_FOE: Record<'win' | 'lose', readonly (readonly [number, number, number])[]> = ${JSON.stringify(Object.fromEntries(Object.entries(DUO).map(([end, p]) => [end, p.foe])))}
+export const DUO_IDLE = ${DUO_IDLE}
 /** Las que comparten forma apuntan a la primera y traen sus colores. */
 export const GAME_SPRITES: Record<string, Sprite> = Object.fromEntries(Object.entries(DRAWN).map(([name, s]) => {
   if (!('of' in s)) return [name, s]

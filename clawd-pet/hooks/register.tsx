@@ -53,7 +53,7 @@ import type { Game, GiftKind, Job, Wait } from './game.ts'
 import { gearArea, type Unlock, unlocksOf } from './unlocks.ts'
 import { AREAS, areaOf, BOOSTS, BOX_LOOT, BOXES, countOf, ENCHANTS, GEAR, KINDS, MOVES, nameOfItem, PARTS, priceOf } from './world.ts'
 import type { Item, Move, Slot } from './world.ts'
-import { GAME_HEADS, GAME_SPRITES, ICONS, PICTURED, RIVAL_HEADS } from './game-sprites.ts'
+import { DUO_FOE, DUO_IDLE, GAME_HEADS, GAME_SPRITES, ICONS, PICTURED, RIVAL_HEADS } from './game-sprites.ts'
 import { HEADS } from './hats.ts'
 import { WARDROBE as HATS } from './wardrobe.ts'
 import type { Hat } from './wardrobe.ts'
@@ -128,7 +128,8 @@ const AY = 40
 const BODY_LEFT = AX - 12
 
 // `same[i]`: the first frame of the run of identical frames frame i belongs to (41% repeat)
-type Anim = { name: string; fps: number; colors: number[]; dark: Set<number>; frames: Uint8Array[]; same: number[] }
+// `w`: how wide its canvas is, CW but for a hunt with the spouse
+type Anim = { name: string; w: number; fps: number; colors: number[]; dark: Set<number>; frames: Uint8Array[]; same: number[] }
 const decoded: Record<string, Anim> = {}
 
 /** Base frame plus deltas to full frames on the shared canvas; 255 is transparent. */
@@ -137,7 +138,10 @@ function anim(name: string): Anim {
 }
 /** The friend of the last duel, as they look: their colour and hat go on the rival. */
 let foeLook: { hat: string; color: string } | null = null
-const foeOf = (name: string) => (RIVAL_HEADS[name] ? foeLook : null)
+/** And the spouse who goes on the hunt. */
+let mateLook: { hat: string; color: string } | null = null
+const isDuet = (name: string) => name.startsWith('Duet_')
+const foeOf = (name: string) => (isDuet(name) ? mateLook : RIVAL_HEADS[name] ? foeLook : null)
 const foeKey = (name: string) => { const foe = foeOf(name); return foe ? `|${foe.hat}${foe.color}` : '' }
 const RIVAL_TONES: Record<string, 'skin' | 'shade'> = { '#699acb': 'skin', '#4a76a3': 'shade' }
 function dressed(name: string, hat: string | undefined, color: string): Anim {
@@ -145,6 +149,7 @@ function dressed(name: string, hat: string | undefined, color: string): Anim {
   const key = `${name}|${hat ?? ''}${color}${foeKey(name)}`
   const hit = decoded[key]
   if (hit) return hit
+  if (isDuet(name)) return (decoded[key] = duet(name, { hat: hat ?? '', color }, foe ?? { hat: '', color: '' }))
   const t = (GAME_SPRITES[name] ?? SPRITES[name])!
   const a = t.a0[2]! > 0 ? t.a0 : [0, 0, t.w, t.h]
   const ox = Math.round(AX - (a[0]! + a[2]! / 2))
@@ -180,9 +185,57 @@ function dressed(name: string, hat: string | undefined, color: string): Anim {
   if (hat) wear(frames, colors, HATS[hat]!, GAME_HEADS[name] ?? HEADS[name] ?? [])
   if (foe && HATS[foe.hat]) wear(frames, colors, HATS[foe.hat]!, RIVAL_HEADS[name]!)
   if ((hat && HATS[hat]!.more) || (foe && HATS[foe.hat]?.more)) same.forEach((_, i) => { same[i] = i }) // a hat that moves leaves no two frames alike
-  const made = { name, fps: t.fps, colors, dark, frames, same }
+  const made = { name, w: CW, fps: t.fps, colors, dark, frames, same }
   decoded[key] = made
   return made
+}
+
+const DUET_W = 80
+const DUET_HOLD = 6 // still frames at the end
+const HEART = ['.r.r.', 'rprrr', 'rrrrr', '.rrr.', '..r..']
+/**
+ * A hunt with the spouse: `Duet_<foe>_<what Clawd does at the end>`. One at each side of the monster, so its canvas
+ * is wider; it is put together here from the layers of tools/gen_game.mjs, each one in its own look.
+ */
+function duet(name: string, own: Garb, mate: Garb): Anim {
+  const [, foe, ...rest] = name.split('_') as [string, string, ...string[]]
+  const last = rest.join('_')
+  const lost = last === 'Dizzy'
+  const end = lost ? 'lose' : 'win'
+  const beast = dressed(`Foe_${foe}`, undefined, '')
+  const [me, they] = [dressed(`Duo_me_${end}`, own.hat || undefined, own.color), dressed(`Duo_mate_${end}`, mate.hat || undefined, mate.color)]
+  const cheer = lost ? 'Dizzy' : 'JumpingHappy'
+  const [mine, theirs] = [dressed(last, own.hat || undefined, own.color), dressed(cheer, mate.hat || undefined, mate.color)]
+  const colors: number[] = [0xfaf7e5, 0xe8557a, 0xffd0d8] // the blow's flash, and the hearts
+  const base = new Map([beast, me, they, mine, theirs].map(a => { const at = colors.length; colors.push(...a.colors); return [a, at] as const }))
+  const beats = DUO_FOE[end]
+  const late = lost ? 2 : 4 // the spouse, a moment after
+  const ending = Math.max(mine.frames.length, theirs.frames.length + late)
+  const frames = Array.from({ length: beats.length + ending + DUET_HOLD }, (_, t) => {
+    const out = new Uint8Array(DUET_W * CH).fill(255)
+    const put = (a: Anim, n: number, at: (x: number) => number, dy = 0, flash = false) => a.frames[Math.max(0, Math.min(a.frames.length - 1, n))]!.forEach((v, i) => {
+      if (v === 255) return
+      const x = at(i % CW)
+      const y = Math.floor(i / CW) + dy
+      if (x >= 0 && x < DUET_W && y >= 0 && y < CH) out[y * DUET_W + x] = flash ? 0 : base.get(a)! + v
+    })
+    const since = Math.min(t - beats.length, ending - 1)
+    const n = lost && since > 0 ? since - (since % 2) : since // dizzy, half the frames are enough, and it weighs half
+    const [dx, dy, state] = beats[t] ?? [0, -[0, 1, 2, 2, 1, 0][Math.max(0, n) % 6]!, 0]
+    if (n < 0 || lost) put(beast, state > 1 ? DUO_IDLE + state - 2 : (n < 0 ? t : beats.length + n) % DUO_IDLE, x => x + 16 + dx, dy, state === 1)
+    if (n < 0) { put(they, t, x => DUET_W - x); put(me, t, x => x); return out }
+    put(theirs, n - late, x => DUET_W - x)
+    put(mine, n, x => x)
+    if (!lost) for (const [from, left] of [[2, 35], [8, 42]] as const) {
+      const up = n - from
+      if (up >= 0 && up < 13) HEART.forEach((line, j) => [...line].forEach((c, i) => { if (c !== '.') out[(20 - up + j) * DUET_W + left + i + Math.round(Math.sin(up / 2))] = c === 'r' ? 1 : 2 }))
+    }
+    return out
+  })
+  const dark = new Set([...base].flatMap(([a, at]) => [...a.dark].map(i => at + i)))
+  const same: number[] = []
+  frames.forEach((f, i) => same.push(i && f.every((v, k) => v === frames[i - 1]![k]) ? same[i - 1]! : i))
+  return { name, w: DUET_W, fps: 12, colors, dark, frames, same }
 }
 
 // --- hats: art and head positions from tools/gen_hats.py, which also draws frames-hat/ ---
@@ -271,7 +324,7 @@ function sub(name: string, size: number): Sub {
   const sy = sx * 2 // a sub-pixel is twice as tall as it is wide
   const margin = Math.ceil(BODY_LEFT / (2 * sx)) // whole cells left of the body
   const left0 = BODY_LEFT - margin * 2 * sx
-  const w = Math.ceil((CW - left0) / sx / 2) * 2
+  const w = Math.ceil((a.w - left0) / sx / 2) * 2
   const height = Math.ceil(AY / sy / 2) * 2
   const area = sx * sy
   const frames = a.frames.map(f => {
@@ -285,10 +338,10 @@ function sub(name: string, size: number): Sub {
         const cover = new Map<number, number>()
         for (let y = Math.max(0, Math.floor(y0)); y < Math.min(CH, Math.ceil(y1)); y++) {
           const dy = Math.min(y + 1, y1) - Math.max(y, y0)
-          for (let x = Math.max(0, Math.floor(x0)); x < Math.min(CW, Math.ceil(x1)); x++) {
+          for (let x = Math.max(0, Math.floor(x0)); x < Math.min(a.w, Math.ceil(x1)); x++) {
             const part = (Math.min(x + 1, x1) - Math.max(x, x0)) * dy
             if (part <= 0) continue
-            const v = f[y * CW + x]!
+            const v = f[y * a.w + x]!
             cover.set(v, (cover.get(v) ?? 0) + part)
           }
         }
@@ -334,7 +387,7 @@ function keepEyes(a: Anim, f: Uint8Array, out: Uint8Array, w: number, height: nu
     const j = Math.floor((py + 0.5 - top0) / sy)
     return i >= 0 && i < w && j >= 0 && j < height ? j * w + i : -1
   }
-  const seen = new Uint8Array(CW * CH)
+  const seen = new Uint8Array(a.w * CH)
   for (let start = 0; start < f.length; start++) {
     if (seen[start] || !a.dark.has(f[start]!)) continue
     const stack = [start]
@@ -343,13 +396,13 @@ function keepEyes(a: Anim, f: Uint8Array, out: Uint8Array, w: number, height: nu
     while (stack.length) {
       const p = stack.pop()!
       cluster.push(p)
-      const px = p % CW
-      const py = Math.floor(p / CW)
+      const px = p % a.w
+      const py = Math.floor(p / a.w)
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = px + dx!
         const ny = py + dy!
-        if (nx < 0 || nx >= CW || ny < 0 || ny >= CH) continue
-        const n = ny * CW + nx
+        if (nx < 0 || nx >= a.w || ny < 0 || ny >= CH) continue
+        const n = ny * a.w + nx
         if (!seen[n] && a.dark.has(f[n]!)) {
           seen[n] = 1
           stack.push(n)
@@ -358,14 +411,14 @@ function keepEyes(a: Anim, f: Uint8Array, out: Uint8Array, w: number, height: nu
     }
     if (cluster.length > 12) continue // a big dark shape (a prop), not an eye
     if (cluster.some(p => {
-      const k = subAt(p % CW, Math.floor(p / CW))
+      const k = subAt(p % a.w, Math.floor(p / a.w))
       return k >= 0 && a.dark.has(out[k]!)
     })) continue
-    const cx = cluster.reduce((t, p) => t + (p % CW), 0) / cluster.length
-    const cy = cluster.reduce((t, p) => t + Math.floor(p / CW), 0) / cluster.length
+    const cx = cluster.reduce((t, p) => t + (p % a.w), 0) / cluster.length
+    const cy = cluster.reduce((t, p) => t + Math.floor(p / a.w), 0) / cluster.length
     // the centre if it is on the body, else the cluster's spot nearest the centre that is
     const spots = cluster
-      .map(p => ({ k: subAt(p % CW, Math.floor(p / CW)), d: Math.hypot((p % CW) - cx, Math.floor(p / CW) - cy) }))
+      .map(p => ({ k: subAt(p % a.w, Math.floor(p / a.w)), d: Math.hypot((p % a.w) - cx, Math.floor(p / a.w) - cy) }))
       .concat([{ k: subAt(Math.round(cx), Math.round(cy)), d: -1 }])
       .filter(c => c.k >= 0 && out[c.k] !== 255)
       .sort((p, q) => p.d - q.d)
@@ -537,16 +590,56 @@ function svgOf(name: string, flip: boolean, step: number, c = clipOf(name), a = 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CW * PX}" height="${SVG_ROWS * PX}" viewBox="0 ${top} ${CW} ${SVG_ROWS}" shape-rendering="crispEdges"><g${mirror}><g transform="translate(0 .5)" stroke-width="1">${groups}</g></g></svg>`
 }
 
+/**
+ * A scene wider than a clip, played once: it holds two Clawds and a foe, and drawn as `svgOf` does it would weigh too much
+ * to go at its full speed. Here each strip changes by itself, for one side is often still, and a run of colour that
+ * repeats on the rows below is one block.
+ */
+function wideSvg(a: Anim, step: number): string {
+  const all = a.frames.filter((_, i) => i % step === 0)
+  const each = (step * 1000) / a.fps
+  const strip = ([left, right]: readonly [number, number]) => {
+    const shots = all.map((frame, from) => ({ frame, from })).filter(({ frame, from }) => !from || frame.some((v, k) => k % a.w >= left && k % a.w < right && v !== all[from - 1]![k]))
+    return shots.map(({ frame, from }, i) => {
+      const at = (x: number, y: number) => (y < CH && x < right ? frame[y * a.w + x]! : 255)
+      const paths: Record<number, string> = {}
+      for (let y = 0; y < CH; y++) for (let x = left, end = left; x < right; x = end) {
+        const v = at(x, y)
+        end = x + 1
+        while (end < right && at(end, y) === v) end++
+        if (v === 255) continue
+        const same = (row: number) => {
+          if (at(end, row) === v || (x > left && at(x - 1, row) === v)) return false
+          for (let k = x; k < end; k++) if (at(k, row) !== v) return false
+          return true
+        }
+        if (y > 0 && same(y - 1)) continue // it went with the block above
+        let tall = 1
+        while (same(y + tall)) tall++
+        paths[v] = `${paths[v] ?? ''}M${x} ${y}h${end - x}v${tall}H${x}`
+      }
+      const until = shots[i + 1]?.from
+      const when = i ? `<set attributeName="visibility" to="visible" begin="${Math.round(from * each)}ms" ${until ? `dur="${Math.round((until - from) * each)}ms"` : 'fill="freeze"'}/>` : until ? `<set attributeName="visibility" to="hidden" begin="${Math.round(until * each)}ms" fill="freeze"/>` : ''
+      return `<g${i ? ' visibility="hidden"' : ''}>${when}${Object.entries(paths).map(([v, d]) => `<path fill="#${a.colors[+v]!.toString(16).padStart(6, '0')}" d="${d}"/>`).join('')}</g>`
+    }).join('')
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${a.w * PX}" height="${SVG_ROWS * PX}" viewBox="0 ${svgTop()} ${a.w} ${SVG_ROWS}" shape-rendering="crispEdges">${([[0, 25], [25, 50], [50, a.w]] as const).map(strip).join('')}</svg>`
+}
+
 function svg(name: string, flip: boolean): string {
   const key = `${name}|${hatOn() ?? ''}${colorOn()}${foeKey(name)}:${flip}`
   const hit = svgCache[key]
   if (hit) return hit
   let step = 1
-  let out = svgOf(name, flip, step)
-  while (out.length > 125_000 && step < 8) out = svgOf(name, flip, ++step)
+  const draw = (by: number) => (isDuet(name) ? wideSvg(anim(name), by) : svgOf(name, flip, by))
+  let out = draw(step)
+  while (out.length > 125_000 && step < 8) out = draw(++step)
   if (!draft) svgCache[key] = out // a colour being tried passes by the dozen
   return out
 }
+
+/** A drawing wider than it is tall with sky added on top, so the menu's Clawd keeps its place in a hunt of two. */
+const squared = (source: string) => source.replace(/viewBox="0 (\S+) (\d+) (\d+)"/, (_, top, w, h) => `viewBox="0 ${+top + +h - Math.max(+w, +h)} ${w} ${Math.max(+w, +h)}"`)
 
 /** The same drawing as a picture of its own: the app reuses a picture it already showed, and one played once would stay on its last frame. */
 const anew = (source: string, id: number | string) => source.replace('<svg ', `<svg data-n="${id}" `)
@@ -629,18 +722,18 @@ function filmOf(name: string, flip: boolean, back: string): Film {
   const c = clipOf(name)
   const a = dressed(c.sp, hatOn(), '')
   // the landscape goes into the frames themselves, its colours after Clawd's
-  const behind = isBack(back) ? sceneryOf(back, CW, SVG_ROWS, true) : null
+  const behind = isBack(back) ? sceneryOf(back, a.w, SVG_ROWS, true) : null
   const tones = [...new Set(behind?.flat() ?? [])]
   const draw = (frame: Uint8Array) => {
     let out = ''
     for (let y = svgTop(); y < CH; y++) {
       const at = (x: number) => {
         const from = flip ? 2 * BODY_LEFT + 23 - x : x
-        const own = y < 0 || from < 0 || from >= CW ? 255 : frame[y * CW + from]!
+        const own = y < 0 || from < 0 || from >= a.w ? 255 : frame[y * a.w + from]!
         return own !== 255 ? own : behind ? a.colors.length + tones.indexOf(behind[y - svgTop()]![x]!) : -1
       }
-      for (let x = 0, end = 0; x < CW; x = end) {
-        while (end < CW && at(end) === at(x)) end++
+      for (let x = 0, end = 0; x < a.w; x = end) {
+        while (end < a.w && at(end) === at(x)) end++
         out += pair(at(x), end - x)
       }
     }
@@ -651,7 +744,7 @@ function filmOf(name: string, flip: boolean, back: string): Film {
   let frames = shoot()
   while (frames.join('').length > 80_000 && step < 8) { step++; frames = shoot() }
   const colors = a.colors.map(n => { const hex = `#${n.toString(16).padStart(6, '0')}`; return SKIN_TONES[hex] ?? hex }).concat(tones)
-  return (film = { key, fps: c.fps / step, loop: c.loop, wide: CW, colors, frames })
+  return (film = { key, fps: c.fps / step, loop: c.loop, wide: a.w, colors, frames })
 }
 
 // --- what Clawd does when: the app's own clips, scheduled the way clawd-quest does ---
@@ -668,12 +761,18 @@ function clipOf(name: string): Clip {
   if (name === 'breakSpin') return { sp: 'BreakDancing', start: 14, end: 80, fps: 14, loop: false } // the steps, the handstand, the spin and the jump
   if (name === 'laptop') return { sp: 'Laptop', start: 2, end: 33, fps: 12, loop: true }
   if (name === 'desktop') return { sp: 'Desktop', start: 2, end: 75, fps: 12, loop: true }
-  if (GAME_SPRITES[name]) return { sp: name, start: 0, end: last(name), fps: anim(name).fps, loop: false }
+  if (GAME_SPRITES[name] || isDuet(name)) return { sp: name, start: 0, end: last(name), fps: anim(name).fps, loop: false }
   const c = CLIPS[name]
   if (c) return { sp: c.sp, start: c.start, end: c.end ?? last(c.sp), fps: c.fps, loop: c.end === undefined }
   return { sp: name, start: 0, end: last(name), fps: anim(name).fps, loop: true }
 }
 const spriteOf = (name: string) => clipOf(name).sp
+const wideOf = (name: string) => (isDuet(name) ? DUET_W : CW)
+/** The furthest right Clawd can stand for a hunt with the spouse to fit beside it; under minX, there is no room. */
+function duetX(): number {
+  if (desktop) return (rangeRight ?? 0) - Math.ceil(((DUET_W - CW) * (hudRows.length > 0 ? DESKTOP_HUD_SCALE : DESKTOP_SCALE)) / DESKTOP_CELL_PX)
+  return band ? band.cols - Math.ceil(((DUET_W - BODY_LEFT) * drawingSize()) / 24) : maxX()
+}
 const clipMs = (name: string) => {
   const c = clipOf(name)
   return ((c.end - c.start + 1) * 1000) / c.fps
@@ -863,7 +962,7 @@ let shot: { clip: string; until: number; next?: string; job?: true } | null = nu
 /** The fights have no pictures made ahead (they would be thousands): blocks draw them everywhere. */
 /** The pictures made ahead have Clawd's own colour and the first six hats; anything else is drawn in blocks. */
 const PICTURE_HATS = ['wizard', 'ninja', 'tophat', 'cowboy', 'astronaut', 'crown']
-const hasPicture = (name: string) => !colorOn() && (!hatOn() || PICTURE_HATS.includes(hatOn()!)) && (!GAME_SPRITES[spriteOf(name)] || PICTURED.has(spriteOf(name)))
+const hasPicture = (name: string) => !colorOn() && (!hatOn() || PICTURE_HATS.includes(hatOn()!)) && !isDuet(name) && (!GAME_SPRITES[spriteOf(name)] || PICTURED.has(spriteOf(name)))
 const onJob = () => !!shot?.job && (clockNow() < shot.until || !!shot.next)
 let desk = 'laptop'
 let playing = 'stand'
@@ -2093,8 +2192,10 @@ function startWork($: Dollar, { clip, next, doing, then }: Work) {
   const now = clockNow()
   crewDoing = doing.replace('…', '')
   facing = 1 // whatever it works on or fights is drawn on its right
+  if (isDuet(clip)) x = Math.max(minX, Math.min(x, duetX()))
   shot = { clip, until: now + clipMs(clip), next, job: true }
   playing = ''
+  settle(now) // on screen from the first drawing, the menu's too
   const ms = clipMs(clip) + (next ? clipMs(next) : 0)
   say($, doing, '#efb154', ms)
   $.clock.after(ms, () => {
@@ -2128,7 +2229,12 @@ async function goTrip($: Dollar, kind: 'cazar' | 'aventura', together = false): 
   void jot($, kind === 'cazar' ? 'batalla' : 'aventura', out.saved ? `El caballo lo salvó de ${foe.name}` : died ? `Cayó contra ${foe.name}` : `Venció a ${foe.name}`, [
     lost > 0 && [`−${num(lost)} de vida`, 'vida'], ...(out.saved ? [['Queda 1 de vida', 'vida'] as Bit] : died ? [[out.game.level < out.was ? '−1 nivel' : 'Perdió su XP', 'vida'] as Bit] : [xpBit(xp), coinsBit(coins), out.epic && (['+1 épica', 'cosa'] as Bit), out.energy && ([`+${out.energy} de energía oscura`, 'cosa'] as Bit), ...itemBits(taken, '−'), out.flames && ([`+${out.flames} ${out.flames === 1 ? 'llama' : 'llamas'}`, 'cosa'] as Bit), out.fuel && ([`+${out.fuel} de combustible`, 'cosa'] as Bit), ...stuffBits(out.stuff), ...itemBits(items), ...foundBits(out.found)]),
   ])
-  act($, `${kind === 'cazar' ? 'Hunt' : 'Win'}_${foe.id}`, died ? 'Dizzy' : found ? `Loot_${found}` : 'startHop', kind === 'cazar' ? 'cazando…' : 'de aventura…', () => {
+  const last = died ? 'Dizzy' : found ? `Loot_${found}` : 'startHop'
+  // with two spouses, the one who helps: the strongest
+  const mate = together ? matesOf().sort((a, b) => b.attack + b.defense - a.attack - a.defense)[0] : undefined
+  const paired = !!mate && duetX() >= minX
+  if (mate) mateLook = { hat: mate.hat, color: mate.color }
+  act($, paired ? `Duet_${foe.id}_${last === 'startHop' ? 'JumpingHappy' : last}` : `${kind === 'cazar' ? 'Hunt' : 'Win'}_${foe.id}`, paired ? undefined : last, kind === 'cazar' ? 'cazando…' : 'de aventura…', () => {
     say($, out.saved ? '¡me salvó el caballo!' : died ? 'uf, me ganó' : `+${num(coins)} monedas${drop ? ` +${drop}` : ''}${foundText(out.found)}`, died ? '#e06c5a' : '#77c3ab', 5000)
     leveled($, out.was)
   })
@@ -3931,7 +4037,7 @@ export const register: Register = on => {
         <Box flexDirection="column">
           {newsRows()}
           <Box flexDirection="row" columnGap={1} alignItems="center">
-            <Svg key={`pet-${playing}-${playingAt}`} source={anew(svg(playing, facing < 0), playingAt)} alt={`${nameOf()}: ${caption}`} width={CW} height={SVG_ROWS} />
+            <Svg key={`pet-${playing}-${playingAt}`} source={anew(svg(playing, facing < 0), playingAt)} alt={`${nameOf()}: ${caption}`} width={wideOf(playing)} height={SVG_ROWS} />
             <Box flexGrow={1} flexShrink={1} minWidth={0}>
               <Text wrap="truncate">
                 <Text bold color={tint()}>{nameOf()}</Text>
@@ -3980,7 +4086,7 @@ export const register: Register = on => {
           )}
           {/* the frame stands on the lane's bottom and rises above it: spilling below would give the card something to scroll */}
           <Box position="absolute" top={0} bottom={0} left={Math.round(x)} alignItems="flex-end" justifyContent="center" overflow="visible">
-            <Svg key={`pet-${playing}-${playingAt}`} source={anew(svg(playing, facing < 0), playingAt)} alt={`${nameOf()}: ${caption}`} width={petPx} height={Math.round(SVG_ROWS * scale)} />
+            <Svg key={`pet-${playing}-${playingAt}`} source={anew(svg(playing, facing < 0), playingAt)} alt={`${nameOf()}: ${caption}`} width={Math.round(wideOf(playing) * scale)} height={Math.round(SVG_ROWS * scale)} />
           </Box>
           <Box position="absolute" top={0} bottom={0} left={0} alignItems="flex-end">
             <Client key="touch" module="./touch.tsx" width={rangeRight + petCells} height={laneTall > 40 ? 3 : 2} props={ballProps(true)} />
@@ -4220,10 +4326,10 @@ export const register: Register = on => {
       if (!playing) return face(hatOn() ?? '', colorOn(), 44, game.back) // the band has not drawn yet
       if (e.surface === 'desktop' && bagTab === 'look' && lookPart === 'color') {
         const { Client } = $.ui.resolve(e) as { Client: any }
-        return <Client key="gemelo" module="./mixer.tsx" width={TWIN_COLUMNS} height={TWIN_ROWS} props={{ color: draft || game.color || SKIN, film: filmOf(playing, facing < 0, game.back) }} />
+        return <Client key="gemelo" module="./mixer.tsx" width={TWIN_COLUMNS} height={TWIN_ROWS} props={{ color: draft || game.color || SKIN, film: filmOf(isDuet(playing) ? 'stand' : playing, facing < 0, game.back) }} />
       }
       const { Svg } = $.ui.resolve(e)
-      return <Svg key={`twin-${playing}-${playingAt}-${game.back}`} source={anew(backed(svg(playing, facing < 0), game.back), playingAt)} alt="" width={TWIN_PX} height={Math.round((TWIN_PX * SVG_ROWS) / CW)} />
+      return <Svg key={`twin-${playing}-${playingAt}-${game.back}`} source={anew(backed(squared(svg(playing, facing < 0)), game.back), playingAt)} alt="" width={TWIN_PX} height={Math.round((TWIN_PX * SVG_ROWS) / CW)} />
     }
     const friendFace = (id: number, size: number) => {
       const p = crew?.players.find(p => p.id === id)
@@ -4660,7 +4766,7 @@ export const register: Register = on => {
           dim(lost[1] === 0 ? 'No pierde vida' : `Pierde de ${lost[0]} a ${lost[1]} de vida`),
           dim(`Gana de ${num(coins[0])} a ${num(coins[1])} monedas`),
         )),
-        kind === 'cazar' && mates.length > 0 && row(face(mates[0]!.hat, mates[0]!.color, 24), `Con ${mates.map(p => p.nick).join(' y ')}`, action('cazar', 'cazar-juntos', 'Cazar juntos', () => goTrip($, 'cazar', true)), 'Ayuda a pegar, y se lleva una parte aparte'),
+        kind === 'cazar' && mates.length > 0 && row(face(mates[0]!.hat, mates[0]!.color, 24), `Con ${mates.map(p => p.nick).join(' y ')}`, action('cazar', 'cazar-juntos', 'Cazar juntos', () => goTrip($, 'cazar', true)), 'Ganás 10% más y perdés menos vida. Tu pareja cobra aparte'),
         lost[0] >= game.life ? danger('peligro', `con ${game.life} de vida no aguanta`)
           : lost[1] >= game.life ? danger('advertencia', `le quedan ${game.life} de vida y puede caer`)
             : game.life - lost[1] < max * 0.2 ? danger('precaucion', `puede quedar con ${game.life - lost[1]} de vida`) : null,

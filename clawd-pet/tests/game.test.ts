@@ -1036,6 +1036,38 @@ test('un botón apretado cambia de clave: el foco no le queda, aun scrolleado', 
   await bag.unmount()
 })
 
+test('después de un clic derecho, el primer scroll le saca el foco al botón', async ($, on) => {
+  const w = world(on, { game: at(1, { coins: 5000 }) })
+  on('ui.scroll', async () => ({}))
+  on('ui.focus', { plugin: '*' }, async () => ({}))
+  await boot($)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  const site = { component: 'Pane', requestId: BAG.requestId, origin: { kind: 'person' } }
+  const keys = async () => (await bag.findAll({ type: 'Button' })).map((b: any) => b.key) as string[]
+  const scroll = (offset: number) => ($ as any).ui.scroll({ ...site, offset, by: 1, bodyRows: 30, contentRows: 80 })
+  const focus = (element?: string) => ($ as any).ui.focus({ ...site, ...(element ? { plugin: 'clawdsito', element } : {}) })
+  const first = await keys()
+  for (const start of [1, 10]) { // desde arriba de todo, y ya scrolleado
+    const before = await keys()
+    await focus(before[0]!)
+    await w.clock.advance(400)
+    expect(await keys()).toEqual(before) // sin scroll no se mueve nada: el clic izquierdo llega
+    await scroll(start)
+    const after = await keys()
+    expect(after.filter(k => before.includes(k))).toEqual([])
+    await w.clock.advance(400)
+    await scroll(start + 1) // y ya suelto, no se vuelve a dibujar
+    expect(await keys()).toEqual(after)
+  }
+  // con Tab, el scroll que trae el botón a la vista no se lo saca
+  const now = await keys()
+  await focus(now[1]!)
+  await scroll(14)
+  expect(await keys()).toEqual(now)
+  expect(first.length).toBeGreaterThan(0)
+  await bag.unmount()
+})
+
 test('scrolleado, el menú no cambia solo; con una jugada sí, y arriba sigue', { timeoutMs: 20_000 }, async ($, on) => {
   const w = world(on, { game: at(1, { coins: 5000 }) })
   on('ui.scroll', async () => ({ value: {} }))
@@ -1167,7 +1199,7 @@ test('las señales dicen cuánto peligro hay', async ($, on) => {
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 98
+  let build = 99
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })

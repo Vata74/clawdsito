@@ -1955,6 +1955,9 @@ let bagTimer: Timer | undefined
  */
 let bagRow = 0
 let bagDraws = 0
+let bagKeys = new Set<string>() // the buttons of the last drawing, by the key they took
+let bagHeld = { on: false, at: 0 } // a button that kept the focus, and since when
+let bagDrops = 0 // how many times the menu was drawn again to take it away
 let bagDrawn: { sign: string; tree: RenderElement; until: number } | null = null // `until`: when the first thing it counts down to is due
 const RESTLESS = new Set(['xp', 'ago', 'left', 'duelWait', 'doing', 'next', 'heard', 'giant'])
 /** Of the friends, what is worth redrawing a scrolled menu for: who they are and what waits, not how they are doing. */
@@ -4261,7 +4264,21 @@ export const register: Register = on => {
   on('ui.scroll', { requestId: BAG }, async ($, e, next) => {
     const was = bagRow
     bagRow = e.offset
-    if (was > 0 && bagRow === 0) $.ui.invalidate('ui.render')
+    // A right click leaves its button focused, and the wheel fights with it: at the first scroll the menu is drawn
+    // under other keys, so the focus goes to the panel, as after a press. A scroll right after the focus is the
+    // app's own, bringing into view the button that Tab reached: that one keeps it.
+    if (bagHeld.on) await syncClock($)
+    const drops = bagHeld.on && clockNow() - bagHeld.at > 150
+    if (drops) {
+      bagHeld.on = false
+      bagDrops++
+    }
+    if (drops || (was > 0 && bagRow === 0)) $.ui.invalidate('ui.render')
+    return next(e)
+  })
+  on('ui.focus', { requestId: BAG }, async ($, e, next) => {
+    await syncClock($)
+    bagHeld = { on: e.element !== undefined && bagKeys.has(e.element), at: clockNow() }
     return next(e)
   })
   on('ui.render', { component: 'Pane', requestId: BAG }, async ($, e) => {
@@ -4281,8 +4298,8 @@ export const register: Register = on => {
     bagTimer = e.surface !== 'desktop' && (waits.length || crew?.events.length || crew?.party?.status === 'espera') && bagTab !== 'look' ? $.clock.after(soon > 3_600_000 ? 30_000 : Math.min(1000, soon), () => $.ui.invalidate('ui.render')) : undefined
     if (bagTab !== 'taller' && bagTab !== 'mochila') amountOf = ''
     // with an amount being written, a scrolled menu waits: the app gives the field its focus back at every redraw, and that moves the scroll
-    const writing = amountOf && `${amountOf}|${amountNo.n}|${pressed.n}|${bagTab}|${e.surface}|${e.props.bodyColumns}`
-    const sign = writing && bagRow > 0 ? writing : JSON.stringify([amountOf, e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
+    const writing = amountOf && `${bagDrops}|${amountOf}|${amountNo.n}|${pressed.n}|${bagTab}|${e.surface}|${e.props.bodyColumns}`
+    const sign = writing && bagRow > 0 ? writing : JSON.stringify([bagDrops, amountOf, e.surface, e.props.bodyColumns, pressed.n, newBuild, updating, fetched, updateError, bagTab, lookPart, draft, trying, naming, friendOn, giftFor, gift, dropFor, duelOver, opened?.id, diary.length, diary.at(-1)?.at, crewError, playError, login?.code, copied, account !== null, waits.length, daysLeft(now) * (seasonOf(now) ? 1 : 0), game, crewSign()], (key, value) => (RESTLESS.has(key) ? undefined : value))
     if (e.surface !== 'terminal' && bagRow > 0 && bagDrawn?.sign === sign && (writing || bagDrawn.until > now)) {
       if (e.surface === 'desktop' && !writing) drawWhenDue(bagDrawn.until)
       return bagDrawn.tree
@@ -4293,10 +4310,17 @@ export const register: Register = on => {
     // A right click focuses a button without pressing it, and tells no one: so while the menu is scrolled every
     // button takes another key at each drawing.
     bagDraws++
-    const liveKey = (key: string) => (e.surface === 'terminal' ? key : bagRow > 0 ? `${key}~d${bagDraws}` : pressedAs[key] ? `${key}~${pressedAs[key]}` : key)
+    bagKeys = new Set()
+    const liveKey = (key: string) => {
+      if (e.surface === 'terminal') return key
+      const live = bagRow > 0 ? `${key}~d${bagDraws}` : pressedAs[key] ? `${key}~${pressedAs[key]}` : key
+      bagKeys.add(live)
+      return live
+    }
     const touch = (key: string, onPress: () => unknown) => async () => {
       pressed = { key, n: pressed.n + 1 }
       pressedAs[key] = pressed.n
+      bagHeld.on = false
       if (bagTab === 'amigos') crewMovedAt = clockNow()
       $.ui.invalidate('ui.render')
       await onPress()

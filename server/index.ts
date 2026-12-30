@@ -163,6 +163,14 @@ async function endDuel(d: Duel, picks: Record<string, Weapon>) {
   const { xp, coins } = duelPrize(level)
   return saveDuel(d, { status: 'fin', state: { ...d.state, picks, hits, prize: { xp: Math.round(xp * times), coins: Math.round(coins * times) } } })
 }
+/** Dos dispositivos pueden abrir lo mismo en el mismo instante, sin verse: queda lo primero, y lo recién hecho se cancela. */
+async function keepFirst(table: 'fights' | 'duels' | 'dice' | 'parties', made: { id: number }[] | null, who: number) {
+  const { id } = made![0]!
+  const just = new Date(Date.now() - 60_000).toISOString()
+  const all = db.from(table).select('id').in('status', ['espera', 'pelea']).lt('id', id).gt(table === 'dice' ? 'created_at' : 'updated_at', just)
+  const older = ok(await (table === 'parties' ? all.contains('players', [who]) : all.or(table === 'fights' ? mine(who) : inDuel(who))).limit(1))!
+  if (older.length) ok(await db.from(table).update({ status: 'cancelada' }).match({ id, status: 'espera' }).select('id'))
+}
 /** Un duelo que nadie contestó vence; el que no eligió arma a tiempo pega 1. */
 async function lateDuel(d: Duel | null) {
   const age = d ? Date.now() - Date.parse(d.updated_at) : 0
@@ -613,7 +621,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
       if (other.game.coins < bet) refuse(`A ${other.nick} no le alcanzan las monedas.`)
       if (open) refuse('Ya tenés unos dados sin tirar.')
       if (await openDice(other.id)) refuse(`${other.nick} ya tiene unos dados sin tirar.`)
-      ok(await db.from('dice').insert({ host: my.id, guest: other.id, bet }).select('id'))
+      await keepFirst('dice', ok(await db.from('dice').insert({ host: my.id, guest: other.id, bet }).select('id')), my.id)
       return view(me, body)
     }
     if (!open || open.id !== body.dice) return refuse('Esos dados ya no están.')
@@ -802,7 +810,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     if (await openFight(my.id)) refuse('Ya tenés una pelea o una invitación abierta.')
     if (await openFight(other.id)) refuse(`${other.nick} ya tiene una pelea o una invitación abierta.`)
     const attacks = body.role !== 'defiende'
-    ok(await db.from('fights').insert({ group_id: my.group_id, host: my.id, attacker: attacks ? my.id : other.id, defender: attacks ? other.id : my.id, state: newDuo() }).select('id'))
+    await keepFirst('fights', ok(await db.from('fights').insert({ group_id: my.group_id, host: my.id, attacker: attacks ? my.id : other.id, defender: attacks ? other.id : my.id, state: newDuo() }).select('id')), my.id)
     return view(me, body)
   },
   async galaxia(body) {
@@ -817,7 +825,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     if (!spaceHere(me.game, level, now)) refuse('Hay que estar en un planeta. El calabozo 20 está en el Sol.')
     if (await openFight(my.id)) refuse('Ya tenés una pelea o una invitación abierta.')
     if (await openFight(other.id)) refuse(`${other.nick} ya tiene una pelea o una invitación abierta.`)
-    ok(await db.from('fights').insert({ group_id: my.group_id, host: my.id, attacker: my.id, defender: other.id, state: newSpace(level, { ataca: spaceExtra(me.game), defiende: spaceExtra(other.game) }) }).select('id'))
+    await keepFirst('fights', ok(await db.from('fights').insert({ group_id: my.group_id, host: my.id, attacker: my.id, defender: other.id, state: newSpace(level, { ataca: spaceExtra(me.game), defiende: spaceExtra(other.game) }) }).select('id')), my.id)
     return view(me, body)
   },
   async aceptar(body) {
@@ -876,7 +884,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     for (let i = 0; i < 4; i++) {
       const p = await openParty(my.id)
       if (!p) {
-        ok(await db.from('parties').insert({ group_id: my.group_id, host: my.id, dungeon, players: [my.id], invited: other ? [other.id] : [] }).select('id'))
+        await keepFirst('parties', ok(await db.from('parties').insert({ group_id: my.group_id, host: my.id, dungeon, players: [my.id], invited: other ? [other.id] : [] }).select('id')), my.id)
         break
       }
       if (p.status !== 'espera') refuse('La pelea ya empezó.')
@@ -966,7 +974,7 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
     const recent = new Date(Date.now() - DUEL_WAIT).toISOString()
     for (const [id, text] of [[my.id, 'Todavía estás descansando del último duelo.'], [other.id, `${other.nick} todavía descansa del último duelo.`]] as const)
       if (ok(await db.from('duels').select('id').or(inDuel(id)).eq('status', 'fin').gt('updated_at', recent).limit(1))!.length) refuse(text)
-    ok(await db.from('duels').insert({ group_id: my.group_id, host: my.id, guest: other.id, state: { weapons: drawWeapons(), picks: {} } }).select('id'))
+    await keepFirst('duels', ok(await db.from('duels').insert({ group_id: my.group_id, host: my.id, guest: other.id, state: { weapons: drawWeapons(), picks: {} } }).select('id')), my.id)
     return view(me, body)
   },
   async batirse(body) {

@@ -632,7 +632,7 @@ const KEY = 'S'.repeat(40)
 /** Un servidor de mentira con las reglas del verdadero, su propio reloj (una hora adelantado) y un amigo, Beto, que juega solo. */
 function server(on: any, w: ReturnType<typeof world>, mine?: any) {
   const s = {
-    asked: [] as any[], up: true, gone: false, lost: false, refuse: '', signed: false, circle: true, game: mine ? asGame(mine) : newGame(), random: () => 0.5, now: () => w.clock.now() + 3_600_000,
+    asked: [] as any[], hold: null as Promise<void> | null, up: true, gone: false, lost: false, refuse: '', signed: false, circle: true, game: mine ? asGame(mine) : newGame(), random: () => 0.5, now: () => w.clock.now() + 3_600_000,
     asks: [] as any[], more: [] as any[], events: [] as any[], eventsOver: [] as any[], trigger: '', guild: null as any, guildAsks: [] as any[], lottery: { pot: 0, people: 0, last: null } as any, giant: 1_000_000, boss: null as any, bossOver: [] as any[],
     mates: 1, duel: null as any, duels: [] as any[], gifts: [] as any[], group: null as any, state: null as Party | null, past: [] as any[], given: new Map<string, any>(), fight: null as any, duo: newDuo() as Duo,
     beto: { id: 2, nick: 'Beto', level: 70, area: 10, attack: 400, defense: 400, ready: true, can: true, key: true, doing: 'pescando', ago: 5000, name: 'Pinza', color: '#3dbec4', hat: 'vikingo' },
@@ -716,7 +716,7 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
     if (body.op === 'jugada') return say(200, { ...shown, out: out && { ...out, game: undefined, ...(s.trigger ? { event: s.trigger } : {}) } })
     if (body.op === 'evento') s.events = s.events.map(x => (x.id === body.event ? { ...x, joined: true, people: x.people + 1 } : x))
     if (!s.circle) return say(200, shown)
-    return say(200, {
+    const answer = say(200, {
       ...shown, out: extra, guild: s.guild, guildAsks: s.guildAsks, giant: s.giant, lottery: s.lottery, boss: s.boss, bossOver: s.bossOver.filter(b => b.id > body.seen?.boss), me: 1, nick: 'Vale', mates: s.mates, group: { name: 'Amigos' }, players: [{ ...profileOf(s.game, s.now()), id: 1, nick: 'Vale', ago: 0 }, s.beto, ...s.more], asks: s.asks,
       party: s.group?.in.includes(1) ? { ...s.group, ...(s.group.status === 'pelea' ? { ...s.state, left: 290_000 } : { members: s.group.in.map(fighter) }) } : null,
       lobbies: s.group && !s.group.in.includes(1) ? [{ ...s.group, members: s.group.in.map(fighter) }] : [], parties: s.past.filter(p => p.id > body.seen?.party),
@@ -724,10 +724,35 @@ function server(on: any, w: ReturnType<typeof world>, mine?: any) {
       ended: over && s.fight.id > body.seen?.duo ? { id: s.fight.id, won: s.fight.status === 'gana', other: 2, text: s.duo.text, coins: 250_000 } : null,
       fight: s.fight && { ...s.fight, round: s.duo.round, charge: s.duo.charge, life: s.duo.life, text: s.duo.text, shielded: s.duo.shielded, picked: false, waiting: true },
     })
+    if (body.op === 'ver') await s.hold // la respuesta ya está hecha, pero tarda en llegar
+    return answer
   })
   return s
 }
 const say = async ($: any, command: string, args = '') => (await $.command.run({ command, args } as never) as any).text as string
+
+test('una consulta lenta que salió antes de la jugada no la deshace en la pantalla', async ($, on) => {
+  const w = world(on, { game: at(2) })
+  const s = server(on, w, at(2, { coins: 1000 }))
+  await boot($)
+  await w.clock.advance(1000)
+  let arrive = () => {}
+  s.hold = new Promise<void>(ok => { arrive = ok })
+  const looks = () => s.asked.filter((b: any) => b.op === 'ver').length
+  const before = looks()
+  for (let i = 0; i < 1200 && looks() === before; i++) await w.clock.advance(1000)
+  expect(looks()).toBe(before + 1)
+  await run($, 'cazar')
+  const { coins } = s.game
+  expect([coins > 1000, w.game().coins]).toEqual([true, coins])
+  arrive()
+  await w.clock.advance(1000)
+  expect([w.game().coins, w.game().next.cazar! > 0]).toEqual([coins, true])
+  s.hold = null
+  s.game = { ...s.game, coins: coins + 5 } // y la próxima consulta sí trae lo nuevo
+  await w.clock.advance(20 * 60_000)
+  expect(w.game().coins).toBe(coins + 5)
+})
 
 test('al abrir, lo que terminó antes va al historial con un solo aviso y sin actuarlo; lo que termina después, sí', async ($, on) => {
   const w = world(on, { game: at(2) })
@@ -1274,7 +1299,7 @@ test('los juguetes se compran una vez, con todos sus colores, y se prueban antes
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 113
+  let build = 114
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })

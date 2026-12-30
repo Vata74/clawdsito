@@ -2066,8 +2066,11 @@ async function loadGame($: Dollar) {
 /** One request to the server; a string is what to tell when it could not be done. */
 /** The server already runs a newer version than this one. */
 let newBuild = false
+let asks = 0 // requests sent so far, and the one the game drawn came with
+let gameOfAsk = 0
 async function ask($: Dollar, op: string, body: Record<string, unknown> = {}): Promise<any> {
   let got: any = null
+  const turn = ++asks
   try {
     const { text } = await $.http.fetch(CREW_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, build: BUILD, ...(account ? { secret: account } : {}), ...body }), timeoutMs: 15_000 })
     got = JSON.parse(text)
@@ -2080,7 +2083,7 @@ async function ask($: Dollar, op: string, body: Record<string, unknown> = {}): P
     newBuild = got.build > BUILD
     if (newBuild && !was) tell($, 'Hay una versión nueva. Se instala con un botón, desde el menú.')
   }
-  if (typeof got?.error !== 'string') return got ?? NO_LINK
+  if (typeof got?.error !== 'string') return got ? { ...got, turn } : NO_LINK
   if (got.error === UNLINKED) await unlink($)
   return got.error.replace(/[<>\n\r]/g, '').slice(0, 200)
 }
@@ -2095,7 +2098,9 @@ async function unlink($: Dollar) {
 }
 /** Keeps the game the server sent, its waits moved to this computer's clock. */
 async function takeGame($: Dollar, got: any) {
-  if (!got?.game) return
+  // an answer asked for before the one already here is older news: a slow look must not undo a play
+  if (!got?.game || got.turn < gameOfAsk) return
+  gameOfAsk = got.turn
   const next = asGame(got.game)
   const off = clockNow() - (typeof got.now === 'number' ? got.now : clockNow())
   for (const what of Object.keys(next.next) as Wait[]) next.next[what]! += off

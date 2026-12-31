@@ -438,7 +438,7 @@ async function view(me: Me, body: any = {}) {
     ended: last ? { id: last.id, won: last.status === 'gana', other: last.attacker === id ? last.defender : last.attacker, text: last.state.text, space: isSpace(last.state) ? { level: last.state.level, ...(last.status === 'gana' ? spacePrize(last.state.level, false) : { capsules: 0, gold: 0, epic: 0 }) } : null, coins: !isSpace(last.state) && last.status === 'gana' ? cashDuo({ ...newGame(), key: true }, last.id, true, now, luck(last.id, id))!.coins : 0 } : null,
     party: party && partyView(party, players, id),
     lobbies: (lobbies as Group[]).map(p => partyView(p, players, id)),
-    parties: (parties as Group[]).map(p => { const past = pastParty(p, id); return { ...past, coins: cashParty({ ...newGame(), area: me.game.area, key: true }, past, now, luck(p.id, id))?.coins ?? 0 } }),
+    parties: (parties as Group[]).map(p => { const past = pastParty(p, id); return { ...past, coins: cashParty({ ...newGame(), area: me.game.area, key: true, xmas: me.game.xmas && { ...me.game.xmas, key: true } }, past, now, luck(p.id, id))?.coins ?? 0 } }),
     duel: duel ? {
       id: duel.id, status: duel.status, mine: duel.host === id, other: duel.host === id ? duel.guest : duel.host, weapons: duel.status === 'pelea' ? duel.state.weapons : [],
       picked: duel.state.picks[id] ?? '', chosen: !!duel.state.picks[duel.host === id ? duel.guest : duel.host], left: Math.max(0, Date.parse(duel.updated_at) + DUEL_PICK - now),

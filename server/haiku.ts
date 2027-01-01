@@ -18,7 +18,7 @@ import { calendarReady, choresReady, daysLeft, JOIN, treeOf, TREE, xmasOf } from
 
 /**
  * `top`: el área donde se queda, la del más avanzado de su gremio, para poder pelear los dragones con él. `mate`: el mejor
- * rango de caballo entre los amigos. `open`: si es hora de abrir eventos para todos.
+ * rango de caballo entre los amigos. `open`: si tiene con quién compartir los eventos que se llaman.
  */
 export type Around = { top: number; mate: number; open: boolean; rivals: readonly { name: string; tier: number; level: number }[]; racers: readonly { name: string; tier: number }[] }
 export type Step = { act: string; args?: Record<string, unknown> }

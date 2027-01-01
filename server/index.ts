@@ -1153,11 +1153,6 @@ async function answer(bot: Bot, hits = 12): Promise<boolean> {
   if (dice) await done('dados', { dice: dice.id, what: 'no' })
   return did
 }
-/** De lunes a viernes de 9 a 16 de Argentina: los eventos que abre son para compartir, así que los abre cuando hay alguien. */
-function isShared(now: number) {
-  const at = new Date(now - 3 * 3_600_000)
-  return at.getUTCDay() % 6 > 0 && at.getUTCHours() >= 9 && at.getUTCHours() < 16
-}
 /** Con la llave de caramelo invita a los de su gremio que también la tienen. Si nadie va, pregunta de nuevo a las tres horas, de 9 a 22. */
 async function callDragon(bot: Bot, members: { id: number; candy: boolean | null }[], now: number) {
   const { game } = await meOf(bot.own, RELEASED)
@@ -1211,7 +1206,7 @@ async function live(bot: Bot) {
   const near = accounts.length ? ok(await db.from('accounts').select('id,area:game->area,horse:game->horse,candy:game->xmas->key').in('id', accounts.map(p => p.account_id))) as { id: number; area: number; horse: { tier: number } | null; candy: boolean | null }[] : []
   const mine = await meOf(own, RELEASED)
   mine.world = await worldNow()
-  const open = friends.length > 0 && isShared(now)
+  const open = friends.length > 0
   // el área la marca su gremio: si pasara al más avanzado, no podría pelear los dragones con él
   const team = near.filter(a => accounts.some(p => p.account_id === a.id && guild?.members.includes(p.id)))
   // mientras lo esperan para el dragón de su área no gasta la llave yendo solo
@@ -1224,17 +1219,16 @@ async function live(bot: Bot) {
   let did: { act: string; args?: Record<string, unknown> }[] = []
   await change(mine, game => { const out = session(game, now, around); did = out.did; return did.length ? { game: out.game } : null })
   for (const step of did) if (step.act === 'convocar') await happen(mine, step.act, step.args)
-  // juega mucho más que una persona: lo que encuentra lo comparte cada tres horas como mucho, para no llenar de avisos
-  const late = !ok(await db.from('events').select('id').eq('host', id).gt('created_at', new Date(now - 3 * 3_600_000).toISOString()).limit(1))!.length
+  // lo que encuentra jugando lo comparte con la misma chance y el mismo descanso entre uno y otro que cualquiera
+  for (const step of did) if (step.act !== 'convocar' && (await happen(mine, likeOf(step.act), step.args))) break
   // sus regalos son siempre para quien armó el gremio. Son `n` regalos de uno, que viajan en un solo paquete
   const pack = guild && present(mine.game)
   if (pack && (await ask(bot, 'regalar', { other: guild.owner, ...pack, nonce: `haiku-${now}` }))) {
     await change(await meOf(own, RELEASED), game => ({ game: { ...game, done: { ...game.done, regalo: (game.done.regalo ?? 0) + pack.n - 1 } } }))
   }
-  // si hay alguien jugando y le alcanzan las épicas, invita él: lluvia de monedas, caja misteriosa o lo que pueda
-  const gift = late && people.some(p => now - Date.parse(p.seen_at) < 5 * 60_000) ? treat(mine.game) : null
-  if (gift) await ask(bot, 'jugada', { act: 'provocar', args: { kind: gift } })
-  else if (late && open) for (const step of did) if (step.act !== 'convocar' && (await happen(mine, likeOf(step.act), step.args))) break
+  // si hay alguien jugando y le alcanzan las épicas, invita él: lluvia de monedas, caja misteriosa o lo que pueda, con el mismo descanso
+  const gift = people.some(p => now - Date.parse(p.seen_at) < 5 * 60_000) ? treat(mine.game) : null
+  if (gift && !ok(await db.from('events').select('id').eq('host', id).gt('created_at', new Date(now - EVENT.gap).toISOString()).limit(1))!.length) await ask(bot, 'jugada', { act: 'provocar', args: { kind: gift } })
   // a los eventos que abre él va siempre quien armó el gremio, esté conectado o no: el premio lo cobra al volver
   if (guild && guild.owner !== id) {
     const own = ok(await db.from('events').select('*').eq('host', id).gt('ends_at', new Date().toISOString()).order('id').limit(10)) as Happening[]

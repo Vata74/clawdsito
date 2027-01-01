@@ -98,7 +98,7 @@ function planOf(game: Game): Plan {
 function jobOf(game: Game, plan: Plan, coins: number): Job {
   const can = (job: Job) => tierOf(job, game.area) >= 0
   const { quest } = game
-  if (quest?.what === 'trabajar' && !questDone(game) && JOB_NAMES.includes(quest.id as Job)) return quest.id as Job
+  if (quest?.what === 'trabajar' && !questDone(game) && JOB_NAMES.includes(quest.id as Job) && can(quest.id as Job)) return quest.id as Job
   for (const lack of plan.lacks) { const job = JOB_FOR[lack]; if (job && can(job)) return job }
   if (coins > 0 && can('minar')) return 'minar'
   return can('recoger') && have(game, 'banana') < 5 && game.juice < 5 ? 'recoger' : 'talar'
@@ -193,10 +193,14 @@ export function treat(game: Game): Provoked | null {
   const all = (Object.keys(PROVOKE) as Provoked[]).filter(kind => game.epic >= PROVOKE[kind])
   return all.sort((a, b) => PROVOKE[b] - PROVOKE[a])[0] ?? null
 }
-/** Lo que regala mientras le sirva para el logro de regalar: una parte chica de la madera, que no le frena el equipo. */
+/**
+ * Lo que regala para el logro de regalar: troncos de a uno, que cada uno cuenta. Van de a cincuenta por paquete, para
+ * que quien los recibe no tenga que abrir doscientos, y sin gastar más de un cuarto de la madera.
+ */
 export function present(game: Game): { what: Item; n: number } | null {
-  const n = Math.min(20 * game.area, Math.floor(have(game, 'tronco') / 10))
-  return (game.done.regalo ?? 0) < CUPS.regalo!.steps.at(-1)! && n >= 5 ? { what: 'tronco', n } : null
+  const left = CUPS.regalo!.steps.at(-1)! - (game.done.regalo ?? 0)
+  const n = Math.min(left, 50)
+  return n > 0 && have(game, 'tronco') >= 4 * n ? { what: 'tronco', n } : null
 }
 /** Se viste con lo que ganó y gasta en eso solo lo que le sobra. */
 function dress(game: Game, free: number, now: number): Step | null {
@@ -349,6 +353,11 @@ export function session(game: Game, now: number, around: Around, random: Random 
   while (did.length < most) {
     const step = nextStep(game, now, around, random)
     const out = step && play(game, step.act, step.args ?? {}, now, random)
+    // una jugada que el juego no acepta lo dejaría insistiendo para siempre: si la pedía una misión, la deja
+    if (step && !out && game.quest && step.act !== 'dejarMision') {
+      const rid = play(game, 'dejarMision', {}, now, random)
+      if (rid) { game = rid.game; did.push({ act: 'dejarMision' }); continue }
+    }
     if (!out) break
     game = out.game
     did.push(step)

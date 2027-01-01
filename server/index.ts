@@ -1226,16 +1226,20 @@ async function live(bot: Bot) {
   for (const step of did) if (step.act === 'convocar') await happen(mine, step.act, step.args)
   // juega mucho más que una persona: lo que encuentra lo comparte cada tres horas como mucho, para no llenar de avisos
   const late = !ok(await db.from('events').select('id').eq('host', id).gt('created_at', new Date(now - 3 * 3_600_000).toISOString()).limit(1))!.length
-  // sus regalos son siempre para quien armó el gremio: uno cada ocho horas como mucho, y solo si está conectado
-  const boss = guild && people.find(p => p.id === guild.owner && now - Date.parse(p.seen_at) < 5 * 60_000)
-  const pack = boss && present(mine.game)
-  if (boss && pack && !ok(await db.from('gifts').select('id').eq('giver', id).gt('created_at', new Date(now - 8 * 3_600_000).toISOString()).limit(1))!.length) {
-    await ask(bot, 'regalar', { other: boss.id, ...pack, nonce: `haiku-${now}` })
+  // sus regalos son siempre para quien armó el gremio. Son `n` regalos de uno, que viajan en un solo paquete
+  const pack = guild && present(mine.game)
+  if (pack && (await ask(bot, 'regalar', { other: guild.owner, ...pack, nonce: `haiku-${now}` }))) {
+    await change(await meOf(own, RELEASED), game => ({ game: { ...game, done: { ...game.done, regalo: (game.done.regalo ?? 0) + pack.n - 1 } } }))
   }
   // si hay alguien jugando y le alcanzan las épicas, invita él: lluvia de monedas, caja misteriosa o lo que pueda
   const gift = late && people.some(p => now - Date.parse(p.seen_at) < 5 * 60_000) ? treat(mine.game) : null
   if (gift) await ask(bot, 'jugada', { act: 'provocar', args: { kind: gift } })
   else if (late && open) for (const step of did) if (step.act !== 'convocar' && (await happen(mine, likeOf(step.act), step.args))) break
+  // a los eventos que abre él va siempre quien armó el gremio, esté conectado o no: el premio lo cobra al volver
+  if (guild && guild.owner !== id) {
+    const own = ok(await db.from('events').select('*').eq('host', id).gt('ends_at', new Date().toISOString()).order('id').limit(10)) as Happening[]
+    for (const x of own) if (!x.players.includes(guild.owner) && x.players.length < EVENT.most) ok(await db.from('events').update({ players: [...x.players, guild.owner], version: x.version + 1 }).eq('id', x.id).eq('version', x.version).select('id'))
+  }
   if (guild && seasonOf(now)) await callDragon(bot, near.map(a => ({ id: accounts.find(p => p.account_id === a.id)!.id, candy: a.candy })).filter(m => guild.members.includes(m.id)), now)
   return did.length
 }

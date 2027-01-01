@@ -1103,17 +1103,25 @@ async function answer(bot: Bot, hits = 12): Promise<boolean> {
   /** Su partida, con lo que terminó ya cobrado: un dragón recién vencido puede haberlo pasado de área. */
   const game = async () => { const me = await meOf(bot.own, RELEASED); await settle(me); return me.game }
   for (const p of invites) {
-    const mine = await game()
-    const where = p.dungeon === CANDY || p.dungeon === mine.area - 1
-    // la llave del dragón la compra en el momento, si le alcanza
-    if (where && p.dungeon !== CANDY && !mine.key) await ask(bot, 'jugada', { act: 'llave' })
+    // al de un área tiene que estar en la misma; al de Caramelo va desde cualquiera
+    if (p.dungeon !== CANDY && p.dungeon !== (await game()).area - 1) { await done('declinar', { party: p.id }); continue }
+    // ya está en otro grupo: la invitación queda esperando. El suyo, si nadie se sumó todavía, lo deja
+    const now = await openParty(id)
+    if (now && (now.status !== 'espera' || now.host !== id || now.players.length > 1)) continue
+    if (now) await ask(bot, 'dejar')
+    // se suma aunque le falte la llave, y la consigue mientras espera
+    if (!(await done('sumarse', { party: p.id }))) await done('declinar', { party: p.id })
+  }
+  const group = await openParty(id)
+  if (group?.status === 'espera' && group.players.length > 1) {
+    const candy = group.dungeon === CANDY
+    if (!candy && !(await game()).key) await ask(bot, 'jugada', { act: 'llave' })
     for (let i = 0; i < 2; i++) { const step = mend(await game()); if (step) await ask(bot, 'jugada', step) }
-    const now = profileOf(await game(), Date.now())
-    const can = where && (p.dungeon === CANDY ? now.candy : now.can)
-    // su propio grupo, si nadie se sumó todavía, no le impide ir al de otro
-    const own = can ? await openParty(id) : null
-    if (own?.status === 'espera' && own.players.length === 1) await ask(bot, 'dejar')
-    if (!(can && (await done('sumarse', { party: p.id })))) await done('declinar', { party: p.id })
+    const mine = await game()
+    const stats = profileOf(mine, Date.now())
+    // no ocupa un lugar que le sirve a otro, ni se queda si ya pasó de área
+    const full = group.players.length >= mostIn(group.dungeon) && group.invited.length > 0
+    if (group.host !== id && ((full && !(candy ? stats.candy : stats.can)) || (!candy && group.dungeon !== mine.area - 1))) await done('dejar')
   }
   // ya están todos los que invitó: no hace falta esperar el minuto
   const crowd = await openParty(id)
@@ -1206,8 +1214,11 @@ async function live(bot: Bot) {
   const open = friends.length > 0 && isShared(now)
   // el área la marca su gremio: si pasara al más avanzado, no podría pelear los dragones con él
   const team = near.filter(a => accounts.some(p => p.account_id === a.id && guild?.members.includes(p.id)))
+  // mientras lo esperan para el dragón de su área no gasta la llave yendo solo
+  const group = await openParty(id)
+  const held = group && group.players.length > 1 && group.dungeon !== CANDY
   const around: Around = {
-    top: Math.max(1, ...(team.length ? team : near).map(a => count(a.area, 15))), mate: Math.max(0, ...near.map(a => count(a.horse?.tier, 10))), open,
+    top: held ? mine.game.area : Math.max(1, ...(team.length ? team : near).map(a => count(a.area, 15))), mate: Math.max(0, ...near.map(a => count(a.horse?.tier, 10))), open,
     rivals: waits('carrera') ? [] : await rivalsOf(mine, game => game.horse).then(all => all.map(r => ({ ...r, level: r.level ?? 0 }))), racers: waits('torneo') ? [] : await rivalsOf(mine, racerOf),
   }
   let did: { act: string; args?: Record<string, unknown> }[] = []

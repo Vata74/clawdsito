@@ -1094,8 +1094,8 @@ async function botNow(): Promise<Bot | null> {
 async function ask(bot: Bot, op: string, body: object = {}): Promise<boolean> {
   try { await OPS[op]!({ ...body, op, secret: bot.own, build: RELEASED }); return true } catch (err) { if (err instanceof Refuse) return false; throw err }
 }
-/** Le contesta a quien lo invita o pelea con él. Devuelve si hizo algo. */
-async function answer(bot: Bot): Promise<boolean> {
+/** Le contesta a quien lo invita o pelea con él. Devuelve si hizo algo. Si quedó solo en pie pega hasta `hits` veces, para no hacer esperar. */
+async function answer(bot: Bot, hits = 12): Promise<boolean> {
   let did = false
   const done = async (op: string, body: Record<string, unknown> = {}) => { const good = await ask(bot, op, body); did ||= good; return good }
   const { id } = bot
@@ -1111,7 +1111,7 @@ async function answer(bot: Bot): Promise<boolean> {
     const now = profileOf(await game(), Date.now())
     if (!(where && (p.dungeon === CANDY ? now.candy : now.can) && (await done('sumarse', { party: p.id })))) await done('declinar', { party: p.id })
   }
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < hits; i++) {
     const p = await openParty(id)
     if (p?.status !== 'pelea' || p.state!.turn !== id) break
     if (!(await done('golpe', { party: p.id, step: p.state!.step, move: partyMove(p.state!, id, Math.random) }))) break
@@ -1155,7 +1155,7 @@ async function live(bot: Bot) {
   for (const who of friends) if (!bonds.some(b => b.accepted && (b.low === who || b.high === who))) {
     ok(await db.from('friends').upsert({ ...between(id, who), asked_by: id, accepted: true }, { onConflict: 'low,high' }).select('low'))
   }
-  await answer(bot)
+  await answer(bot, 60)
 
   const me = await meOf(own, RELEASED)
   await settle(me)

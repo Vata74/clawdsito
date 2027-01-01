@@ -22,7 +22,7 @@ import { deedOf, type GuildView, goalsMet, GUILD, guildLevel, raidLoss, sigilGai
 import { WED } from '../clawd-pet/hooks/extras.ts'
 import { likeOf, play, stakeGiant, winGiant } from '../clawd-pet/hooks/play.ts'
 import { type Draw, drawWinner, type LotteryView, potOf, roundOf } from '../clawd-pet/hooks/lottery.ts'
-import { type Around, duoMove, mend, partyMove, session, treat } from './haiku.ts'
+import { type Around, duoMove, mend, partyMove, present, session, treat } from './haiku.ts'
 import { BOSS, bossLife, type BossView, daysLeft, seasonOf } from '../clawd-pet/hooks/xmas.ts'
 import { OLDEST, RELEASED } from '../clawd-pet/hooks/version.ts'
 
@@ -1226,6 +1226,12 @@ async function live(bot: Bot) {
   for (const step of did) if (step.act === 'convocar') await happen(mine, step.act, step.args)
   // juega mucho más que una persona: lo que encuentra lo comparte cada tres horas como mucho, para no llenar de avisos
   const late = !ok(await db.from('events').select('id').eq('host', id).gt('created_at', new Date(now - 3 * 3_600_000).toISOString()).limit(1))!.length
+  // sus regalos son siempre para quien armó el gremio: uno cada ocho horas como mucho, y solo si está conectado
+  const boss = guild && people.find(p => p.id === guild.owner && now - Date.parse(p.seen_at) < 5 * 60_000)
+  const pack = boss && present(mine.game)
+  if (boss && pack && !ok(await db.from('gifts').select('id').eq('giver', id).gt('created_at', new Date(now - 8 * 3_600_000).toISOString()).limit(1))!.length) {
+    await ask(bot, 'regalar', { other: boss.id, ...pack, nonce: `haiku-${now}` })
+  }
   // si hay alguien jugando y le alcanzan las épicas, invita él: lluvia de monedas, caja misteriosa o lo que pueda
   const gift = late && people.some(p => now - Date.parse(p.seen_at) < 5 * 60_000) ? treat(mine.game) : null
   if (gift) await ask(bot, 'jugada', { act: 'provocar', args: { kind: gift } })

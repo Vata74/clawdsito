@@ -193,6 +193,11 @@ export function treat(game: Game): Provoked | null {
   const all = (Object.keys(PROVOKE) as Provoked[]).filter(kind => game.epic >= PROVOKE[kind])
   return all.sort((a, b) => PROVOKE[b] - PROVOKE[a])[0] ?? null
 }
+/** Lo que regala mientras le sirva para el logro de regalar: una parte chica de la madera, que no le frena el equipo. */
+export function present(game: Game): { what: Item; n: number } | null {
+  const n = Math.min(20 * game.area, Math.floor(have(game, 'tronco') / 10))
+  return (game.done.regalo ?? 0) < CUPS.regalo!.steps.at(-1)! && n >= 5 ? { what: 'tronco', n } : null
+}
 /** Se viste con lo que ganó y gasta en eso solo lo que le sobra. */
 function dress(game: Game, free: number, now: number): Step | null {
   if (game.dyed === 0) return { act: 'color', args: { color: '#3dbec4' } }

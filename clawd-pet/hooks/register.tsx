@@ -6840,12 +6840,12 @@ export const register: Register = on => {
         const both = ready && p.ready && !open
         const deeds = [
           !crew!.duel && (rest ? tile('pelea', 'Duelo', `En ${clock(rest)}`) : press(`duelo-${p.id}`, 'Duelo', async () => { duelOver = null; const error = await readCrew($, 'duelo', { other: p.id }); if (!error) { friendOn = 0; redraw() } }, tile('pelea', 'Duelo', 'Desafiar'))),
-          !crew!.dice && press(`dados-${p.id}`, 'Dados', () => { diceFor = diceFor === p.id ? 0 : p.id; redraw() }, tile('dado', 'Dados', 'Apostar', diceFor === p.id)),
+          !crew!.dice && !p.bot && press(`dados-${p.id}`, 'Dados', () => { diceFor = diceFor === p.id ? 0 : p.id; redraw() }, tile('dado', 'Dados', 'Apostar', diceFor === p.id)),
           press(`regalar-${p.id}`, 'Regalar', () => { giftFor = p.id; gift = null; amountOf = ''; redraw() }, tile('regalo', 'Regalar', 'Elegir qué')),
           canInvite(p) && press(`invitar-${p.id}`, 'Invitar al grupo', async () => { const error = await invite(p); if (!error) { friendOn = 0; redraw() } }, tile('dragon', 'Invitar', crew!.party ? 'A tu grupo' : 'Al dragón')),
           p.wed === 'si' ? press(`casados-${p.id}`, 'Tu pareja', () => { wedFor = p.id; redraw() }, tile('anillo', 'Tu pareja', 'Cazan juntos', true))
             : p.wed === 'pedido' ? press(`casados-${p.id}`, 'Pedido de casamiento', () => { wedFor = p.id; redraw() }, tile('anillo', 'Casamiento', 'Sin respuesta'))
-              : p.wed === '' && matesOf().length < crew!.mates && press(`casarse-${p.id}`, 'Casarse', () => { wedFor = p.id; redraw() }, tile('anillo', 'Casarse', 'Pedírselo')),
+              : p.wed === '' && !p.bot && matesOf().length < crew!.mates && press(`casarse-${p.id}`, 'Casarse', () => { wedFor = p.id; redraw() }, tile('anillo', 'Casarse', 'Pedírselo')),
           both && press(`retar-ataca-${p.id}`, 'Dragón: atacar yo', () => { friendOn = 0; return readCrew($, 'retar', { other: p.id, role: 'ataca' }) }, tile('espada', 'Dragón', 'Atacar yo')),
           both && press(`retar-defiende-${p.id}`, 'Dragón: defender yo', () => { friendOn = 0; return readCrew($, 'retar', { other: p.id, role: 'defiende' }) }, tile('escudo', 'Dragón', 'Defender yo')),
         ].filter(Boolean)
@@ -6881,7 +6881,7 @@ export const register: Register = on => {
                 line(...betSizes(Math.min(game.area, p.area)).map(bet => game.coins >= bet && button(`dados-por-${bet}`, num(bet), async () => { diceOver = null; const error = await readCrew($, 'dados', { what: 'pedir', other: p.id, bet }); if (!error) { diceFor = friendOn = 0; redraw() } }))),
               ),
               grid(3, deeds),
-              <Box flexDirection="row" justifyContent="center">
+              !p.bot && <Box flexDirection="row" justifyContent="center">
                 {dropFor === p.id
                   ? line(button(`quitar-si-${p.id}`, `Sí, quitar a ${p.nick}`, async () => { dropFor = friendOn = 0; await readCrew($, 'quitarAmigo', { other: p.id }) }), button(`quitar-no-${p.id}`, 'No', () => { dropFor = 0; redraw() }))
                   : press(`quitar-${p.id}`, 'Quitar de mis amigos', () => { dropFor = p.id; redraw() }, <Box paddingX="xs" paddingY="xs"><Text size="caption" dimColor>Quitar de mis amigos</Text></Box>)}

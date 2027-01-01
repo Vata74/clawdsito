@@ -416,12 +416,13 @@ async function view(me: Me, body: any = {}) {
     ...(ended as Fight[]).flatMap(x => [x.attacker, x.defender]), ...(duels as Duel[]).flatMap(d => [d.host, d.guest]), ...(gifts as any[]).map(g => g.giver)].filter(x => typeof x === 'number') as number[]
   const ids = [...new Set([...friends, ...near])]
   const [people, asking, late] = await Promise.all([
-    db.from('players').select('id,nick,doing,seen_at,mates,accounts(game)').in('id', ids).then(ok),
+    db.from('players').select('id,nick,doing,seen_at,mates,accounts(google_hash,game)').in('id', ids).then(ok),
     db.from('players').select('id,nick').in('id', bonds.filter(b => !b.accepted).map(otherIn)).then(ok),
     db.from('duels').select('host,guest,updated_at').or(`host.in.(${ids}),guest.in.(${ids})`).eq('status', 'fin').gt('updated_at', recent).then(ok),
   ])
   const [guilds, events, eventsOver, lottery, boss, bossOver, dice, dices, giant] = await Promise.all([
-    guildView(id, [...friends].filter(x => x !== id), Date.now()),
+    // Haiku es amigo de todos: por él no se ven los gremios de gente que no se conoce
+    guildView(id, [...friends].filter(x => x !== id && !(people as any[]).some(p => p.id === x && one(p.accounts).google_hash === BOT)), Date.now()),
     db.from('events').select('*').or(`host.in.(${[...friends]}),host.is.null`).gt('ends_at', new Date().toISOString()).order('id').limit(10).then(ok),
     endedEvents(id, seen('event'), seen('meet')),
     lotteryView(id, who => (friends.has(who) ? (people as any[]).find(p => p.id === who)?.nick ?? '' : ''), Date.now()),
@@ -436,14 +437,14 @@ async function view(me: Me, body: any = {}) {
   if (!(events as Happening[]).some(x => x.host === null)) await setMeet(now)
   const wedIn = (who: number) => { const b = bonds.find(x => otherIn(x) === who); return b?.wed ? 'si' : b?.ring ? (b.ring === id ? 'pedido' : 'pide') : '' }
   const waitOf = (who: number) => Math.max(0, ...late!.filter((d: any) => d.host === who || d.guest === who).map((d: any) => Date.parse(d.updated_at) + DUEL_WAIT - now))
-  const players = (people as any[]).map(p => ({ id: p.id, nick: p.nick, doing: p.doing, seen_at: p.seen_at, game: p.id === id ? me.game : asGame(one(p.accounts).game) }))
+  const players = (people as any[]).map(p => ({ id: p.id, nick: p.nick, doing: p.doing, seen_at: p.seen_at, bot: one(p.accounts).google_hash === BOT, game: p.id === id ? me.game : asGame(one(p.accounts).game) }))
   const last = ended![0] as Fight | undefined
   const role = f && roleOf(f, id)
   return {
     ...shown(me), ...guilds, giant, voids, tides: isSummer(partyNow(now)) ? await tidesOf(weekOf(now)) : {}, topTeam: teamDue(me.game.summer, now) ? bestTeam(await tidesOf(weekOf(now) - 1)) : '', lottery, foe: await foeTotal(foePlace(now)), boss: bossView(boss, id, now),
     bossOver: bossOver.map(b => ({ id: b.id, n: b.n, ...cashBoss({ ...newGame(), area: me.game.area }, pastBoss(b, id), now), game: undefined })), me: id, nick, mates: (people as any[]).find(p => p.id === id)?.mates ?? 1, group: { name: 'Amigos' },
     asks: bonds.filter(b => !b.accepted).map(b => ({ id: otherIn(b), nick: (asking as any[]).find(p => p.id === otherIn(b))?.nick ?? '', mine: b.asked_by === id })),
-    players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, friend: friends.has(p.id), nick: p.nick, wed: p.id === id ? '' : wedIn(p.id), doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
+    players: players.map(p => ({ ...profileOf(p.game, now), coins: undefined, id: p.id, friend: friends.has(p.id), nick: p.nick, bot: p.bot, wed: p.id === id ? '' : wedIn(p.id), doing: p.doing, duelWait: waitOf(p.id), ago: Math.max(0, now - Date.parse(p.seen_at)) })),
     ended: last ? { id: last.id, won: last.status === 'gana', other: last.attacker === id ? last.defender : last.attacker, text: last.state.text, space: isSpace(last.state) ? { level: last.state.level, ...(last.status === 'gana' ? spacePrize(last.state.level, false) : { capsules: 0, gold: 0, epic: 0 }) } : null, coins: !isSpace(last.state) && last.status === 'gana' ? cashDuo({ ...newGame(), key: true }, last.id, true, now, luck(last.id, id))!.coins : 0 } : null,
     party: party && partyView(party, players, id),
     lobbies: (lobbies as Group[]).map(p => partyView(p, players, id)),
@@ -556,7 +557,9 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
   async quitarAmigo(body) {
     const me = await meOf(body.secret, body.build)
     const my = inGroup(me)
-    ok(await db.from('friends').delete().match(between(my.id, count(body.other, 1e15))).select('low'))
+    const other = count(body.other, 1e15)
+    if (other === (await botNow())?.id) refuse('Haiku es amigo de todos: no se puede quitar.')
+    ok(await db.from('friends').delete().match(between(my.id, other)).select('low'))
     return view(me, body)
   },
   async ver(body) {
@@ -1147,11 +1150,12 @@ async function live(bot: Bot) {
   const now = Date.now()
   ok(await db.from('players').update({ seen_at: new Date(now).toISOString(), doing: HAIKU }).eq('id', id).select('id'))
   const guild = await guildOf(id)
+  // amigo de todos, siempre: a quien entra por primera vez lo suma en el próximo minuto
   const bonds = await bondsOf(id)
-  const other = (b: Bond) => (b.low === id ? b.high : b.low)
-  // acepta solo a los de su gremio: así no junta a grupos de amigos que no se conocen
-  for (const b of bonds) if (!b.accepted && b.asked_by !== id && guild?.members.includes(other(b))) await ask(bot, 'aceptarAmigo', { other: other(b) })
-  const friends = bonds.filter(b => b.accepted).map(other)
+  const friends = (ok(await db.from('players').select('id').neq('id', id)) as { id: number }[]).map(p => p.id)
+  for (const who of friends) if (!bonds.some(b => b.accepted && (b.low === who || b.high === who))) {
+    ok(await db.from('friends').upsert({ ...between(id, who), asked_by: id, accepted: true }, { onConflict: 'low,high' }).select('low'))
+  }
   await answer(bot)
 
   const me = await meOf(own, RELEASED)
@@ -1170,14 +1174,16 @@ async function live(bot: Bot) {
     if (new Date(now).getUTCMinutes() === 0) for (const task of tasksOf(guild.id, weekOf(now))) if (!me.game.deeds?.paid.includes(task)) await ask(bot, 'gremio', { what: 'tarea', task })
   }
 
-  // de los amigos lee solo el área y el caballo, no la partida entera
-  const accounts = friends.length ? (ok(await db.from('players').select('account_id').in('id', friends)) as { account_id: number }[]).map(p => p.account_id) : []
-  const near = accounts.length ? ok(await db.from('accounts').select('area:game->area,horse:game->horse').in('id', accounts)) as { area: number; horse: { tier: number } | null }[] : []
+  // de cada uno lee solo el área y el caballo, no la partida entera
+  const accounts = friends.length ? (ok(await db.from('players').select('id,account_id').in('id', friends)) as { id: number; account_id: number }[]) : []
+  const near = accounts.length ? ok(await db.from('accounts').select('id,area:game->area,horse:game->horse').in('id', accounts.map(p => p.account_id))) as { id: number; area: number; horse: { tier: number } | null }[] : []
   const mine = await meOf(own, RELEASED)
   mine.world = await worldNow()
   const open = friends.length > 0 && isShared(now)
+  // el área la marca su gremio: si pasara al más avanzado, no podría pelear los dragones con él
+  const team = near.filter(a => accounts.some(p => p.account_id === a.id && guild?.members.includes(p.id)))
   const around: Around = {
-    top: Math.max(1, ...near.map(a => count(a.area, 15))), mate: Math.max(0, ...near.map(a => count(a.horse?.tier, 10))), open,
+    top: Math.max(1, ...(team.length ? team : near).map(a => count(a.area, 15))), mate: Math.max(0, ...near.map(a => count(a.horse?.tier, 10))), open,
     rivals: waits('carrera') ? [] : await rivalsOf(mine, game => game.horse).then(all => all.map(r => ({ ...r, level: r.level ?? 0 }))), racers: waits('torneo') ? [] : await rivalsOf(mine, racerOf),
   }
   let did: { act: string; args?: Record<string, unknown> }[] = []

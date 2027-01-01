@@ -3,10 +3,13 @@
  * azar que los demás, y nunca mira un resultado antes de elegir. Acá decide; index.ts le da la cuenta y lo despierta.
  */
 import { attackOf, canCook, canCraft, comebackGift, defenseOf, enchantCost, enter, type Game, hasKey, horseTop, JOB_NAMES, type Job, keyOf, maxLife, pieceOf, POTION, questDone, SEED, strike, tierOf, trainPrice, tripRange, waitOf } from '../clawd-pet/hooks/game.ts'
-import { cupsReady } from '../clawd-pet/hooks/cups.ts'
+import { dayOf } from '../clawd-pet/hooks/turns.ts'
+import { CUPS, cupsReady, ownsTitle } from '../clawd-pet/hooks/cups.ts'
 import { CANDY, type Dragon, dungeonOf, hitParty, type Move, type Party } from '../clawd-pet/hooks/dragons.ts'
 import type { Duo, DuoMove, Role } from '../clawd-pet/hooks/duo.ts'
+import { BACKS, BADGES, DANCES, ownsBadge, pinRoom } from '../clawd-pet/hooks/flair.ts'
 import { HORSE } from '../clawd-pet/hooks/horse.ts'
+import { HAT_LIST, ownsHat } from '../clawd-pet/hooks/looks.ts'
 import { ODDITIES } from '../clawd-pet/hooks/odd.ts'
 import { canFuse, isFull } from '../clawd-pet/hooks/pets.ts'
 import { play } from '../clawd-pet/hooks/play.ts'
@@ -14,7 +17,7 @@ import { ALL_BOXES, AREAS, areaOf, BOX_LOOT, BOXES, GEAR, type Item, type Items,
 import { calendarReady, choresReady, daysLeft, JOIN, treeOf, TREE, xmasOf } from '../clawd-pet/hooks/xmas.ts'
 
 /**
- * `top`: el área donde se queda, la del amigo más avanzado, para poder pelear los dragones con él. `mate`: el mejor
+ * `top`: el área donde se queda, la del más avanzado de su gremio, para poder pelear los dragones con él. `mate`: el mejor
  * rango de caballo entre los amigos. `open`: si es hora de abrir eventos para todos.
  */
 export type Around = { top: number; mate: number; open: boolean; rivals: readonly { name: string; tier: number; level: number }[]; racers: readonly { name: string; tier: number }[] }
@@ -174,6 +177,36 @@ export function duoMove(duo: Duo, role: Role): DuoMove {
   return duo.life.defiende <= 15 || (duo.shield > 0 && duo.life.defiende < 100) ? 'curar' : 'proteger'
 }
 
+// --- cómo se ve ---
+/** Lo que le toca ponerse hoy de lo que tiene: cambia una vez por día, no a cada rato. */
+const today = (all: string[], now: number) => all[dayOf(now) % all.length] ?? ''
+const highest = (ids: string[], kind: string) => ids.filter(id => id.startsWith(kind)).slice(-1)
+/** Las insignias que muestra: las ganadas más difíciles y, si sobra lugar, la mayor de logros y la mayor de onda. */
+function pinsOf(game: Game): string[] {
+  const won = Object.keys(BADGES).filter(id => ownsBadge(game, id))
+  return [...won.filter(id => !/^(onda|logros)/.test(id)).reverse(), ...highest(won, 'logros'), ...highest(won, 'onda')].slice(0, pinRoom(game))
+}
+/** Se viste con lo que ganó y gasta en eso solo lo que le sobra. */
+function dress(game: Game, free: number, now: number): Step | null {
+  if (game.dyed === 0) return { act: 'color', args: { color: '#3dbec4' } }
+  const pins = pinsOf(game)
+  const worn = [game.badge, ...game.pins].filter(Boolean)
+  const swap = worn.find(id => !pins.includes(id)) ?? pins.find(id => !worn.includes(id))
+  if (swap) return { act: 'insignia', args: { id: swap } }
+  const title = Object.keys(CUPS).filter(id => ownsTitle(game, id)).at(-1) ?? ''
+  if (title !== game.title) return { act: 'titulo', args: { id: title } }
+  const back = Object.keys(BACKS).find(id => !game.backs.includes(id) && game.epic >= BACKS[id]!.price)
+  if (back && game.backs.length <= game.dances.length) return { act: 'comprarFondo', args: { id: back } }
+  const dance = Object.keys(DANCES).find(id => !game.dances.includes(id) && game.epic >= DANCES[id]!.price)
+  if (dance) return { act: 'comprarAnimacion', args: { id: dance } }
+  const shop = Object.keys(HAT_LIST).find(id => HAT_LIST[id]!.price !== undefined && !ownsHat(game, id) && free >= 5 * HAT_LIST[id]!.price!)
+  if (shop) return { act: 'comprarSombrero', args: { hat: shop } }
+  const hat = today(Object.keys(HAT_LIST).filter(id => ownsHat(game, id)), now)
+  if (hat !== game.hat) return { act: 'sombrero', args: { hat } }
+  if (today(game.backs, now) !== game.back) return { act: 'fondo', args: { id: today(game.backs, now) } }
+  return today(game.dances, now) === game.dance ? null : { act: 'animacion', args: { id: today(game.dances, now) } }
+}
+
 // --- lo que hace solo ---
 /** Lo que guarda sin gastar: la llave que va a necesitar y lo que pide el equipo. */
 function reserve(game: Game, plan: Plan, now: number): number {
@@ -258,6 +291,9 @@ export function nextStep(game: Game, now: number, around: Around, random: Random
     if (buy) return { act: 'caja', args: { box: buy } }
   }
   if (game.area >= 4 && !have(game, 'semilla') && ready(game, 'cultivar', now) && free >= 5 * SEED) return { act: 'semilla' }
+
+  const look = dress(game, free, now)
+  if (look) return look
 
   // a partir de acá, lo que tiene espera
   if (around.open) for (const kind of ['minijefe', 'arena'] as const) if (ready(game, kind, now)) return { act: 'convocar', args: { kind } }

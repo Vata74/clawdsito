@@ -1191,6 +1191,23 @@ test('una animación de una vez termina en un solo cuadro, sin otro encima', asy
   await band.unmount()
 })
 
+test('Haiku, el bot amigo de todos: se lo reta, se le regala y se lo invita, pero no se lo quita ni hay dados o casamiento', async ($, on) => {
+  const w = world(on)
+  const s = server(on, w, at(1))
+  s.more = [{ ...s.beto, id: 7, nick: 'Haiku', bot: true }]
+  await boot($)
+  await w.clock.advance(100)
+  const bag = await panel($, { ...BAG, surface: 'desktop' } as never)
+  await bag.press({ key: 'ver-amigos' })
+  const has = async (key: string) => !!(await bag.find({ key }))
+  await bag.press({ key: 'amigo-7' })
+  expect([await has('duelo-7'), await has('regalar-7'), await has('dados-7'), await has('casarse-7'), await has('quitar-7')]).toEqual([true, true, false, false, false])
+  await bag.press({ key: 'volver-amigos' })
+  await bag.press({ key: 'amigo-2' })
+  expect([await has('dados-2'), await has('quitar-2')]).toEqual([true, true])
+  await bag.unmount()
+})
+
 test('amigos: se piden por apodo, se aceptan, se quitan con un sí, y el amigo de un amigo no entra en la lista', async ($, on) => {
   const w = world(on)
   const s = server(on, w, at(1))
@@ -1310,7 +1327,7 @@ test('los juguetes se compran una vez, con todos sus colores, y se prueban antes
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 116
+  let build = 117
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })

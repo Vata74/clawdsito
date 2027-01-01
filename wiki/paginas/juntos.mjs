@@ -8,6 +8,8 @@ page('amigos', GRUPO, 'Amigos y regalos', 'amigos', 'mar', () => anim('DancingHa
   'Agregar gente, mandarse cosas, casarse y qué ve cada uno del otro.',
   () => [
     h2('agregar', 'Agregar a alguien'), p(`En Amigos, por su apodo, o con ${cmd('amigos APODO')}. La otra persona tiene que aceptar. Hacen falta las dos cuentas.`),
+    h2('haiku', 'Haiku'), p('Es un bot que juega solo, todo el día, con las mismas esperas y el mismo azar que los demás. Es amigo de todos y no se puede quitar.'),
+    ul('Se puede criar con su caballo.', 'Acepta duelos e invitaciones al dragón en el momento. Para el dragón de un área tiene que estar en la tuya.', 'Abre eventos y se suma a los de todos.', 'No juega a los dados ni se casa.'),
     h2('ven', 'Qué se ve'), ul('Tus amigos ven tu perfil: nivel, área, equipo, caballo, mascota, insignias, sombrero, fondo y animación.', 'No ven tus monedas exactas, tu email ni a tus otros amigos.', 'Podés tener grupos que no se conocen entre sí, como el trabajo y la facultad: no se mezclan, salvo que compartan un gremio, un evento o una pelea.', 'El casamiento lo ve solo la pareja.'),
     h2('regalos', 'Regalos'), p('Desde la página de un amigo se mandan monedas u objetos. Para que nadie se saltee el juego, cada persona puede recibir hasta cierto valor por día, según su área:'),
     table(['Área de quien recibe', '#Por día'], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(x => [x === 10 ? '10 o más' : x, big(G.duel.giftCap(x))])),
@@ -48,7 +50,7 @@ page('eventos', GRUPO, 'Eventos', 'copa', 'bosque', () => anim('Win_golem', { la
       [lb(E.megalodon.icon, E.megalodon.label), 'Pescando, 5%', 'Peces y dorados'], [lb(E.caja.icon, E.caja.label), 'Cazando, 1,2%', 'Una caja, mejor cuanta más gente: con cinco, extrema'], [lb(E.jefe.icon, E.jefe.label), 'En la aventura, 12%', 'Si lo vencen, un nivel entero y monedas'],
     ]),
     h2('llamar', 'Los que se llaman'),
-    table(['Evento', 'Cada cuánto', 'Qué es'], [[lb(E.minijefe.icon, E.minijefe.label), time(WAITS.minijefe), 'Una pelea en grupo. Si ganan, 350 monedas por el área al cubo'], [lb(E.arena.icon, E.arena.label), time(WAITS.arena), 'Todos contra todos. Cobran hasta los que salen últimos, y deja galletitas']]),
+    table(['Evento', 'Cada cuánto', 'Qué es'], [[lb(E.minijefe.icon, E.minijefe.label), time(WAITS.minijefe), 'Una pelea en grupo. Si ganan, 350 monedas por el área al cubo'], [lb(E.arena.icon, E.arena.label), time(WAITS.arena), 'Todos contra todos. Si son menos de cinco, la casa completa con rivales. Cobran hasta los que salen últimos, y deja galletitas']]),
     p(`También se puede provocar un evento con ${a('epicas#otras-compras', 'monedas épicas')}.`),
     h2('chance', 'La chance de vencer a un jefe'),
     table(['Personas', '#Minijefe y jefe legendario', '#Jefe grande'], [1, 2, 3, 4, 5, 6].map(x => [x, pc(G.events.bossChance(x), 0), pc(G.events.meetChance(x), 0)])),

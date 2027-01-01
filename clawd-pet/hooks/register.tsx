@@ -22,7 +22,7 @@ import { cellsSvg, rematchLooks, rematchText } from './boardart.ts'
 import { mechaNeeds } from './deep.ts'
 import { type Feat, FEATS, lastChance, PHASES, phaseOf, SUMMIT } from './summit.ts'
 import { abyssReady, summitNeeds } from './game.ts'
-import { bossChance, type Called, EVENT, EVENTS, isCalled, isEvent, isMeet, meetChance, phraseOf, saidRight } from './events.ts'
+import { bossChance, type Called, crowdOf, EVENT, EVENTS, isCalled, isEvent, isMeet, meetChance, phraseOf, saidRight } from './events.ts'
 import { FORGE, HANDS, type HandId, HAND, judge, pokerText, RARITIES, looseBy, rarityOf, ROUND, type Won } from './cards.ts'
 import { type Auto, canAuto, FLASKED } from './hands.ts'
 import { naipe } from './naipes.ts'
@@ -2691,7 +2691,7 @@ function eventsMoved($: Dollar, before: Crew | null, old: Seen, level: number) {
     const got = bits.filter(b => b !== false).map(b => (b as Bit)[0]).join(', ')
     const many = x.people > 1 ? `, entre ${x.people}` : ''
     const good = x.won || x.coins > 0 || x.cocos > 0
-    const text = x.kind === 'arena' || x.kind === 'granArena' || x.kind === 'pelota' ? `${label}${many}: salió ${x.place}º` : x.won ? `${label}${many}` : `${label}${many}: se escapó`
+    const text = x.kind === 'arena' || x.kind === 'granArena' || x.kind === 'pelota' ? `${label}, ${crowdOf(x.people)}: salió ${x.place}º` : x.won ? `${label}${many}` : `${label}${many}: se escapó`
     void jot($, 'evento', text, bits, icon, `evento-${x.id}`)
     ended($, good ? `${text}: ${got}.` : `${text}. Con más amigos es más fácil.`)
     if (!catching) act($, good ? or('confettiCine', 'startHop') : 'Dizzy', undefined, 'en un evento…', () => { say($, good ? got : 'uf, se escapó', good ? '#77c3ab' : '#e06c5a', 5000); leveled($, level) })

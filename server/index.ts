@@ -22,6 +22,7 @@ import { deedOf, type GuildView, goalsMet, GUILD, guildLevel, raidLoss, sigilGai
 import { WED } from '../clawd-pet/hooks/extras.ts'
 import { likeOf, play, stakeGiant, winGiant } from '../clawd-pet/hooks/play.ts'
 import { type Draw, drawWinner, type LotteryView, potOf, roundOf } from '../clawd-pet/hooks/lottery.ts'
+import { type Around, duoMove, mend, partyMove, session } from './haiku.ts'
 import { BOSS, bossLife, type BossView, seasonOf } from '../clawd-pet/hooks/xmas.ts'
 import { OLDEST, RELEASED } from '../clawd-pet/hooks/version.ts'
 
@@ -48,8 +49,16 @@ type Fight = { id: number; group_id: number; attacker: number; defender: number;
 const PLAYER = 'id,group_id,nick'
 const one = (x: any) => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null))
 
+/** Haiku, el jugador automático (haiku.ts). Las huellas de Google son hexadecimales: nadie puede entrar con esta cuenta. */
+const BOT = 'bot:haiku'
+/** Lo que usa el servidor para jugar por Haiku en lugar de una clave. De un pedido de afuera nunca sale uno de estos. */
+class Inside { account: number; constructor(account: number) { this.account = account } }
 /** Quién pide, por la clave de su computadora. */
 async function meOf(secret: unknown, build: unknown): Promise<Me> {
+  if (secret instanceof Inside) {
+    const it: any = ok(await db.from('accounts').select(`id,version,game,players(${PLAYER})`).eq('id', secret.account).single())
+    return { account: it.id, device: 0, version: it.version, game: asGame(it.game), player: one(it.players), closed: true, words: false, space: true }
+  }
   if (typeof secret !== 'string' || secret.length < 20 || secret.length > 100) return refuse('Falta entrar con tu cuenta.')
   const it: any = ok(await db.from('devices').select(`id,accounts(id,version,game,players(${PLAYER}))`).eq('secret_hash', await hash(secret)).maybeSingle()) ?? refuse('Esta computadora ya no está vinculada.')
   const account = one(it.accounts)
@@ -1071,6 +1080,133 @@ const OPS: Record<string, (body: any) => Promise<unknown>> = {
   },
 }
 
+// --- Haiku ---
+const HAIKU = 'es un bot, juega solo'
+type Bot = { account: number; id: number; own: Inside }
+async function botNow(): Promise<Bot | null> {
+  const it: any = ok(await db.from('accounts').select(`id,players(${PLAYER})`).eq('google_hash', BOT).maybeSingle())
+  const player = it && one(it.players)
+  return player ? { account: it.id, id: player.id, own: new Inside(it.id) } : null
+}
+/** Un pedido suyo. Lo que el juego no le deja hacer no es una falla: devuelve si salió. */
+async function ask(bot: Bot, op: string, body: object = {}): Promise<boolean> {
+  try { await OPS[op]!({ ...body, op, secret: bot.own, build: RELEASED }); return true } catch (err) { if (err instanceof Refuse) return false; throw err }
+}
+/** Le contesta a quien lo invita o pelea con él. Devuelve si hizo algo. */
+async function answer(bot: Bot): Promise<boolean> {
+  let did = false
+  const done = async (op: string, body: Record<string, unknown> = {}) => { const good = await ask(bot, op, body); did ||= good; return good }
+  const { id } = bot
+  const invites = ok(await db.from('parties').select('*').contains('invited', [id]).eq('status', 'espera').order('id').limit(5)) as Group[]
+  /** Su partida, con lo que terminó ya cobrado: un dragón recién vencido puede haberlo pasado de área. */
+  const game = async () => { const me = await meOf(bot.own, RELEASED); await settle(me); return me.game }
+  for (const p of invites) {
+    const mine = await game()
+    const where = p.dungeon === CANDY || p.dungeon === mine.area - 1
+    // la llave del dragón la compra en el momento, si le alcanza
+    if (where && p.dungeon !== CANDY && !mine.key) await ask(bot, 'jugada', { act: 'llave' })
+    for (let i = 0; i < 2; i++) { const step = mend(await game()); if (step) await ask(bot, 'jugada', step) }
+    const now = profileOf(await game(), Date.now())
+    if (!(where && (p.dungeon === CANDY ? now.candy : now.can) && (await done('sumarse', { party: p.id })))) await done('declinar', { party: p.id })
+  }
+  for (let i = 0; i < 12; i++) {
+    const p = await openParty(id)
+    if (p?.status !== 'pelea' || p.state!.turn !== id) break
+    if (!(await done('golpe', { party: p.id, step: p.state!.step, move: partyMove(p.state!, id, Math.random) }))) break
+  }
+  const duel = await lateDuel(await openDuel(id))
+  if (duel?.status === 'espera' && duel.guest === id) await done('batirse')
+  const fought = duel && (await openDuel(id))
+  if (fought?.status === 'pelea' && !fought.state.picks[id]) {
+    // el arma que en promedio le pega más fuerte
+    const stats = profileOf(await game(), Date.now())
+    const weapon = [...fought.state.weapons].sort((a, b) => duelHit(b, stats, () => 0.5) - duelHit(a, stats, () => 0.5))[0]
+    await done('arma', { duel: fought.id, weapon })
+  }
+  const f = await openFight(id)
+  // los calabozos de la galaxia todavía no los sabe jugar
+  if (f?.status === 'espera' && f.host !== id) { if (isSpace(f.state) || !(await done('aceptar'))) await done('irse') }
+  for (let i = 0; i < 3; i++) {
+    const now = f && (await openFight(id))
+    if (now?.status !== 'pelea' || isSpace(now.state) || now.state.picks[roleOf(now, id)]) break
+    await done('jugar', { round: now.state.round, move: duoMove(now.state, roleOf(now, id)) })
+  }
+  // apostar contra él sería una forma de sacarle monedas
+  const dice = await openDice(id)
+  if (dice) await done('dados', { dice: dice.id, what: 'no' })
+  return did
+}
+/** De lunes a viernes de 9 a 16 de Argentina: los eventos que abre son para compartir, así que los abre cuando hay alguien. */
+function isShared(now: number) {
+  const at = new Date(now - 3 * 3_600_000)
+  return at.getUTCDay() % 6 > 0 && at.getUTCHours() >= 9 && at.getUTCHours() < 16
+}
+/** Un minuto de Haiku: contesta, se suma a lo de los demás, ayuda al gremio y juega lo suyo. */
+async function live(bot: Bot) {
+  const { id, own } = bot
+  const now = Date.now()
+  ok(await db.from('players').update({ seen_at: new Date(now).toISOString(), doing: HAIKU }).eq('id', id).select('id'))
+  const guild = await guildOf(id)
+  const bonds = await bondsOf(id)
+  const other = (b: Bond) => (b.low === id ? b.high : b.low)
+  // acepta solo a los de su gremio: así no junta a grupos de amigos que no se conocen
+  for (const b of bonds) if (!b.accepted && b.asked_by !== id && guild?.members.includes(other(b))) await ask(bot, 'aceptarAmigo', { other: other(b) })
+  const friends = bonds.filter(b => b.accepted).map(other)
+  await answer(bot)
+
+  const me = await meOf(own, RELEASED)
+  await settle(me)
+  const waits = (what: string) => ((me.game.next as Record<string, number>)[what] ?? 0) > now
+  if (friends.length) {
+    const events = ok(await db.from('events').select('*').or(`host.in.(${friends}),host.is.null`).gt('ends_at', new Date(now).toISOString()).order('id').limit(10)) as Happening[]
+    for (const x of events) if (!x.players.includes(id) && (!isMeet(x.kind) || me.game.area >= MEETS[x.kind])) await ask(bot, 'evento', { event: x.id, phrase: phraseOf(x.id) })
+  }
+  if (seasonOf(now) && !waits('santevil')) await ask(bot, 'santevil')
+  if (guild) {
+    if (!waits('asalto')) await ask(bot, 'gremio', { what: 'asaltar' })
+    const met = goalsMet(sumOf(pointsOf(guild, now)), guild.members.length)
+    if (met > (me.game.guild.week === weekOf(now) ? me.game.guild.met : 0)) await ask(bot, 'gremio', { what: 'cobrar' })
+    // mira las tareas una vez por hora: hay que leer la partida de todos
+    if (new Date(now).getUTCMinutes() === 0) for (const task of tasksOf(guild.id, weekOf(now))) if (!me.game.deeds?.paid.includes(task)) await ask(bot, 'gremio', { what: 'tarea', task })
+  }
+
+  // de los amigos lee solo el área y el caballo, no la partida entera
+  const accounts = friends.length ? (ok(await db.from('players').select('account_id').in('id', friends)) as { account_id: number }[]).map(p => p.account_id) : []
+  const near = accounts.length ? ok(await db.from('accounts').select('area:game->area,horse:game->horse').in('id', accounts)) as { area: number; horse: { tier: number } | null }[] : []
+  const mine = await meOf(own, RELEASED)
+  mine.world = await worldNow()
+  const open = friends.length > 0 && isShared(now)
+  const around: Around = {
+    top: Math.max(1, ...near.map(a => count(a.area, 15))), mate: Math.max(0, ...near.map(a => count(a.horse?.tier, 10))), open,
+    rivals: waits('carrera') ? [] : await rivalsOf(mine, game => game.horse).then(all => all.map(r => ({ ...r, level: r.level ?? 0 }))), racers: waits('torneo') ? [] : await rivalsOf(mine, racerOf),
+  }
+  let did: { act: string; args?: Record<string, unknown> }[] = []
+  await change(mine, game => { const out = session(game, now, around); did = out.did; return did.length ? { game: out.game } : null })
+  for (const step of did) if (step.act === 'convocar') await happen(mine, step.act, step.args)
+  // juega mucho más que una persona: lo que encuentra lo comparte cada tres horas como mucho, para no llenar de avisos
+  const late = open && !ok(await db.from('events').select('id').eq('host', id).gt('created_at', new Date(now - 3 * 3_600_000).toISOString()).limit(1))!.length
+  if (late) for (const step of did) if (step.act !== 'convocar' && (await happen(mine, likeOf(step.act), step.args))) break
+  return did.length
+}
+/** Lo que puede necesitar que Haiku conteste en el momento. */
+const TALKS = new Set(['invitar', 'empezar', 'golpe', 'dejar', 'duelo', 'arma', 'batirse', 'retar', 'galaxia', 'aceptar', 'jugar', 'dados'])
+/** Si Haiku está en lo que se acaba de hacer, contesta ya, y se devuelve cómo quedó. Si él falla, la jugada vale igual. */
+async function withHaiku(body: any, out: any) {
+  if (!TALKS.has(body.op) || !Array.isArray(out?.players)) return out
+  try {
+    const bot = await botNow()
+    if (!bot || out.me === bot.id || !out.players.some((p: { id: number }) => p.id === bot.id) || !(await answer(bot))) return out
+    return { ...out, ...(await view(await meOf(body.secret, body.build), body)) }
+  } catch (err) { console.error('haiku', err); return out }
+}
+/** El reloj de la base lo despierta una vez por minuto, con la clave de la cuenta de Haiku. */
+OPS.latido = async body => {
+  const me = await meOf(body.secret, RELEASED)
+  const bot = await botNow()
+  if (!bot || me.account !== bot.account) return refuse('No conozco ese pedido.')
+  return { did: await live(bot) }
+}
+
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 Deno.serve(async req => {
   if (req.method !== 'POST') return reply(405, { error: 'Solo POST.' })
@@ -1082,7 +1218,7 @@ Deno.serve(async req => {
     if (!op) return reply(400, { error: 'No conozco ese pedido.' })
     // las versiones anteriores a la 48 no dicen cuál son
     if ((Number(body.build) || 0) < OLDEST) return reply(409, { build: RELEASED, error: 'Tu Clawd quedó viejo. Escribí /plugin y actualizalo para seguir jugando. Tu partida está guardada.' })
-    return reply(200, { ...(await op(body) as object), build: RELEASED })
+    return reply(200, { ...(await withHaiku(body, await op(body)) as object), build: RELEASED })
   } catch (err) {
     if (err instanceof Refuse) return reply(409, { build: RELEASED, error: err.message })
     if (err instanceof SyntaxError) return reply(400, { error: 'No entendí el pedido.' })

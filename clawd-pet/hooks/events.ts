@@ -62,6 +62,8 @@ export function drawEvent(act: string, job: unknown, random: () => number = Math
 export const bossChance = (n: number) => Math.min(0.9, 0.25 + 0.2 * (n - 1))
 /** En la arena pelean al menos cinco: los que faltan los pone la casa. `luckOf` da la suerte de cada uno. */
 export const ARENA = { least: 5, prize: [700, 350, 180, 90, 45], cookies: [25, 18, 12, 8, 6] } as const
+/** "entre 3 y 2 de la casa", para que el puesto se entienda cuando son menos de cinco. */
+export const crowdOf = (people: number) => (people < ARENA.least ? `entre ${people} y ${ARENA.least - people} de la casa` : `entre ${people}`)
 export function placeIn(id: number, players: readonly number[], luckOf: (who: number) => number): number {
   const all = [...players, ...Array.from({ length: Math.max(0, ARENA.least - players.length) }, (_, i) => 1e9 + i)]
   return 1 + all.map(who => ({ who, luck: luckOf(who) })).sort((a, b) => b.luck - a.luck || a.who - b.who).findIndex(p => p.who === id)

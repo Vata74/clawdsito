@@ -114,6 +114,8 @@ Es una función de Supabase (`server/index.ts`, tablas en `server/schema.sql`) q
 import 'https://raw.githubusercontent.com/Vata74/clawdsito/COMMIT/server/index.ts'
 ```
 
+`server/haiku.ts` es Haiku, un jugador automático: reglas fijas, sin ningún modelo ni tokens. Juega con las mismas esperas y el mismo azar que los demás, y el reloj de la base (`pg_cron`) lo despierta cada minuto. Se da de alta con `server/haiku.sql`.
+
 `clawd-pet/hooks/version.ts` va con cada versión: `BUILD` es el número del medio de `plugin.json`, y subir `OLDEST` deja afuera a las que ya no entienden las reglas. Lo que se está probando va en la rama `prueba`, sin tocar `RELEASED`: nadie lo baja ni recibe aviso. Para liberarlo, se iguala `RELEASED` a `BUILD`, se une a `main` y se despliega el servidor.
 
 Para entrar con Google necesita dos secretos, `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`, de un cliente de tipo "TVs and Limited Input devices".

@@ -50,7 +50,7 @@ import { unlocksOf } from '../hooks/unlocks.ts'
 import { parseSong, songLine } from '../hooks/music.ts'
 
 import { play, stakeGiant, winGiant } from '../hooks/play.ts'
-import { bossChance, drawEvent, EVENT, eventPrize, EVENTS, placeIn, phraseOf, saidRight } from '../hooks/events.ts'
+import { bossChance, crowdOf, drawEvent, EVENT, eventPrize, EVENTS, placeIn, phraseOf, saidRight } from '../hooks/events.ts'
 import { CAREER_NAMES, careerOf, careerNeed, practice } from '../hooks/careers.ts'
 import { CUPS, CUPS_ALL, cupsReady, cupsWon } from '../hooks/cups.ts'
 import { betCap, BETS, cardText, handOf, playBet, playTable } from '../hooks/bets.ts'
@@ -1310,7 +1310,7 @@ test('los juguetes se compran una vez, con todos sus colores, y se prueban antes
 
 test('una versión nueva avisa en el menú, y la misma no', async ($, on) => {
   const w = world(on)
-  let build = 115
+  let build = 116
   const commands: string[] = []
   w.programs.code = 1
   on('command.run', { command: 'reload-plugins' }, async (_: any, e: any) => { commands.push(e.command); return new Promise(() => {}) })
@@ -2067,6 +2067,8 @@ test('minijefe y arena: se convocan con su espera y la arena reparte puestos dis
   const places = people.map(id => placeIn(id, people, who => (who * 7919 % 997) / 997))
   expect(new Set(places).size).toBe(3)
   expect(places.every(p => p >= 1 && p <= 5)).toBe(true)
+  // con menos de cinco pelea también la casa, y el cartel lo dice: si no, salir 4º entre 3 no se entiende
+  expect([crowdOf(3), crowdOf(5), crowdOf(7)]).toEqual(['entre 3 y 2 de la casa', 'entre 5', 'entre 7'])
   expect(eventPrize('arena', 3, 3, 0.5, 1).coins).toBeGreaterThan(eventPrize('arena', 3, 3, 0.5, 4).coins)
   expect(eventPrize('minijefe', 1, 3, 0.9).won).toBe(false)
 })

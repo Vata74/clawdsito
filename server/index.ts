@@ -421,8 +421,7 @@ async function view(me: Me, body: any = {}) {
     db.from('duels').select('host,guest,updated_at').or(`host.in.(${ids}),guest.in.(${ids})`).eq('status', 'fin').gt('updated_at', recent).then(ok),
   ])
   const [guilds, events, eventsOver, lottery, boss, bossOver, dice, dices, giant] = await Promise.all([
-    // Haiku es amigo de todos: por él no se ven los gremios de gente que no se conoce
-    guildView(id, [...friends].filter(x => x !== id && !(people as any[]).some(p => p.id === x && one(p.accounts).google_hash === BOT)), Date.now()),
+    guildView(id, [...friends].filter(x => x !== id), Date.now()),
     db.from('events').select('*').or(`host.in.(${[...friends]}),host.is.null`).gt('ends_at', new Date().toISOString()).order('id').limit(10).then(ok),
     endedEvents(id, seen('event'), seen('meet')),
     lotteryView(id, who => (friends.has(who) ? (people as any[]).find(p => p.id === who)?.nick ?? '' : ''), Date.now()),

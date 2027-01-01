@@ -22,8 +22,8 @@ import { deedOf, type GuildView, goalsMet, GUILD, guildLevel, raidLoss, sigilGai
 import { WED } from '../clawd-pet/hooks/extras.ts'
 import { likeOf, play, stakeGiant, winGiant } from '../clawd-pet/hooks/play.ts'
 import { type Draw, drawWinner, type LotteryView, potOf, roundOf } from '../clawd-pet/hooks/lottery.ts'
-import { type Around, duoMove, mend, partyMove, session } from './haiku.ts'
-import { BOSS, bossLife, type BossView, seasonOf } from '../clawd-pet/hooks/xmas.ts'
+import { type Around, duoMove, mend, partyMove, session, treat } from './haiku.ts'
+import { BOSS, bossLife, type BossView, daysLeft, seasonOf } from '../clawd-pet/hooks/xmas.ts'
 import { OLDEST, RELEASED } from '../clawd-pet/hooks/version.ts'
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
@@ -1109,8 +1109,15 @@ async function answer(bot: Bot, hits = 12): Promise<boolean> {
     if (where && p.dungeon !== CANDY && !mine.key) await ask(bot, 'jugada', { act: 'llave' })
     for (let i = 0; i < 2; i++) { const step = mend(await game()); if (step) await ask(bot, 'jugada', step) }
     const now = profileOf(await game(), Date.now())
-    if (!(where && (p.dungeon === CANDY ? now.candy : now.can) && (await done('sumarse', { party: p.id })))) await done('declinar', { party: p.id })
+    const can = where && (p.dungeon === CANDY ? now.candy : now.can)
+    // su propio grupo, si nadie se sumó todavía, no le impide ir al de otro
+    const own = can ? await openParty(id) : null
+    if (own?.status === 'espera' && own.players.length === 1) await ask(bot, 'dejar')
+    if (!(can && (await done('sumarse', { party: p.id })))) await done('declinar', { party: p.id })
   }
+  // ya están todos los que invitó: no hace falta esperar el minuto
+  const crowd = await openParty(id)
+  if (crowd?.status === 'espera' && crowd.host === id && crowd.players.length > 1 && !crowd.invited.length) await done('empezar')
   for (let i = 0; i < hits; i++) {
     const p = await openParty(id)
     if (p?.status !== 'pelea' || p.state!.turn !== id) break
@@ -1143,6 +1150,23 @@ function isShared(now: number) {
   const at = new Date(now - 3 * 3_600_000)
   return at.getUTCDay() % 6 > 0 && at.getUTCHours() >= 9 && at.getUTCHours() < 16
 }
+/** Con la llave de caramelo invita a los de su gremio que también la tienen. Si nadie va, pregunta de nuevo a las tres horas, de 9 a 22. */
+async function callDragon(bot: Bot, members: { id: number; candy: boolean | null }[], now: number) {
+  const { game } = await meOf(bot.own, RELEASED)
+  if (!profileOf(game, now).candy) return
+  const p = await openParty(bot.id)
+  if (p && (p.status !== 'espera' || p.host !== bot.id || p.players.length > 1)) return
+  // el último día la llave se pierde: si nadie fue, va solo
+  if (daysLeft(now) <= 1 && (!p || now - Date.parse(p.updated_at) > 3_600_000) && new Date(now).getUTCHours() < 3) {
+    if (await ask(bot, 'invitar', { dungeon: CANDY })) await ask(bot, 'empezar')
+    return answer(bot, 60)
+  }
+  const hour = new Date(now - 3 * 3_600_000).getUTCHours()
+  const keys = members.filter(m => m.id !== bot.id && m.candy === true)
+  if (!keys.length || hour < 9 || hour >= 22 || (p && now - Date.parse(p.updated_at) < 3 * 3_600_000)) return
+  if (p) await ask(bot, 'dejar')
+  for (const m of keys) await ask(bot, 'invitar', { other: m.id, dungeon: CANDY })
+}
 /** Un minuto de Haiku: contesta, se suma a lo de los demás, ayuda al gremio y juega lo suyo. */
 async function live(bot: Bot) {
   const { id, own } = bot
@@ -1151,7 +1175,8 @@ async function live(bot: Bot) {
   const guild = await guildOf(id)
   // amigo de todos, siempre: a quien entra por primera vez lo suma en el próximo minuto
   const bonds = await bondsOf(id)
-  const friends = (ok(await db.from('players').select('id').neq('id', id)) as { id: number }[]).map(p => p.id)
+  const people = ok(await db.from('players').select('id,seen_at').neq('id', id)) as { id: number; seen_at: string }[]
+  const friends = people.map(p => p.id)
   for (const who of friends) if (!bonds.some(b => b.accepted && (b.low === who || b.high === who))) {
     ok(await db.from('friends').upsert({ ...between(id, who), asked_by: id, accepted: true }, { onConflict: 'low,high' }).select('low'))
   }
@@ -1175,7 +1200,7 @@ async function live(bot: Bot) {
 
   // de cada uno lee solo el área y el caballo, no la partida entera
   const accounts = friends.length ? (ok(await db.from('players').select('id,account_id').in('id', friends)) as { id: number; account_id: number }[]) : []
-  const near = accounts.length ? ok(await db.from('accounts').select('id,area:game->area,horse:game->horse').in('id', accounts.map(p => p.account_id))) as { id: number; area: number; horse: { tier: number } | null }[] : []
+  const near = accounts.length ? ok(await db.from('accounts').select('id,area:game->area,horse:game->horse,candy:game->xmas->key').in('id', accounts.map(p => p.account_id))) as { id: number; area: number; horse: { tier: number } | null; candy: boolean | null }[] : []
   const mine = await meOf(own, RELEASED)
   mine.world = await worldNow()
   const open = friends.length > 0 && isShared(now)
@@ -1189,15 +1214,20 @@ async function live(bot: Bot) {
   await change(mine, game => { const out = session(game, now, around); did = out.did; return did.length ? { game: out.game } : null })
   for (const step of did) if (step.act === 'convocar') await happen(mine, step.act, step.args)
   // juega mucho más que una persona: lo que encuentra lo comparte cada tres horas como mucho, para no llenar de avisos
-  const late = open && !ok(await db.from('events').select('id').eq('host', id).gt('created_at', new Date(now - 3 * 3_600_000).toISOString()).limit(1))!.length
-  if (late) for (const step of did) if (step.act !== 'convocar' && (await happen(mine, likeOf(step.act), step.args))) break
+  const late = !ok(await db.from('events').select('id').eq('host', id).gt('created_at', new Date(now - 3 * 3_600_000).toISOString()).limit(1))!.length
+  // si hay alguien jugando y le alcanzan las épicas, invita él: lluvia de monedas, caja misteriosa o lo que pueda
+  const gift = late && people.some(p => now - Date.parse(p.seen_at) < 5 * 60_000) ? treat(mine.game) : null
+  if (gift) await ask(bot, 'jugada', { act: 'provocar', args: { kind: gift } })
+  else if (late && open) for (const step of did) if (step.act !== 'convocar' && (await happen(mine, likeOf(step.act), step.args))) break
+  if (guild && seasonOf(now)) await callDragon(bot, near.map(a => ({ id: accounts.find(p => p.account_id === a.id)!.id, candy: a.candy })).filter(m => guild.members.includes(m.id)), now)
   return did.length
 }
 /** Lo que puede necesitar que Haiku conteste en el momento. */
-const TALKS = new Set(['invitar', 'empezar', 'golpe', 'dejar', 'duelo', 'arma', 'batirse', 'retar', 'galaxia', 'aceptar', 'jugar', 'dados'])
+const TALKS = new Set(['invitar', 'sumarse', 'empezar', 'golpe', 'dejar', 'duelo', 'arma', 'batirse', 'retar', 'galaxia', 'aceptar', 'jugar', 'dados'])
 /** Si Haiku está en lo que se acaba de hacer, contesta ya, y se devuelve cómo quedó. Si él falla, la jugada vale igual. */
 async function withHaiku(body: any, out: any) {
-  if (!TALKS.has(body.op) || !Array.isArray(out?.players)) return out
+  // una pelea puede arrancar sola, con solo mirar: por eso también contesta si le toca
+  if (!Array.isArray(out?.players) || !(TALKS.has(body.op) || out.party?.status === 'pelea')) return out
   try {
     const bot = await botNow()
     if (!bot || out.me === bot.id || !out.players.some((p: { id: number }) => p.id === bot.id) || !(await answer(bot))) return out

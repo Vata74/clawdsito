@@ -2,7 +2,7 @@
  * Haiku, el jugador automático. Son reglas fijas, no un modelo: juega con las mismas jugadas, esperas, precios y
  * azar que los demás, y nunca mira un resultado antes de elegir. Acá decide; index.ts le da la cuenta y lo despierta.
  */
-import { attackOf, canCook, canCraft, comebackGift, defenseOf, enchantCost, enter, type Game, hasKey, horseTop, JOB_NAMES, type Job, keyOf, maxLife, pieceOf, POTION, questDone, SEED, strike, tierOf, trainPrice, tripRange, waitOf } from '../clawd-pet/hooks/game.ts'
+import { attackOf, canCook, canCraft, comebackGift, defenseOf, enchantCost, enter, type Game, hasKey, horseTop, JOB_NAMES, type Job, keyOf, maxLife, pieceOf, POTION, type Provoked, PROVOKE, questDone, SEED, strike, tierOf, trainPrice, tripRange, waitOf } from '../clawd-pet/hooks/game.ts'
 import { dayOf } from '../clawd-pet/hooks/turns.ts'
 import { CUPS, cupsReady, ownsTitle } from '../clawd-pet/hooks/cups.ts'
 import { CANDY, type Dragon, dungeonOf, hitParty, type Move, type Party } from '../clawd-pet/hooks/dragons.ts'
@@ -186,6 +186,13 @@ function pinsOf(game: Game): string[] {
   const won = Object.keys(BADGES).filter(id => ownsBadge(game, id))
   return [...won.filter(id => !/^(onda|logros)/.test(id)).reverse(), ...highest(won, 'logros'), ...highest(won, 'onda')].slice(0, pinRoom(game))
 }
+/** Las épicas que no gasta en verse bien: alcanzan para el evento más caro. */
+const PARTY_FUND = Math.max(...Object.values(PROVOKE))
+/** El evento que compra para todos, cuando hay con quién: el mejor que pueda pagar. */
+export function treat(game: Game): Provoked | null {
+  const all = (Object.keys(PROVOKE) as Provoked[]).filter(kind => game.epic >= PROVOKE[kind])
+  return all.sort((a, b) => PROVOKE[b] - PROVOKE[a])[0] ?? null
+}
 /** Se viste con lo que ganó y gasta en eso solo lo que le sobra. */
 function dress(game: Game, free: number, now: number): Step | null {
   if (game.dyed === 0) return { act: 'color', args: { color: '#3dbec4' } }
@@ -195,9 +202,9 @@ function dress(game: Game, free: number, now: number): Step | null {
   if (swap) return { act: 'insignia', args: { id: swap } }
   const title = Object.keys(CUPS).filter(id => ownsTitle(game, id)).at(-1) ?? ''
   if (title !== game.title) return { act: 'titulo', args: { id: title } }
-  const back = Object.keys(BACKS).find(id => !game.backs.includes(id) && game.epic >= BACKS[id]!.price)
+  const back = Object.keys(BACKS).find(id => !game.backs.includes(id) && game.epic >= BACKS[id]!.price + PARTY_FUND)
   if (back && game.backs.length <= game.dances.length) return { act: 'comprarFondo', args: { id: back } }
-  const dance = Object.keys(DANCES).find(id => !game.dances.includes(id) && game.epic >= DANCES[id]!.price)
+  const dance = Object.keys(DANCES).find(id => !game.dances.includes(id) && game.epic >= DANCES[id]!.price + PARTY_FUND)
   if (dance) return { act: 'comprarAnimacion', args: { id: dance } }
   const shop = Object.keys(HAT_LIST).find(id => HAT_LIST[id]!.price !== undefined && !ownsHat(game, id) && free >= 5 * HAT_LIST[id]!.price!)
   if (shop) return { act: 'comprarSombrero', args: { hat: shop } }
@@ -220,9 +227,11 @@ function feast(game: Game, now: number): Step | null {
   if (choresReady(x, now).length) return { act: 'tareasNavidad' }
   if (!x.prize && treeOf(x) >= 100) return { act: 'premioArbol' }
   if (x.adornos > 0 && x.tree.adornos < TREE.adornos) return { act: 'adornar' }
-  if (x.gifts[3]! > 0) return x.key ? { act: 'abrirNavidad', args: { tier: 3, n: 1 } } : { act: 'comprarNavidad', args: { id: 'llaveDorada' } }
   if (x.copos >= 500 && !x.pets.includes('muneco')) return { act: 'comprarNavidad', args: { id: 'muneco' } }
   const last = daysLeft(now) <= 1
+  // con una llave en la mano guarda los demás dorados para las próximas; el último día los abre, que si no se pierden
+  if (x.gifts[3]! > 0 && !x.key) return { act: 'comprarNavidad', args: { id: 'llaveDorada' } }
+  if (x.gifts[3]! > 0 && last) return { act: 'abrirNavidad', args: { tier: 3, n: 1 } }
   for (let tier = 2; tier >= 0 && !last; tier--) if ((tier > 0 || x.opened >= 30) && x.gifts[tier]! >= JOIN.n && x.copos >= JOIN.copos[tier]!) return { act: 'armarNavidad', args: { tier } }
   const open = last ? [0, 1, 2].find(tier => x.gifts[tier]! > 0) : x.gifts[0]! > 0 && x.opened < 30 ? 0 : undefined
   return open === undefined ? null : { act: 'abrirNavidad', args: { tier: open, n: x.gifts[open]! } }
